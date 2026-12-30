@@ -26,10 +26,11 @@ const fakeToken = "0123456789abcdef0123456789abcdef"
 
 // fakeRouter is a per-test directory with a fake `ssh` on the test's PATH and the programs of a pretend router.
 type fakeRouter struct {
-	t      *testing.T
-	root   string
-	router string
-	state  string
+	t       *testing.T
+	root    string
+	router  string
+	state   string
+	remotes []*Remote
 }
 
 func newFakeRouter(t *testing.T) *fakeRouter {
@@ -70,6 +71,8 @@ func newFakeRouter(t *testing.T) *fakeRouter {
 		t.Setenv(name, "")
 	}
 
+	t.Cleanup(router.waitForIdle)
+
 	return router
 }
 
@@ -106,7 +109,57 @@ func (router *fakeRouter) remote(mutate func(*RemoteConfig)) (*Remote, *syncBuff
 		router.t.Fatalf("NewRemote: %v", err)
 	}
 
+	router.remotes = append(router.remotes, remote)
+
 	return remote, log
+}
+
+// waitForIdle waits for run and kill ssh helpers to finish before TempDir removes their state directory.
+func (router *fakeRouter) waitForIdle() {
+	router.t.Helper()
+
+	timer := time.NewTimer(25 * time.Second)
+	ticker := time.NewTicker(time.Millisecond)
+
+	defer timer.Stop()
+
+	defer ticker.Stop()
+
+	for {
+		idle := true
+
+		for _, remote := range router.remotes {
+			remote.mu.Lock()
+
+			busy := remote.running != 0 || remote.loop
+
+			remote.mu.Unlock()
+
+			if busy {
+				idle = false
+
+				break
+			}
+		}
+
+		if idle {
+			for _, call := range router.readCalls("kill") {
+				if call.end == 0 {
+					router.t.Errorf("kill call %d has no end record after the remote became idle", call.pid)
+				}
+			}
+
+			return
+		}
+
+		select {
+		case <-ticker.C:
+		case <-timer.C:
+			router.t.Error("fake router ssh helpers did not finish within 25 s")
+
+			return
+		}
+	}
 }
 
 type fakeCall struct {
@@ -135,6 +188,31 @@ func (router *fakeRouter) calls(kind string, want int) []fakeCall {
 		}
 
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func (router *fakeRouter) startedCalls(kind string, want int) []fakeCall {
+	router.t.Helper()
+
+	timer := time.NewTimer(10 * time.Second)
+	ticker := time.NewTicker(5 * time.Millisecond)
+
+	defer timer.Stop()
+
+	defer ticker.Stop()
+
+	for {
+		found := router.readCalls(kind)
+
+		if len(found) >= want {
+			return found
+		}
+
+		select {
+		case <-ticker.C:
+		case <-timer.C:
+			router.t.Fatalf("only %d %s calls started, want %d", len(found), kind, want)
+		}
 	}
 }
 
@@ -254,7 +332,9 @@ func finish(t *testing.T, process Process) finished {
 
 	select {
 	case done := <-result:
-		_ = process.Close()
+		if err := process.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
 
 		return done
 	case <-time.After(25 * time.Second):
@@ -877,6 +957,42 @@ func TestGoneMasterIsInternalError(t *testing.T) {
 	finish(t, process)
 }
 
+func TestFakeRouterWaitsForKillSSH(t *testing.T) {
+	router := newFakeRouter(t)
+
+	router.program("self-exit", `sleep 0.1; exit 0`)
+	t.Setenv("FAKE_SSH_KILL_DELAY", "0.5")
+
+	remote, _ := router.remote(nil)
+	process := startOK(t, remote, Program{Path: "self-exit"})
+
+	if err := process.Signal(SignalTerm); err != nil {
+		t.Fatalf("Signal: %v", err)
+	}
+
+	router.startedCalls("kill", 1)
+
+	done := finish(t, process)
+
+	if done.exit.Code != 0 {
+		t.Fatalf("exit = %+v, want the program to end before the delayed kill call", done.exit)
+	}
+
+	kills := router.readCalls("kill")
+
+	if len(kills) != 1 || kills[0].end != 0 {
+		t.Fatalf("kill calls after finish = %+v, want one call still writing its end record", kills)
+	}
+
+	router.waitForIdle()
+
+	kills = router.readCalls("kill")
+
+	if len(kills) != 1 || kills[0].end == 0 {
+		t.Fatalf("kill calls after idle wait = %+v, want one completed call", kills)
+	}
+}
+
 func TestNinthRunGetsLimit(t *testing.T) {
 	router := newFakeRouter(t)
 
@@ -999,7 +1115,9 @@ func TestRunKeepsItsPlaceUntilItsSSHEnds(t *testing.T) {
 
 	defer func() {
 		for _, process := range processes {
-			_ = process.Close()
+			if err := process.Close(); err != nil {
+				t.Errorf("Close: %v", err)
+			}
 		}
 	}()
 
@@ -1083,7 +1201,9 @@ func TestStartTimeoutDoesNotHangOnNoisyStderr(t *testing.T) {
 		process, err := remote.Start(Program{Path: "quick"})
 
 		if err == nil {
-			_ = process.Close()
+			if closeErr := process.Close(); closeErr != nil {
+				t.Errorf("Close: %v", closeErr)
+			}
 		}
 
 		result <- err
@@ -1108,7 +1228,11 @@ func TestIgnoredKillStillEndsTheLocalSSH(t *testing.T) {
 	remote, _ := router.remote(nil)
 	process, _ := hangingRun(t, remote)
 
-	defer func() { _ = process.Close() }()
+	defer func() {
+		if err := process.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	}()
 
 	runs := router.calls("run", 1)
 

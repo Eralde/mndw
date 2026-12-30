@@ -6,6 +6,7 @@
   "label": "Temperature",
   "description": "Track CPU and Wi-Fi radio temperatures and review their recent history.",
   "entry": "index.js",
+  "icon": "assets/icon.svg",
   "i18n": {
     "defaultLocale": "en",
     "locales": {

@@ -197,7 +197,10 @@ describe('MwsClientsTableComponent', () => {
     expect(nameButton?.getAttribute('aria-label')).toBe('Open Alpha');
     expect(nameButton?.textContent).not.toContain('Node A');
     expect(nameButton?.parentElement?.querySelector('.client-meta')?.textContent).toContain('Node A');
-    expect(tableScss).toMatch(/\.client-name::after\s*\{[^}]*position: absolute;[^}]*inset: 0;/s);
+    // The click area is for every width: the rule stands before the compact block, not inside it.
+    expect(tableScss.split(/^mndw-table\.compact\s*\{/m)[0]).toMatch(
+      /\.client-name::after\s*\{[^}]*position: absolute;[^}]*inset: 0;/s,
+    );
   });
 
   it.each([false, true])('opens the client drawer from compact=%s layout', async (compact) => {

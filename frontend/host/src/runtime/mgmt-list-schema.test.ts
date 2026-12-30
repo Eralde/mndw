@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {PERSISTENT_RCI_CAPABILITIES} from '@mndw/sdk-internal';
-import {decodeMgmtList, decodeMgmtListEntry} from './mgmt-list-schema.js';
+import {decodeMgmtList, decodeMgmtListEntry, decodeMgmtRefused} from './mgmt-list-schema.js';
 
 const widgetEntry = {
   name: 'demo',
@@ -14,6 +14,48 @@ const widgetEntry = {
   backend: {routes: {}},
   size: {w: 4, h: 2},
 };
+
+describe('decodeMgmtRefused', () => {
+  const refused = {
+    name: 'old-widget',
+    version: '1.2.0',
+    label: 'Old widget',
+    source: 'upload',
+    approval: 'approved',
+    installedAt: '2026-09-01T09:30:00Z',
+    reason: {code: 'invalid', detail: 'manifest contains unknown field "Method"'},
+  };
+
+  it('reads the refused plugins of the list answer', () => {
+    expect(decodeMgmtRefused({plugins: [], refused: [refused]})).toEqual([refused]);
+  });
+
+  it('finds none in an answer without the key, and keeps the plugins from loading them', () => {
+    expect(decodeMgmtRefused({plugins: [widgetEntry]})).toEqual([]);
+    expect(decodeMgmtList({plugins: [widgetEntry], refused: 'not what the daemon sends'})).toHaveLength(1);
+  });
+
+  it('never costs the plugin list: a part or an item that does not decode is left out, the rest is kept', () => {
+    expect(decodeMgmtRefused({plugins: [], refused: 'not what the daemon sends'})).toEqual([]);
+    expect(decodeMgmtRefused({plugins: [], refused: [{name: 7}, refused, null]})).toEqual([refused]);
+  });
+
+  it('takes a source and an approval it does not know: the page does not depend on them', () => {
+    const [entry] = decodeMgmtRefused({
+      refused: [{name: 'x', source: 'a-later-source', approval: 'a-later-state', reason: {code: 'invalid'}}],
+    });
+
+    expect(entry).toMatchObject({name: 'x', source: 'a-later-source', approval: 'a-later-state'});
+  });
+
+  it('takes a reason word it does not know, and a record without version or label', () => {
+    const [entry] = decodeMgmtRefused({
+      refused: [{name: 'x', source: 'upload', approval: 'pending', reason: {code: 'a-later-word'}}],
+    });
+
+    expect(entry).toEqual({name: 'x', source: 'upload', approval: 'pending', reason: {code: 'a-later-word'}});
+  });
+});
 
 describe('decodeMgmtList', () => {
   it('decodes a well-formed widget list entry', () => {

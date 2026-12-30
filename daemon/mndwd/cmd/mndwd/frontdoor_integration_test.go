@@ -1,6 +1,8 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
@@ -418,4 +420,185 @@ func TestFrontDoorUserPluginAssetsRequireSession(t *testing.T) {
 	if code, body := request("session=valid"); code != http.StatusOK || body != "export const loaded = true" {
 		t.Fatalf("authenticated user plugin request = %d %q, want 200 with asset", code, body)
 	}
+}
+
+// frontDoorSender is a request to the assembled daemon with a valid session, answering the status and the body.
+type frontDoorSender func(method, path string, body []byte, contentType string) (int, string)
+
+// assembleFrontDoor starts the daemon the way the entry point does, on a device that accepts the cookie
+// `session=valid`. seed runs before the daemon starts, with the configuration and the opened state.
+func assembleFrontDoor(t *testing.T, seed func(cfg Config, store *state.Store)) frontDoorSender {
+	t.Helper()
+
+	frontendDir := t.TempDir()
+
+	if err := os.WriteFile(filepath.Join(frontendDir, "index.html"), []byte("<spa/>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	device := newFrontDoorIPv4Server(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == "/auth" && request.Header.Get("Cookie") == "session=valid" {
+			writer.WriteHeader(http.StatusOK)
+
+			return
+		}
+
+		http.Error(writer, "unauthorized", http.StatusUnauthorized)
+	}))
+
+	t.Cleanup(device.Close)
+
+	cfg := frontDoorTestConfig(t, frontendDir, device.URL)
+	cfg.Dev = false
+	store, err := state.Open(cfg.StateFile())
+	if err != nil {
+		t.Fatalf("state.Open: %v", err)
+	}
+
+	seed(cfg, store)
+
+	paletteStore, err := palette.Open(cfg.PaletteFile())
+	if err != nil {
+		t.Fatalf("palette.Open: %v", err)
+	}
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	verifier := authz.New(cfg.DeviceURL, false, logger, authz.Options{})
+	c, err := assemble(cfg, store, paletteStore, verifier, logger, context.Background())
+	if err != nil {
+		t.Fatalf("assemble: %v", err)
+	}
+
+	t.Cleanup(func() { _ = c.Close(context.Background()) })
+
+	server := newFrontDoorIPv4Server(c.handler)
+
+	t.Cleanup(server.Close)
+
+	return func(method, path string, body []byte, contentType string) (int, string) {
+		request, requestErr := http.NewRequest(method, server.URL+path, bytes.NewReader(body))
+
+		if requestErr != nil {
+			t.Fatal(requestErr)
+		}
+
+		request.Header.Set("Cookie", "session=valid")
+		request.Header.Set("X-Mndw-Csrf", "1")
+
+		if contentType != "" {
+			request.Header.Set("Content-Type", contentType)
+		}
+
+		response, doErr := http.DefaultClient.Do(request)
+
+		if doErr != nil {
+			t.Fatalf("%s %s: %v", method, path, doErr)
+		}
+
+		defer response.Body.Close()
+
+		answer, _ := io.ReadAll(response.Body)
+
+		return response.StatusCode, string(answer)
+	}
+}
+
+const frontDoorDemoManifest = `{"manifestVersion":1,"name":"demo","version":"1.0.0","type":"widget","label":"Demo","entry":"index.js","size":{"w":4,"h":3}}`
+
+// frontDoorFilePaths are the addresses that could carry a file of the plugin `demo`.
+var frontDoorFilePaths = []string{
+	"/user-plugins/demo/index.js",
+	"/user-plugins/demo/manifest.json",
+	"/user-plugins/demo/index.js.gz",
+	"/api/plugins/demo/index.js",
+	"/api/plugins/demo/_mndw/status",
+}
+
+func assertNothingServed(t *testing.T, send frontDoorSender, when string) {
+	t.Helper()
+
+	for _, path := range frontDoorFilePaths {
+		if code, body := send(http.MethodGet, path, nil, ""); code == http.StatusOK || strings.Contains(body, "loaded") {
+			t.Fatalf("GET %s %s = %d %q, want nothing served", path, when, code, body)
+		}
+	}
+}
+
+// TestFrontDoorServesNoFileOfAPluginBeforeItsApproval installs a plugin without a backend through the daemon's own
+// upload route and asks for its files by every address that could carry them: nothing comes out before the approval.
+func TestFrontDoorServesNoFileOfAPluginBeforeItsApproval(t *testing.T) {
+	send := assembleFrontDoor(t, func(Config, *state.Store) {})
+
+	var archive bytes.Buffer
+	writer := zip.NewWriter(&archive)
+
+	for name, contents := range map[string]string{
+		"manifest.json": frontDoorDemoManifest,
+		"index.js":      "export const loaded = true",
+	} {
+		file, createErr := writer.Create(name)
+
+		if createErr != nil {
+			t.Fatal(createErr)
+		}
+
+		if _, writeErr := file.Write([]byte(contents)); writeErr != nil {
+			t.Fatal(writeErr)
+		}
+	}
+
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if code, body := send(http.MethodPost, "/api/mgmt/upload", archive.Bytes(), "application/zip"); code != http.StatusAccepted {
+		t.Fatalf("upload = %d %s, want 202", code, body)
+	}
+
+	assertNothingServed(t, send, "before the approval")
+
+	if code, body := send(http.MethodPost, "/api/mgmt/approve", []byte(`{"name":"demo"}`), "application/json"); code != http.StatusOK {
+		t.Fatalf("approve = %d %s, want 200", code, body)
+	}
+
+	if code, body := send(http.MethodGet, "/user-plugins/demo/index.js", nil, ""); code != http.StatusOK || body != "export const loaded = true" {
+		t.Fatalf("GET after the approval = %d %q, want the file", code, body)
+	}
+}
+
+// TestFrontDoorServesNothingOfAWaitingPluginWhoseFilesAlreadyMoved is the state a stop during the approval leaves:
+// the files are in the plugin folder and the record still waits. The front door's own check is the only protection
+// then, so the files must not be served.
+func TestFrontDoorServesNothingOfAWaitingPluginWhoseFilesAlreadyMoved(t *testing.T) {
+	send := assembleFrontDoor(t, func(cfg Config, store *state.Store) {
+		pluginDir := filepath.Join(cfg.UserPluginsDir, "demo")
+
+		if err := os.MkdirAll(pluginDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		for name, contents := range map[string]string{
+			"manifest.json": frontDoorDemoManifest,
+			"index.js":      "export const loaded = true",
+			"index.js.gz":   "loaded",
+		} {
+			if err := os.WriteFile(filepath.Join(pluginDir, name), []byte(contents), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		if err := store.Mutate(func(st *state.State) error {
+			st.Plugins["demo"] = &state.Plugin{
+				Name: "demo", Source: state.SourceUpload, Type: "widget", Version: "1.0.0", Label: "Demo",
+				Approval: state.ApprovalPending, Enabled: false, Manifest: []byte(frontDoorDemoManifest),
+				InstalledAt: time.Now().UTC(), InstalledVersion: "1.0.0",
+			}
+
+			return nil
+		}); err != nil {
+			t.Fatalf("seed waiting plugin: %v", err)
+		}
+	})
+
+	assertNothingServed(t, send, "of a waiting plugin")
 }

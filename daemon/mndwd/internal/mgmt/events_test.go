@@ -12,12 +12,14 @@ import (
 )
 
 type failingManagementEventPublisher struct {
-	calls []string
-	err   error
+	calls     []string
+	installed []contractEvents.PluginInstalledPayload
+	err       error
 }
 
-func (p *failingManagementEventPublisher) PublishPluginInstalled(contractEvents.PluginInstalledPayload) error {
+func (p *failingManagementEventPublisher) PublishPluginInstalled(payload contractEvents.PluginInstalledPayload) error {
 	p.calls = append(p.calls, "plugin.installed")
+	p.installed = append(p.installed, payload)
 
 	return p.err
 }
@@ -69,24 +71,30 @@ func TestManagementLogsAndIgnoresTypedPublishFailure(t *testing.T) {
 
 	t.Cleanup(srv.Close)
 
-	response := upload(t, srv, makeZip(t, map[string]string{
+	uploadPending(t, srv, makeZip(t, map[string]string{
 		"manifest.json": noBackendManifest,
 		"index.js":      "export {}",
-	}))
-
-	defer response.Body.Close()
-
-	if response.StatusCode != http.StatusCreated {
-		t.Fatalf("install status = %d, want %d", response.StatusCode, http.StatusCreated)
-	}
-
-	if _, ok := store.Get("hello"); !ok {
-		t.Fatal("plugin install was rolled back after event publish failure")
-	}
+	}), "hello")
 
 	publisher := cfg.EventPublisher.(*failingManagementEventPublisher)
 
-	if len(publisher.calls) != 1 || publisher.calls[0] != "plugin.installed" {
+	if len(publisher.calls) != 0 {
+		t.Fatalf("an upload that waits for the confirmation published %#v", publisher.calls)
+	}
+
+	approveName(t, srv, "hello")
+
+	record, ok := store.Get("hello")
+
+	if !ok || record.Approval != state.ApprovalApproved {
+		t.Fatalf("approval was rolled back after event publish failure: %+v", record)
+	}
+
+	if len(publisher.calls) != 2 || publisher.calls[0] != "plugin.installed" || publisher.calls[1] != "plugin.approved" {
 		t.Fatalf("published calls = %#v", publisher.calls)
+	}
+
+	if len(publisher.installed) != 1 || publisher.installed[0].PreviousVersion != nil {
+		t.Fatalf("installed payloads = %#v, want initial install without previous version", publisher.installed)
 	}
 }

@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {
   MWSD_STATUS_STALE_AFTER_MS,
+  type RebootWatch,
   mergePersistentSessions,
   newPersistentSessionSnapshot,
   parsePersistentSessionsResponse,
@@ -101,8 +102,9 @@ describe('mwsd status', () => {
           telemetry: {
             sampledAt: new Date(now - 1_000).toISOString(),
             system: {memtotal: 1000, uptime: '5021'},
-            cpuRrd: {data: [{t: 100, v: 27}, {t: 103, v: 31}]},
-            memoryRrd: {data: [{t: 100, v: 500}, {t: 103, v: 750}]},
+            // `show.system.rrd.*` lists the newest tick first and writes `t` as a string.
+            cpuRrd: {data: [{t: '103', v: 31}, {t: '100', v: 27}]},
+            memoryRrd: {data: [{t: '103', v: 750}, {t: '100', v: 500}]},
             wifiUtil: [
               {interface: 'WifiMaster0', t: [200, 203], load: [28, 31]},
               {interface: 'WifiMaster1', t: [200], load: [10]},
@@ -314,7 +316,7 @@ describe('mwsd status', () => {
     expect([...snapshot.reboots]).toEqual([[MAC, now - 61_000]]);
   });
 
-  it('marks a node rebooting from mwsd until its session is live again, and ends at the wait limit', () => {
+  it('marks a node rebooting for as long as mwsd lists the reboot, and ends at the wait limit', () => {
     const start = Date.parse('2026-08-12T10:00:00Z');
     const stateAt = (sessions: unknown[], elapsed: number, isOnline = true, acceptedAt = '2026-08-12T10:00:00Z') => {
       const now = start + elapsed;
@@ -336,7 +338,9 @@ describe('mwsd status', () => {
 
     expect(stateAt(live, 5_000)).toBe('rebooting');
     expect(stateAt(notLive, 90_000)).toBe('rebooting');
-    expect(stateAt(live, 90_000)).toBeUndefined();
+
+    // A session that looks live may still be the old one: mwsd drops the reboot when the new session is proved.
+    expect(stateAt(live, 90_000)).toBe('rebooting');
 
     // The session entry is gone while the extender reboots; the reboot list alone keeps the state.
     expect(stateAt([], 90_000)).toBe('rebooting');
@@ -345,7 +349,89 @@ describe('mwsd status', () => {
 
     // The device's own clock (`acceptedAt`) is not used: a clock that is hours off changes nothing.
     expect(stateAt(live, 5_000, true, '2020-01-01T00:00:00Z')).toBe('rebooting');
-    expect(stateAt(live, 90_000, true, '2040-01-01T00:00:00Z')).toBeUndefined();
+    expect(stateAt(live, 90_000, true, '2040-01-01T00:00:00Z')).toBe('rebooting');
+  });
+
+  describe('a reboot proved over by the uptime', () => {
+    const start = Date.parse('2026-08-12T10:00:00Z');
+    const withUptime = (uptime: number | null): MwsNode => ({
+      ...node(MAC),
+      system: {cpuload: null, memoryUsed: null, memoryTotal: null, uptime},
+    });
+    const poll = (
+      watch: Map<string, RebootWatch>,
+      elapsed: number,
+      uptime: number | null,
+      reboots = true,
+      acceptedAfter = 0,
+    ) => {
+      const now = start + elapsed;
+      const snapshot = parsePersistentSessionsResponse(
+        {
+          lastRefreshAt: '2026-08-12T10:00:00Z',
+          persistentAvailable: true,
+          persistentSessions: [{mac: MAC, live: false}],
+          reboots: reboots ? [{mac: MAC, acceptedAt: 'x', ageMs: elapsed - acceptedAfter}] : [],
+        },
+        newPersistentSessionSnapshot(true, new Map()),
+        now,
+      );
+
+      return mergePersistentSessions([withUptime(uptime)], snapshot, now, new Map(), watch)[0]?.connectionState;
+    };
+
+    it('ends when the uptime falls below the one at the first sight, and stays ended', () => {
+      const watch = new Map<string, RebootWatch>();
+
+      expect(poll(watch, 2_000, 433)).toBe('rebooting');
+      // The uptime stands still for about 75 seconds while the node is down.
+      expect(poll(watch, 40_000, 433)).toBe('rebooting');
+      // Just after the return the uptime is an empty string, which reads as not known yet.
+      expect(poll(watch, 80_000, null)).toBe('rebooting');
+      expect(poll(watch, 84_000, 51)).toBe('reconnecting');
+      expect(poll(watch, 120_000, 90)).toBe('reconnecting');
+    });
+
+    it('does not end for a node whose power was pulled: its uptime stands still', () => {
+      const watch = new Map<string, RebootWatch>();
+
+      expect(poll(watch, 2_000, 111)).toBe('rebooting');
+      expect(poll(watch, 200_000, 111)).toBe('rebooting');
+    });
+
+    it('starts afresh for the next reboot', () => {
+      const watch = new Map<string, RebootWatch>();
+
+      poll(watch, 2_000, 433);
+
+      expect(poll(watch, 84_000, 51)).toBe('reconnecting');
+      expect(poll(watch, 100_000, 67, false)).toBe('reconnecting');
+      expect(poll(watch, 120_000, 2_000)).toBe('rebooting');
+      expect(poll(watch, 130_000, 2_010)).toBe('rebooting');
+    });
+
+    it('watches a second reboot that mwsd lists while the first is still listed', () => {
+      const watch = new Map<string, RebootWatch>();
+
+      poll(watch, 2_000, 433);
+
+      expect(poll(watch, 84_000, 51)).toBe('reconnecting');
+      // No poll without a reboot in between: the second accept is 110 seconds after the first.
+      expect(poll(watch, 120_000, 90, true, 110_000)).toBe('rebooting');
+      expect(poll(watch, 130_000, 100, true, 110_000)).toBe('rebooting');
+      expect(poll(watch, 200_000, 20, true, 110_000)).toBe('reconnecting');
+    });
+
+    it('keeps its baseline over a failed poll that reports no reboots', () => {
+      const watch = new Map<string, RebootWatch>();
+      const now = start + 30_000;
+      const failed = newPersistentSessionSnapshot(false, new Map());
+
+      poll(watch, 2_000, 433);
+      mergePersistentSessions([withUptime(433)], failed, now, new Map(), watch);
+
+      expect(poll(watch, 84_000, 51)).toBe('reconnecting');
+    });
   });
 
   it('marks an online node without a session reconnecting for 3 minutes from the first sighting', () => {

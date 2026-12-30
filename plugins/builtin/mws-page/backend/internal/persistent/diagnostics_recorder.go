@@ -27,6 +27,7 @@ type targetEvents struct {
 	sessionReason       string
 	lastSessionChangeAt time.Time
 	lastProbeAt         time.Time
+	lastProbeOKAt       time.Time
 	lastProbeStatus     int
 	lastProbeError      *DiagnosticError
 	lastTelemetryAt     time.Time
@@ -163,6 +164,10 @@ func (d *diagnosticsRecorder) probed(identity string, now time.Time, status int,
 		events.lastProbeAt = now
 		events.lastProbeStatus = status
 		events.lastProbeError = diagnostic
+
+		if diagnostic == nil {
+			events.lastProbeOKAt = now
+		}
 	}
 }
 
@@ -221,6 +226,7 @@ func (e *targetEvents) diagnostics(identity string) TargetDiagnostics {
 		LastSeenAt:          e.lastSeenAt,
 		RemovedAt:           e.removedAt,
 		LastProbeAt:         e.lastProbeAt,
+		LastProbeOKAt:       e.lastProbeOKAt,
 		LastProbeError:      e.lastProbeError,
 		LastTelemetryAt:     e.lastTelemetryAt,
 		LastTelemetryError:  e.lastTelemetryError,

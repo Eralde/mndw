@@ -28,7 +28,12 @@ import {
 } from '../constants.js';
 import {type MenuLayoutV1, menuLayoutSchema} from '../layout/menu/menu-layout.js';
 import {type UploadedMenuIcon, menuIconCreatedSchema, menuIconListSchema} from '../layout/menu/menu-icon-library.js';
-import {decodeMgmtList, decodeMgmtListEntry} from '../runtime/mgmt-list-schema.js';
+import {
+  type RefusedPlugin,
+  decodeMgmtList,
+  decodeMgmtListEntry,
+  decodeMgmtRefused,
+} from '../runtime/mgmt-list-schema.js';
 import {decodeDeviceHardware, emptySwitchports} from '../runtime/device-info-schema.js';
 import type {PluginListEntry} from '../runtime/plugin-types.js';
 import {type HistoryStorageStatus, decodeHistoryStorageStatus} from './history-storage-schema.js';
@@ -149,8 +154,16 @@ export interface MenuIconUploadResult {
   created: boolean;
 }
 
+/** The list answer with the installed plugins the daemon refuses (see `RefusedPlugin`). */
+export interface PluginListWithRefused {
+  plugins: PluginListEntry[];
+  refused: RefusedPlugin[];
+}
+
 export interface MgmtClient {
   listPlugins(): Promise<PluginListEntry[]>;
+  /** One read of the list, for the plugin manager: `listPlugins` drops the refused plugins. */
+  listPluginsWithRefused(): Promise<PluginListWithRefused>;
   uploadPlugin(file: File): Promise<UploadResult>;
   /** The repository setting and the result of the last check; it never fetches. */
   getRepository(): Promise<RepositoryStatus>;
@@ -427,6 +440,12 @@ export function createMgmtClient(
   return {
     async listPlugins(): Promise<PluginListEntry[]> {
       return decodeMgmtList(await rest.request(MGMT_LIST_URL, {method: 'GET', signal: timeout('read')}));
+    },
+
+    async listPluginsWithRefused(): Promise<PluginListWithRefused> {
+      const body = await rest.request(MGMT_LIST_URL, {method: 'GET', signal: timeout('read')});
+
+      return {plugins: decodeMgmtList(body), refused: decodeMgmtRefused(body)};
     },
 
     async uploadPlugin(file: File): Promise<UploadResult> {

@@ -884,6 +884,73 @@ func TestLogParserCanDisableControllerWiFiClientExtractor(t *testing.T) {
 	}
 }
 
+func TestLogParserRoutesBackhaulToHandlerInsteadOfPublishing(t *testing.T) {
+	now := time.Date(2026, time.December, 29, 12, 0, 0, 0, time.UTC)
+	parser := NewLogParser(NewNormalizer(nil, nil), time.UTC, nil, nil)
+	var got []BackhaulLine
+
+	parser.SetBackhaulHandler(func(line BackhaulLine) {
+		got = append(got, line)
+	})
+
+	if events, err := parser.Parse(map[string]RawLogRecord{
+		"1": {Ident: "ndm", Message: RawLogMessage{Message: "seed"}},
+	}, now); err != nil || len(events) != 0 {
+		t.Fatalf("seed Parse() = %#v, %v", events, err)
+	}
+
+	events, err := parser.Parse(map[string]RawLogRecord{
+		"2": {Ident: "ndm", Message: RawLogMessage{Message: wifiMonitorLine("WifiMaster1/Backhaul0", "had disassociated.")}},
+	}, now.Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(events) != 0 {
+		t.Fatalf("Parse() directly published backhaul event: %#v", events)
+	}
+
+	if len(got) != 1 || got[0].MAC != "aa:bb:cc:dd:ee:ff" || got[0].Connected || !got[0].At.Equal(now.Add(time.Second)) {
+		t.Fatalf("backhaul callback = %#v, want one disconnected signal at evidence time", got)
+	}
+}
+
+func TestLogParserWiFiExtractorToggleCanRunBesidePolling(t *testing.T) {
+	base := time.Date(2026, time.December, 29, 12, 0, 0, 0, time.UTC)
+	parser := NewLogParser(fixedNormalizer(), time.UTC, nil, eventsTestLogger())
+
+	if _, err := parser.Parse(map[string]RawLogRecord{
+		"1": {Ident: "ndm", Message: RawLogMessage{Message: "seed"}},
+	}, base); err != nil {
+		t.Fatal(err)
+	}
+
+	finished := make(chan struct{})
+
+	go func() {
+		for range 1000 {
+			parser.SetWiFiClientExtractorEnabled(true)
+			parser.SetWiFiClientExtractorEnabled(false)
+		}
+
+		close(finished)
+	}()
+
+	for index := 2; index < 102; index++ {
+		if _, err := parser.Parse(map[string]RawLogRecord{
+			strconv.Itoa(index): {Ident: "ndm", Message: RawLogMessage{Message: wifiMonitorLine("WifiMaster1/AccessPoint0", "had associated.")}},
+		}, base.Add(time.Duration(index)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("Wi-Fi extractor toggle did not finish")
+	}
+}
+
 func TestLogParserClampsTimestampsToReaderWindow(t *testing.T) {
 	base := time.Date(2026, time.December, 26, 12, 0, 0, 0, time.UTC)
 	parser := NewLogParser(fixedNormalizer(), time.UTC, nil, eventsTestLogger())
@@ -1029,10 +1096,12 @@ func TestControllerLogPollerAddsOneShowInterfaceReadPerSession(t *testing.T) {
 
 	waitForSessionValue(t, checks, false)
 
-	if len(requests) != 0 {
-		request := <-requests
+	if request := <-requests; request.Method != "DELETE" || request.Path != "rci/show/log" {
+		t.Fatalf("session-change cleanup request = %#v, want controller log DELETE", request)
+	}
 
-		t.Fatalf("request while session absent = %#v", request)
+	if len(requests) != 0 {
+		t.Fatalf("extra request while session absent: %#v", <-requests)
 	}
 
 	present.Store(true)

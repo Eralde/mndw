@@ -333,7 +333,7 @@ func newToggleFixture(t *testing.T, plugins ...integrationPlugin) *toggleFixture
 	registration := assembleRCISession(core, http.NewServeMux(), func() {
 		fixture.pokes.Add(1)
 		poke()
-	})
+	}, false)
 
 	t.Cleanup(func() {
 		_ = runtime.Shutdown(context.Background())

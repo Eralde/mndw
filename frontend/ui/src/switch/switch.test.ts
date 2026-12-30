@@ -293,6 +293,7 @@ describe('<mndw-switch> form lifecycle', () => {
 
     expect(element.required).toBe(true);
     expect(element.hasAttribute('aria-required')).toBe(false);
+    expect(element.shadowRoot?.querySelector('[part="required"]')).toBeNull();
   });
 });
 

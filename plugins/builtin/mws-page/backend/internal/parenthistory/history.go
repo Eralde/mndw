@@ -248,10 +248,18 @@ func (h *History) Observe(raw []byte, now time.Time) error {
 	for _, mac := range currentMACs {
 		currentMember := current[mac]
 		previous, known := h.states[mac]
+
+		// A node that has just come back is listed online for a while without a parent. That says nothing yet: its
+		// last state stays, so the "offline" and the "online" events (or the change of parent) are not lost.
+		if known && previous.present && currentMember.Online && currentMember.Parent == "" {
+			continue
+		}
+
 		parentAt := int64(0)
 
 		if validNow && currentMember.Online && currentMember.Parent != "" {
-			parentAt = now.Unix()
+			unchanged := known && previous.member.Online && previous.member.Parent == currentMember.Parent
+			parentAt = connectedAt(currentMember, known && !unchanged, now)
 		}
 
 		if validNow && known && previous.member.Parent == currentMember.Parent && previous.member.Online && currentMember.Online && previous.parentAt != 0 {
@@ -328,6 +336,21 @@ func (h *History) Observe(raw []byte, now time.Time) error {
 	}
 
 	return nil
+}
+
+// connectedAt is when the member's present connection began, in Unix seconds, or 0 when that is not known. The device
+// tells it by the uptime of the link. Without one, only a change that this history saw itself has a time: a member
+// seen for the first time, or still on the same parent, may have been connected for days.
+func connectedAt(member member, changeSeen bool, now time.Time) int64 {
+	if member.HasUptime && member.Uptime >= 0 {
+		return now.Unix() - int64(member.Uptime)
+	}
+
+	if changeSeen {
+		return now.Unix()
+	}
+
+	return 0
 }
 
 func (h *History) PollFailed(unavailable bool) {

@@ -1,4 +1,5 @@
 export const MNDW_OPTION_TAG = 'mndw-option';
+/** @internal */
 export const MNDW_OPTION_CHANGE_EVENT = 'mndwoptionchange';
 
 export class MndwOption extends HTMLElement {

@@ -11,6 +11,8 @@ import (
 	"math/big"
 	"path"
 	"reflect"
+
+	manifestcontract "github.com/eralde/mndw/daemon/contracts-go/manifest"
 )
 
 const maxManifestBytes = 1 << 20
@@ -84,6 +86,11 @@ func CheckArchive(data []byte, version Version, name, wantVersion string) error 
 	}
 
 	if len(manifestBytes) == 0 {
+		return ErrArchiveMismatch
+	}
+
+	if len(version.Manifest) > maxManifestBytes || manifestcontract.CheckJSONDocument(manifestBytes) != nil ||
+		manifestcontract.CheckJSONDocument(version.Manifest) != nil {
 		return ErrArchiveMismatch
 	}
 

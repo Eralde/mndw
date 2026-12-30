@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 1,
+  "name": "repeated-label",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "Repeated label",
+  "label": "Repeated label",
+  "entry": "index.js",
+  "route": "/repeated-label"
+}

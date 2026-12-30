@@ -1,3 +1,4 @@
+import {type NumericRrdTick, sortRrdTicks} from '@mndw/sdk/rrd';
 import {normalizeMac} from './normalize';
 import {type ConnectionStateInput, deriveConnectionState} from '../domain/mws/connection-state';
 import type {AirtimeLoadHistory, BandLoadHistory, LoadPoint} from '../domain/mws/airtime-load';
@@ -142,18 +143,84 @@ export function retainPersistentSessionsForNodes(
 }
 
 /**
- * `sessionlessSince` is the page's memory of when it first saw each node online without a session (MAC to epoch ms).
- * This call updates it, so pass the same map on every call.
+ * What the page remembers about one reboot `mwsd` reports: the node's uptime when the page first saw the reboot, and
+ * whether the uptime has fallen below it since. A rebooting node's uptime stands still, then restarts from a small
+ * number, so a smaller value proves the restart. A node whose power was pulled keeps its last uptime and proves nothing.
+ */
+export interface RebootWatch {
+  /** When `mwsd` accepted the reboot this watch is about (epoch ms, from the page's clock). */
+  acceptedAt: number;
+  baselineUptime: number | null;
+  over: boolean;
+}
+
+/**
+ * The accept time is worked out from `ageMs` at each poll, so it moves by the latency of a poll. `mwsd` accepts two
+ * reboots of one node at least a minute apart, so a shift this large is a new reboot.
+ */
+const NEW_REBOOT_SHIFT_MS = 30_000;
+
+/**
+ * `sessionlessSince` is the page's memory of when it first saw each node online without a session (MAC to epoch ms),
+ * and `rebootWatch` of each reboot `mwsd` reports (MAC to its watch). This call updates them, so pass the same maps on
+ * every call.
  */
 export function mergePersistentSessions(
   roots: MwsNode[],
   snapshot: PersistentSessionSnapshot,
   now: number,
   sessionlessSince = new Map<string, number>(),
+  rebootWatch = new Map<string, RebootWatch>(),
 ): MwsNode[] {
   trackSessionlessNodes(roots, snapshot, now, sessionlessSince);
+  trackReboots(roots, snapshot, rebootWatch);
 
-  return roots.map((root) => mergePersistentNode(root, snapshot, now, sessionlessSince).node);
+  return roots.map((root) => mergePersistentNode(root, snapshot, now, sessionlessSince, rebootWatch).node);
+}
+
+function trackReboots(
+  roots: MwsNode[],
+  snapshot: PersistentSessionSnapshot,
+  rebootWatch: Map<string, RebootWatch>,
+): void {
+  // A failed poll reports no reboots; that is no news, so the watches wait for the next answer.
+  if (!snapshot.available) {
+    return;
+  }
+
+  const current = new Set<string>();
+  const visit = (node: MwsNode): void => {
+    const acceptedAt = snapshot.reboots.get(node.mac);
+
+    if (!node.isController && acceptedAt !== undefined) {
+      current.add(node.mac);
+
+      // An empty uptime string right after a return decodes as null: not known yet.
+      const uptime = node.system?.uptime ?? null;
+      const known = rebootWatch.get(node.mac);
+      const watch = known !== undefined && acceptedAt - known.acceptedAt < NEW_REBOOT_SHIFT_MS
+        ? known
+        : {acceptedAt, baselineUptime: null, over: false};
+
+      if (uptime !== null && watch.baselineUptime === null) {
+        watch.baselineUptime = uptime;
+      } else if (uptime !== null && watch.baselineUptime !== null && uptime < watch.baselineUptime) {
+        watch.over = true;
+      }
+
+      rebootWatch.set(node.mac, watch);
+    }
+
+    node.children.forEach((link) => visit(link.node));
+  };
+
+  roots.forEach(visit);
+
+  for (const mac of [...rebootWatch.keys()]) {
+    if (!current.has(mac)) {
+      rebootWatch.delete(mac);
+    }
+  }
 }
 
 function trackSessionlessNodes(
@@ -189,6 +256,7 @@ function mergePersistentNode(
   snapshot: PersistentSessionSnapshot,
   now: number,
   sessionlessSince: ReadonlyMap<string, number>,
+  rebootWatch: ReadonlyMap<string, RebootWatch>,
 ): {node: MwsNode; changed: boolean} {
   const session = node.isController || !snapshot.available ? undefined : snapshot.sessions.get(node.mac);
   const unavailable = !node.isController && !snapshot.available;
@@ -204,6 +272,7 @@ function mergePersistentNode(
     sessionLive: session?.live,
     extraFeaturesActive: snapshot.available,
     rebootAcceptedAt: snapshot.reboots.get(node.mac) ?? null,
+    rebootOver: rebootWatch.get(node.mac)?.over === true,
     sessionlessSince: sessionlessSince.get(node.mac) ?? null,
   };
   const connectionState = deriveConnectionState(connectionInput, now);
@@ -212,7 +281,7 @@ function mergePersistentNode(
   // time from direct RCI calls, so preserve it here instead of clearing it.
   const liveTelemetry = node.isController ? node.liveTelemetry : session?.telemetry ?? undefined;
   const children = node.children.map((link) => ({link,
-    result: mergePersistentNode(link.node, snapshot, now, sessionlessSince)})
+    result: mergePersistentNode(link.node, snapshot, now, sessionlessSince, rebootWatch)})
   );
   const changed = node.persistentSession !== persistentSession
     || node.connectionState !== connectionState
@@ -369,6 +438,11 @@ function toEpochTimes(relativeSeconds: readonly number[], sampledAt: number | nu
   return relativeSeconds.map((seconds) => sampledAt + (seconds - last) * 1000);
 }
 
+/**
+ * `show.system.rrd.*` answers newest first; the series is oldest first, so the past is on the left of the chart and
+ * `toEpochTimes` anchors the newest point at the sample time. The ticks are sorted by their own time and not by the
+ * order the device chose.
+ */
 function parseRrdSeries(value: unknown, sampledAt: number | null): MwsUtilSeries {
   const data = asRecord(value)?.data;
 
@@ -376,8 +450,7 @@ function parseRrdSeries(value: unknown, sampledAt: number | null): MwsUtilSeries
     return EMPTY_UTIL_SERIES;
   }
 
-  const relativeTimes: number[] = [];
-  const values: number[] = [];
+  const ticks: NumericRrdTick[] = [];
 
   for (const tick of data) {
     const record = asRecord(tick);
@@ -385,12 +458,13 @@ function parseRrdSeries(value: unknown, sampledAt: number | null): MwsUtilSeries
     const parsedTime = toFiniteNumber(record?.t);
 
     if (parsedValue !== null && parsedTime !== null) {
-      relativeTimes.push(parsedTime);
-      values.push(parsedValue);
+      ticks.push({t: parsedTime, v: parsedValue});
     }
   }
 
-  return {times: toEpochTimes(relativeTimes, sampledAt), values};
+  const sorted = sortRrdTicks(ticks);
+
+  return {times: toEpochTimes(sorted.map((tick) => tick.t), sampledAt), values: sorted.map((tick) => tick.v)};
 }
 
 function parseWifiUtil(

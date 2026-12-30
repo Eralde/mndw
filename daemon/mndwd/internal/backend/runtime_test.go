@@ -6,7 +6,6 @@ import (
 
 	"mndwd/internal/manifest"
 	"mndwd/internal/registry"
-	"mndwd/internal/state"
 )
 
 func TestRuntimeLimitsExposeConfiguredCapacityWithoutProcessDetails(t *testing.T) {
@@ -63,26 +62,35 @@ func TestRuntimeIgnoresPluginsWithoutServiceBackend(t *testing.T) {
 	}
 }
 
-func TestRuntimeServiceSpecCarriesEventsSocketOnlyForStandaloneServicesWithEvents(t *testing.T) {
+func TestRuntimeServiceSpecCarriesEventsSocketForEveryServiceKindWithEvents(t *testing.T) {
 	runtime := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir()})
-	plugin := testServicePlugin(t, "event-service", []string{"events:wan", "exec:./probe"}, "backend/server", true)
-	spec, ok := runtime.serviceSpec(plugin)
 
-	if !ok {
-		t.Fatal("serviceSpec returned no service")
-	}
+	for _, test := range []struct {
+		name    string
+		runtime string
+	}{
+		{name: "standalone"},
+		{name: "embedded Lua", runtime: manifest.BackendRuntimeEmbeddedLua},
+		{name: "native guest", runtime: manifest.BackendRuntimeNativeGuest},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			plugin := testServicePlugin(t, "event-service", []string{"events:wan", "exec:./probe"}, "backend/server", true)
+			plugin.Manifest.Backend.Runtime = test.runtime
+			spec, ok := runtime.serviceSpec(plugin)
 
-	paths, err := NewRuntimePaths(runtime.runtimeRoot, plugin.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
+			if !ok {
+				t.Fatal("serviceSpec returned no service")
+			}
 
-	if spec.EventsSocket != paths.EventsSocket {
-		t.Fatalf("event socket path = %q, want %q", spec.EventsSocket, paths.EventsSocket)
-	}
+			paths, err := NewRuntimePaths(runtime.runtimeRoot, plugin.Name)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	if len(spec.Capabilities) != 0 {
-		t.Fatalf("standalone service capabilities = %v, want none", spec.Capabilities)
+			if spec.EventsSocket != paths.EventsSocket {
+				t.Fatalf("event socket path = %q, want %q", spec.EventsSocket, paths.EventsSocket)
+			}
+		})
 	}
 
 	withoutEvents := testServicePlugin(t, "plain-service", []string{"exec:./probe"}, "backend/server", true)
@@ -94,24 +102,6 @@ func TestRuntimeServiceSpecCarriesEventsSocketOnlyForStandaloneServicesWithEvent
 
 	if plainSpec.EventsSocket != "" {
 		t.Fatalf("plain service event socket path = %q, want empty", plainSpec.EventsSocket)
-	}
-
-	hosted := *plugin.Manifest
-	hosted.Backend.Runtime = manifest.BackendRuntimeEmbeddedLua
-	hostedSpec, ok := runtime.serviceSpec(&registry.Plugin{
-		Name:     "hosted-service",
-		Dir:      plugin.Dir,
-		Manifest: &hosted,
-		Approval: state.ApprovalApproved,
-		Enabled:  true,
-	})
-
-	if !ok {
-		t.Fatal("hosted serviceSpec returned no service")
-	}
-
-	if hostedSpec.EventsSocket != "" {
-		t.Fatalf("hosted service event socket path = %q, want empty", hostedSpec.EventsSocket)
 	}
 }
 

@@ -1041,3 +1041,125 @@ describe('save results', () => {
     expect(alerts()).toEqual([]);
   });
 });
+
+describe('the footer over the fields', () => {
+  let scrollBy: ReturnType<typeof vi.fn>;
+  let rects: Map<Element, DOMRect>;
+  let growListeners: (() => void)[];
+
+  const rect = (top: number, bottom: number): DOMRect =>
+    ({top, bottom, left: 0, right: 100, width: 100, height: bottom - top}) as DOMRect;
+  const footer = (): HTMLElement => host.querySelector<HTMLElement>('.client-settings__footer') as HTMLElement;
+  const focusOn = (element: Element): void => {
+    Object.defineProperty(document, 'activeElement', {get: () => element, configurable: true});
+  };
+  const mountScrolled = async (options: MountOptions = {}): Promise<void> => {
+    mount(options);
+
+    host.style.overflowY = 'auto';
+    host.scrollBy = scrollBy as unknown as typeof host.scrollBy;
+
+    await settle();
+
+    rects.set(footer(), rect(700, 780));
+  };
+
+  beforeEach(() => {
+    scrollBy = vi.fn();
+    rects = new Map();
+    growListeners = [];
+
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => callback(0));
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private readonly callback: () => void;
+
+        public constructor(callback: () => void) {
+          this.callback = callback;
+        }
+
+        public observe(target: Element): void {
+          if (target.classList.contains('client-settings__footer')) {
+            growListeners.push(this.callback);
+          }
+        }
+
+        public disconnect(): void {}
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
+      return rects.get(this) ?? rect(0, 0);
+    });
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'activeElement');
+    vi.unstubAllGlobals();
+  });
+
+  it('scrolls a field that takes the focus under the footer clear of it', async () => {
+    await mountScrolled();
+    rects.set(inputs()[1], rect(660, 740));
+    inputs()[1].dispatchEvent(new FocusEvent('focusin', {bubbles: true}));
+
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({top: 48});
+  });
+
+  it('leaves a field in view and the buttons of the footer where they are', async () => {
+    await mountScrolled();
+    rects.set(inputs()[1], rect(300, 340));
+    rects.set(button('Save'), rect(730, 770));
+    inputs()[1].dispatchEvent(new FocusEvent('focusin', {bubbles: true}));
+    button('Save').dispatchEvent(new FocusEvent('focusin', {bubbles: true}));
+
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it('scrolls the field in use clear of the footer when a message makes the footer grow', async () => {
+    const refusal = {failures: [{change: 0, message: 'no'}], settings: settings()};
+
+    await mountScrolled({
+      clients: {
+        apply: () => {
+          throw new ClientWriteError('REFUSED', 'refused', refusal);
+        },
+      },
+    });
+    setInput(inputs()[0], 'Client B');
+    await settle();
+    button('Save').click();
+    await settle();
+
+    expect(alerts()).toHaveLength(1);
+
+    focusOn(inputs()[1]);
+    rects.set(inputs()[1], rect(660, 740));
+    growListeners.forEach((listener) => listener());
+
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({top: 48});
+  });
+
+  it('does not move the page when the footer grows while the focus is outside the dialog', async () => {
+    await mountScrolled();
+
+    const outside = document.createElement('input');
+
+    document.body.append(outside);
+    focusOn(outside);
+    rects.set(outside, rect(660, 740));
+    growListeners.forEach((listener) => listener());
+    outside.remove();
+
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it('does not move the page when the footer grows while a button of the footer has the focus', async () => {
+    await mountScrolled();
+    focusOn(button('Save'));
+    rects.set(button('Save'), rect(730, 770));
+    growListeners.forEach((listener) => listener());
+
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+});

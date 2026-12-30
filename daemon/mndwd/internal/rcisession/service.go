@@ -83,6 +83,7 @@ type Service struct {
 	proxy            *proxy.Proxy
 	onMutation       []*mutationObserver
 	onSessionLost    []*mutationObserver
+	onBeforeDiscard  []*discardObserver
 	mu               sync.RWMutex
 	controllerMu     sync.Mutex
 	controllerURL    string
@@ -99,6 +100,10 @@ type Service struct {
 
 type mutationObserver struct {
 	callback func()
+}
+
+type discardObserver struct {
+	callback func(string)
 }
 
 type destinationCaptureKey struct{}
@@ -327,10 +332,15 @@ func (s *Service) SetTokenlessEnabled(ctx context.Context, tester ControllerTest
 		}
 	}
 
+	if !enabled {
+		s.notifyBeforeSessionDiscard("disabled")
+	}
+
 	s.controllerMu.Lock()
 
 	if err := enabledStore.SetPersistentRCIEnabled(enabled); err != nil {
 		s.controllerMu.Unlock()
+		s.notifyMutation("tokenless-enable-failed")
 
 		return ControllerUnreachable, err
 	}
@@ -432,6 +442,63 @@ func (s *Service) SubscribeSessionLost(observer func()) func() {
 
 			s.mu.Unlock()
 		})
+	}
+}
+
+// SubscribeBeforeSessionDiscard stops readers while their session clients still exist. Never invoke this hook from a
+// reader request: observers may wait for DELETE to finish.
+func (s *Service) SubscribeBeforeSessionDiscard(observer func(string)) func() {
+	if observer == nil {
+		return func() {}
+	}
+
+	subscriber := &discardObserver{callback: observer}
+
+	s.mu.Lock()
+
+	s.onBeforeDiscard = append(s.onBeforeDiscard, subscriber)
+
+	s.mu.Unlock()
+
+	var once sync.Once
+
+	return func() {
+		once.Do(func() {
+			s.mu.Lock()
+
+			for index, current := range s.onBeforeDiscard {
+				if current == subscriber {
+					copy(s.onBeforeDiscard[index:], s.onBeforeDiscard[index+1:])
+
+					s.onBeforeDiscard[len(s.onBeforeDiscard)-1] = nil
+					s.onBeforeDiscard = s.onBeforeDiscard[:len(s.onBeforeDiscard)-1]
+
+					break
+				}
+			}
+
+			s.mu.Unlock()
+		})
+	}
+}
+
+func (s *Service) notifyBeforeSessionDiscard(reason string) {
+	s.mu.RLock()
+
+	observers := append([]*discardObserver(nil), s.onBeforeDiscard...)
+
+	s.mu.RUnlock()
+
+	for _, observer := range observers {
+		func() {
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					s.logger.Error("persistent RCI pre-discard observer panicked", "error", recovered)
+				}
+			}()
+
+			observer.callback(reason)
+		}()
 	}
 }
 

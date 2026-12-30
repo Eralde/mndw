@@ -5,6 +5,7 @@ import {AriaForwardingController} from '../aria/aria-forwarding.js';
 import {AriaKeyManager, type KeyManagerList} from '../aria/key-manager.js';
 import {dispatchNativeCommit} from '../forms/native-events.js';
 import {FormAssociatedController} from '../forms/form-associated.js';
+import {InvalidAnnouncement} from '../forms/invalid-announcement.js';
 import {getMndwUiText} from '../i18n.js';
 import {LocaleController} from '../locale-controller.js';
 import {type LocalizedPropertyState, createLocalizedProperty} from '../localized-property.js';
@@ -177,6 +178,16 @@ export class MndwSelect extends LitElement {
       watch: ['aria-invalid'],
     },
   );
+  /** Opening the panel moves focus into it, which is not the person leaving; closing it without a focus return is. */
+  private readonly touched = new InvalidAnnouncement(
+    this,
+    {
+      requestUpdate: () => {
+        this.requestUpdate();
+      },
+      isFocusOutIgnored: () => this.layer !== null,
+    },
+  );
   private readonly popoverTracker = new SelectPopoverTracker({
     isActive: () => this.presentation === 'popover' && this.layer !== null,
     isConnected: () => this.layer?.contentElement.isConnected === true,
@@ -271,6 +282,8 @@ export class MndwSelect extends LitElement {
       trigger.disabled = this.formState.effectiveDisabled;
 
       this.aria.sync(trigger);
+
+      this.syncPanelName();
     }
 
     if (this.formState.effectiveDisabled && this.open) {
@@ -308,7 +321,20 @@ export class MndwSelect extends LitElement {
 
   private applyLocale(): void {
     this.placeholderState.setGenerated(getMndwUiText('select.placeholder'));
-    this.layer?.setTitle(this.panelName() || getMndwUiText('select.overlay.title'));
+    this.syncPanelName();
+  }
+
+  /** An open panel follows a name that changes meanwhile: the label of the field, the language, an authored name. */
+  private syncPanelName(): void {
+    if (this.layer === null) {
+      return;
+    }
+
+    this.layer.setTitle(this.panelName() || getMndwUiText('select.overlay.title'));
+
+    if (this.panel) {
+      this.panel.label = this.panelName();
+    }
   }
 
   private readonly onSlotChange = (): void => {
@@ -726,22 +752,20 @@ export class MndwSelect extends LitElement {
     return this.renderRoot.querySelector<HTMLButtonElement>('[part="trigger"]');
   }
 
-  /** The name the panel carries: the `label` property, else an authored `aria-label`. */
+  /** The name the panel carries is the one the trigger has, so a wrapping field's label reaches the sheet too. */
   private panelName(): string {
-    const label = this.label.trim();
-
-    return label === '' ? this.getAttribute('aria-label')?.trim() ?? '' : label;
+    return this.aria.accessibleName();
   }
 
   private isInvalid(selected: OptionModel | undefined): boolean {
     // A host `aria-invalid` (`<mndw-field error>` sets it) wins, as on the text controls.
-    const announced = this.getAttribute('aria-invalid');
+    const authored = this.touched.authored;
 
-    if (announced !== null) {
-      return announced !== 'false';
+    if (authored !== null) {
+      return authored;
     }
 
-    return this.invalid || (this.required && !selected);
+    return this.invalid || (this.required && !selected && this.touched.isTouched);
   }
 
   private closePanel(wantsFocus: boolean, notify = true): void {
@@ -756,6 +780,8 @@ export class MndwSelect extends LitElement {
 
     if (wantsFocus) {
       this.focus();
+    } else {
+      this.touched.touch();
     }
 
     if (notify && this.closePending) {
@@ -805,6 +831,8 @@ export class MndwSelect extends LitElement {
 
   private resetForm(): void {
     this.value = this.getAttribute('value') ?? this.options()[0]?.value ?? '';
+
+    this.touched.reset();
   }
 
   private restoreFormState(state: string | File | FormData | null): void {

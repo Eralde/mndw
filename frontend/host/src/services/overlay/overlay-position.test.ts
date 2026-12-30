@@ -141,14 +141,14 @@ describe('host overlay positioning characterization', () => {
     expect(resolveSizing('modal', {kind: 'modal'})).toEqual({
       width: 'min(560px, calc(100vw - 32px))',
       height: undefined,
-      maxWidth: undefined,
-      maxHeight: 'calc(100vh - 32px)',
+      maxWidth: 'calc(100vw - 32px)',
+      maxHeight: 'calc(100dvh - 32px)',
     });
     expect(resolveSizing('drawer', {kind: 'drawer'})).toEqual({
       width: 'min(420px, 100vw)',
       height: '100%',
-      maxWidth: undefined,
-      maxHeight: undefined,
+      maxWidth: '100vw',
+      maxHeight: '100dvh',
     });
   });
 

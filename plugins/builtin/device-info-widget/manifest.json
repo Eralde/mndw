@@ -6,6 +6,7 @@
   "label": "Device Info",
   "description": "View device identity, firmware, uptime, and hardware details.",
   "entry": "index.js",
+  "icon": "assets/icon.svg",
   "i18n": {
     "defaultLocale": "en",
     "locales": {

@@ -1,15 +1,130 @@
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
-import {dirname, join} from 'node:path';
+import {dirname, join, resolve} from 'node:path';
 import {type Metafile, build} from 'esbuild';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 
+import {
+  SHARED_DEPENDENCIES,
+  pluginDependencies,
+  sharedImportMap,
+  sharedSpecifiers,
+} from '@mndw/sdk-internal/shared-dependencies';
+import {packageNameOf} from './lock.js';
 import {checkExternalImports, externalImportProblem} from './external-imports.js';
 
 const SHARED = ['rxjs', 'rxjs/operators', '@angular/common', '@mndw/ui'] as const;
 const PATH = 'src/index.ts';
+const HOST_REQUIRE = createRequire(resolve(import.meta.dirname, '../../../frontend/host/package.json'));
 const RXJS_ADVICE =
   'The host provides only rxjs and rxjs/operators of this package: import from there, or do without it.';
+
+function packageExportSpecifiers(packageName: string): string[] {
+  let directory = dirname(HOST_REQUIRE.resolve(packageName));
+
+  for (;;) {
+    const packageJsonPath = join(directory, 'package.json');
+
+    if (existsSync(packageJsonPath)) {
+      const pkg = JSON.parse(readFileSync(packageJsonPath, 'utf8')) as {name?: string; exports?: unknown};
+
+      if (pkg.name === packageName) {
+        if (typeof pkg.exports !== 'object' || pkg.exports === null || Array.isArray(pkg.exports)) {
+          return [packageName];
+        }
+
+        return Object.keys(pkg.exports as Record<string, unknown>)
+          .filter((key) => key === '.' || key.startsWith('./'))
+          .map((key) => key === '.' ? packageName : `${packageName}/${key.slice(2).replaceAll('*', 'mndw-probe')}`);
+      }
+    }
+
+    const parent = dirname(directory);
+
+    if (parent === directory) {
+      throw new Error(`Could not find package root for ${packageName}`);
+    }
+
+    directory = parent;
+  }
+}
+
+type CoverageFramework = 'vanilla' | 'vue' | 'angular';
+
+function externalExportCandidates(): Map<CoverageFramework, Set<string>> {
+  const candidatesByFramework = new Map<CoverageFramework, Set<string>>();
+
+  for (const dependency of SHARED_DEPENDENCIES) {
+    const framework: CoverageFramework = dependency.framework === 'base' ? 'vanilla' : dependency.framework;
+    const frameworkExternals = pluginDependencies(framework);
+    const packageNames = new Set(dependency.specifiers.map(packageNameOf));
+    let candidates = candidatesByFramework.get(framework);
+
+    if (candidates === undefined) {
+      candidates = new Set();
+
+      candidatesByFramework.set(framework, candidates);
+    }
+
+    for (const packageName of packageNames) {
+      for (const specifier of packageExportSpecifiers(packageName)) {
+        const isExternal = frameworkExternals.some((entry) => {
+          return specifier === entry || specifier.startsWith(`${entry}/`);
+        });
+
+        if (isExternal) {
+          candidates.add(specifier);
+        }
+      }
+    }
+  }
+
+  return candidatesByFramework;
+}
+
+async function buildExternalImports(framework: CoverageFramework, candidates: Set<string>): Promise<string[]> {
+  const result = await build({
+    stdin: {
+      contents: [...candidates].map((specifier) => `import ${JSON.stringify(specifier)};`).join('\n'),
+      resolveDir: resolve(import.meta.dirname, '../../../frontend/host'),
+      sourcefile: 'shared-export-probe.ts',
+    },
+    bundle: true,
+    write: false,
+    metafile: true,
+    logLevel: 'silent',
+    format: 'esm',
+    platform: 'browser',
+    external: pluginDependencies(framework),
+  });
+
+  if (result.metafile === undefined) {
+    throw new Error('expected an esbuild metafile');
+  }
+
+  return Object.values(result.metafile.outputs)
+    .flatMap((output) => output.imports)
+    .filter((imported) => imported.external)
+    .map((imported) => imported.path);
+}
+
+function expectExternalImportMappedOrRefused(specifier: string, importMap: Record<string, string>): void {
+  if (importMap[specifier] !== undefined) {
+    return;
+  }
+
+  const problem = externalImportProblem(PATH, specifier, 'import-statement', sharedSpecifiers());
+
+  expect(problem?.severity, specifier).toBe('error');
+  expect(problem?.message, specifier).toContain(specifier);
+  expect(problem?.message, specifier).toMatch(/(?:Use|import from|Remove the import)/);
+
+  const dynamicProblem = externalImportProblem(PATH, specifier, 'dynamic-import', sharedSpecifiers());
+
+  expect(dynamicProblem?.severity, specifier).toBe('error');
+  expect(dynamicProblem?.message, specifier).toContain(specifier);
+}
 
 describe('externalImportProblem', () => {
   it.each([
@@ -21,6 +136,13 @@ describe('externalImportProblem', () => {
       `${PATH} imports rxjs/internal/Observable: the host does not provide this entry, so the plugin will not load. ${RXJS_ADVICE}`,
     ],
     [
+      '@angular/common/http',
+      'import-statement',
+      'error',
+      `${PATH} imports @angular/common/http: the host does not provide this entry, so the plugin will not load. `
+      + 'Use ctx.device.rci to talk to the device, or ctx.backend for everything else.',
+    ],
+    [
       '@mndw/ui/styles.css',
       'import-statement',
       'error',
@@ -29,7 +151,7 @@ describe('externalImportProblem', () => {
     [
       'rxjs/ajax',
       'dynamic-import',
-      'warning',
+      'error',
       `${PATH} dynamically imports rxjs/ajax: the host does not provide this entry, so the import fails when it runs. ${RXJS_ADVICE}`,
     ],
     [
@@ -50,6 +172,27 @@ describe('externalImportProblem', () => {
 
     expect(problem?.severity ?? undefined).toBe(severity);
     expect(problem?.message ?? undefined).toBe(message);
+  });
+});
+
+describe('shared package import map coverage', () => {
+  it('maps or refuses every exported subpath that esbuild externalizes', async () => {
+    const importMap = sharedImportMap();
+    const externalized: string[] = [];
+
+    for (const [framework, candidates] of externalExportCandidates()) {
+      const imports = await buildExternalImports(framework, candidates);
+
+      expect([...imports].sort(), framework).toEqual([...candidates].sort());
+      externalized.push(...imports);
+
+      for (const specifier of imports) {
+        expectExternalImportMappedOrRefused(specifier, importMap);
+      }
+    }
+
+    expect(externalized).toContain('@angular/common/http');
+    expect(externalized).toContain('vue/server-renderer');
   });
 });
 
@@ -101,7 +244,7 @@ describe('checkExternalImports', () => {
 
     expect(() => checkExternalImports(metafile, options)).toThrow(
       'Plugin will not load:\n  src/app.component.ts imports @angular/common/http: the host does not provide this entry, '
-        + 'so the plugin will not load. The host provides only @angular/common of this package: import from there, or do without it.',
+        + 'so the plugin will not load. Use ctx.device.rci to talk to the device, or ctx.backend for everything else.',
     );
   });
 

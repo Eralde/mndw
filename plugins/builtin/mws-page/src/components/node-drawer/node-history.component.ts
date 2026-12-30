@@ -92,8 +92,14 @@ export class NodeHistoryComponent implements OnInit, OnDestroy {
     const status = this.history.status();
     const history = this.history.history();
 
-    if (status === 'extra-features-off' || history?.state === 'unavailable') {
+    if (status === 'extra-features-off') {
       return {kind: 'needs-extra'};
+    }
+
+    // `mwsd` is running but has no history to give (it could not read the controller): that is not a setup problem,
+    // and a new read may work.
+    if (history?.state === 'unavailable') {
+      return {kind: 'failed'};
     }
 
     if (history === null) {
@@ -108,7 +114,8 @@ export class NodeHistoryComponent implements OnInit, OnDestroy {
   });
   /** The last read failed while an older history is still shown (and the section is not already telling "off"). */
   protected readonly staleFailure = computed(() => {
-    return this.history.status() === 'error' && this.history.history() !== null && this.view().kind !== 'needs-extra';
+    return this.history.status() === 'error' && this.history.history() !== null
+      && this.view().kind !== 'needs-extra' && this.view().kind !== 'failed';
   });
   protected readonly settingsHref = computed(() => this.navigation.href(SETTINGS_TARGET));
 

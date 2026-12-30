@@ -505,15 +505,25 @@ func (s *Supervisor) markServiceReady(run *operationRun, record *pluginRecord) b
 }
 
 func (s *Supervisor) failStart(run *operationRun, pluginID, lastExit string, err error) {
-	s.mu.Lock()
+	var effects []effect
 
-	defer s.unlock()
+	s.mu.Lock()
 
 	record := s.serviceRecordLocked(pluginID)
 
 	if record == nil || !s.isCurrentLocked(run) || s.shuttingDown {
+		s.unlock()
+
 		return
 	}
 
-	s.transitionFailureLocked(record, pluginID, lastExit, err)
+	if s.transitionFailureLocked(record, pluginID, lastExit, err) {
+		effects = append(effects, failedServiceEffect{
+			pluginID: pluginID, lastExit: record.service.status.LastExit, lastError: record.service.status.LastError,
+		})
+	}
+
+	s.unlock()
+
+	s.runEffects(effects)
 }

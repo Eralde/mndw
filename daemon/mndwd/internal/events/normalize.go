@@ -88,6 +88,10 @@ func (n *Normalizer) NormalizeLog(topic contractEvents.Topic, payload any, times
 }
 
 func (n *Normalizer) NormalizeInternal(topic contractEvents.Topic, payload any) (Event, error) {
+	return n.NormalizeInternalAt(topic, payload, n.now())
+}
+
+func (n *Normalizer) NormalizeInternalAt(topic contractEvents.Topic, payload any, at time.Time) (Event, error) {
 	encoded, err := encodePayload(topic, payload)
 	if err != nil {
 		return Event{}, fmt.Errorf("encode internal payload: %w", err)
@@ -97,9 +101,7 @@ func (n *Normalizer) NormalizeInternal(topic contractEvents.Topic, payload any) 
 		return Event{}, ErrPayloadTooLarge
 	}
 
-	now := n.now()
-
-	return Event{ID: n.id(now), Ts: now.UnixMilli(), Topic: topic, Source: contractEvents.SourceInternal, Payload: encoded}, nil
+	return Event{ID: n.id(at), Ts: at.UnixMilli(), Topic: topic, Source: contractEvents.SourceInternal, Payload: encoded}, nil
 }
 
 func encodePayload(topic contractEvents.Topic, payload any) ([]byte, error) {

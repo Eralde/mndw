@@ -5,7 +5,8 @@ const override = document.createElement('style');
 override.textContent = `
   :root {
     --mndw-surface: rgb(17 34 51);
-    --mndw-accent: rgb(68 85 102);
+    --mndw-border: rgb(68 85 102);
+    --mndw-accent-hover: rgb(9 8 7);
     --mndw-shadow-color: rgb(10 20 30 / 50%);
   }
 `;

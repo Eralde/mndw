@@ -210,16 +210,10 @@ func TestParseUpdateArchiveRejectsDuplicateCleanPaths(t *testing.T) {
 func TestUploadRejectsAmbiguousUpdateAndAcceptsNormalArchives(t *testing.T) {
 	srv, store, _, _ := newLifecycleHarness(t, passthroughRuntime{}, nil)
 
-	installResponse := upload(t, srv, makeZip(t, map[string]string{
+	uploadAndApprove(t, srv, makeZip(t, map[string]string{
 		"manifest.json": noBackendManifest,
 		"index.js":      "first",
-	}))
-
-	closeTestBody(t, installResponse.Body)
-
-	if installResponse.StatusCode != http.StatusCreated {
-		t.Fatalf("install status = %d, want 201", installResponse.StatusCode)
-	}
+	}), "hello")
 
 	maliciousUpdate := strings.Replace(noBackendManifest, `"1.0.0"`, `"2.0.0"`, 1)
 	failedUpdate := upload(t, srv, makeZipEntries(t,
@@ -295,13 +289,13 @@ func TestApprovedUpdateMovesPluginOriginWithTheArchiveSource(t *testing.T) {
 				handler.plugins.install(initialResponse, initialArchive,
 					installOrigin{source: state.SourceRegistry, origin: initialOrigin})
 
-				if initialResponse.Code != http.StatusCreated {
-					t.Fatalf("initial registry install status = %d, want 201", initialResponse.Code)
+				if initialResponse.Code != http.StatusAccepted {
+					t.Fatalf("initial registry install status = %d, want 202", initialResponse.Code)
 				}
-			} else {
-				initialResponse := upload(t, srv, initialArchive)
 
-				_ = initialResponse.Body.Close()
+				approveName(t, srv, "hello")
+			} else {
+				uploadAndApprove(t, srv, initialArchive, "hello")
 			}
 
 			updateManifest := strings.Replace(noBackendManifest, `"1.0.0"`, `"2.0.0"`, 1)
@@ -395,9 +389,11 @@ func TestRestagingSameDigestReplacesPendingOriginInBothDirections(t *testing.T) 
 
 			handler.plugins.install(initialResponse, initialArchive, installOrigin{source: state.SourceUpload})
 
-			if initialResponse.Code != http.StatusCreated {
-				t.Fatalf("initial upload status = %d, want 201", initialResponse.Code)
+			if initialResponse.Code != http.StatusAccepted {
+				t.Fatalf("initial upload status = %d, want 202", initialResponse.Code)
 			}
+
+			approveName(t, srv, "hello")
 
 			updateManifest := strings.Replace(noBackendManifest, `"1.0.0"`, `"2.0.0"`, 1)
 			updateArchive := makeZip(t, map[string]string{"manifest.json": updateManifest, "index.js": "new"})
@@ -675,13 +671,8 @@ func TestUploadFullDiskDuringUnpackReturnsStorageFull(t *testing.T) {
 	runtime := &lifecycleTestRuntime{}
 	srv, store, handler, cfg := newLifecycleHarness(t, runtime, nil)
 	runtime.store = store
-	initial := upload(t, srv, makeZip(t, map[string]string{"manifest.json": noBackendManifest, "index.js": "old"}))
 
-	initial.Body.Close()
-
-	if initial.StatusCode != http.StatusCreated {
-		t.Fatalf("initial upload status = %d, want 201", initial.StatusCode)
-	}
+	uploadAndApprove(t, srv, makeZip(t, map[string]string{"manifest.json": noBackendManifest, "index.js": "old"}), "hello")
 
 	runtime.calls = nil
 	runtime.events = nil
@@ -778,6 +769,7 @@ func TestApproveAppliesStagedUpdateAndPublishesApprovalConditionally(t *testing.
 		runtime.events = nil
 		runtime.startVersions = nil
 		publisher.calls = nil
+		publisher.installed = nil
 
 		manifestJSON := strings.Replace(serviceBackendManifest, `"1.0.0"`, `"2.0.0"`, 1)
 		staged := uploadStagedUpdate(t, srv, manifestJSON, "new")
@@ -800,6 +792,10 @@ func TestApproveAppliesStagedUpdateAndPublishesApprovalConditionally(t *testing.
 			t.Fatalf("applied entry/events = %+v, %v", applied, publisher.calls)
 		}
 
+		if len(publisher.installed) != 1 || publisher.installed[0].PreviousVersion == nil || *publisher.installed[0].PreviousVersion != "1.0.0" || publisher.installed[0].Version != "2.0.0" {
+			t.Fatalf("installed update payloads = %#v, want 1.0.0 to 2.0.0", publisher.installed)
+		}
+
 		record, _ := store.Get("svc")
 
 		if record.PendingUpdate != nil || record.Version != "2.0.0" || len(runtime.startVersions) != 1 || runtime.startVersions[0] != "2.0.0" {
@@ -814,9 +810,8 @@ func TestApproveAppliesStagedUpdateAndPublishesApprovalConditionally(t *testing.
 			config.EventPublisher = publisher
 		})
 		runtime.store = store
-		initial := upload(t, srv, makeZip(t, map[string]string{"manifest.json": noBackendManifest, "index.js": "old"}))
 
-		initial.Body.Close()
+		uploadAndApprove(t, srv, makeZip(t, map[string]string{"manifest.json": noBackendManifest, "index.js": "old"}), "hello")
 
 		disable := postName(t, srv, "/api/mgmt/disable", "hello")
 
@@ -825,6 +820,7 @@ func TestApproveAppliesStagedUpdateAndPublishesApprovalConditionally(t *testing.
 		runtime.calls = nil
 		runtime.events = nil
 		publisher.calls = nil
+		publisher.installed = nil
 
 		manifestJSON := strings.Replace(noBackendManifest, `"1.0.0"`, `"2.0.0"`, 1)
 		staged := uploadStagedUpdate(t, srv, manifestJSON, "new")
@@ -1616,13 +1612,14 @@ func TestUploadOverRemovalPendingPluginRemovesStagedUpdate(t *testing.T) {
 
 	defer response.Body.Close()
 
-	if response.StatusCode != http.StatusCreated {
-		t.Fatalf("replacement upload status = %d, want 201", response.StatusCode)
+	if response.StatusCode != http.StatusAccepted {
+		t.Fatalf("replacement upload status = %d, want 202", response.StatusCode)
 	}
 
 	record, exists := store.Get("svc")
 
-	if !exists || record.Version != "3.0.0" || record.RemovalPending || record.PendingUpdate != nil {
+	if !exists || record.Version != "3.0.0" || record.RemovalPending || record.PendingUpdate != nil ||
+		record.Approval != state.ApprovalPending {
 		t.Fatalf("replacement record = %+v, exists=%t", record, exists)
 	}
 

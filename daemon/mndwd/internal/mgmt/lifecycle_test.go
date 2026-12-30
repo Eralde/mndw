@@ -463,10 +463,10 @@ func TestDeletePersistsRemovalMarkerBeforeStopAndRetainsItOnCleanupFailure(t *te
 	srv, store, handler, _ := newLifecycleHarness(t, runtime, nil)
 	runtime.store = store
 
-	upload(t, srv, makeZip(t, map[string]string{
+	uploadAndApprove(t, srv, makeZip(t, map[string]string{
 		"manifest.json": noBackendManifest,
 		"index.js":      "x",
-	})).Body.Close()
+	}), "hello")
 
 	runtime.calls = nil
 	runtime.events = nil
@@ -676,16 +676,10 @@ func TestSuccessfulUpdatesRemovePreviousVersionBackups(t *testing.T) {
 	srv, store, _, cfg := newLifecycleHarness(t, runtime, nil)
 	runtime.store = store
 
-	initial := upload(t, srv, makeZip(t, map[string]string{
+	uploadAndApprove(t, srv, makeZip(t, map[string]string{
 		"manifest.json": noBackendManifest,
 		"index.js":      "one",
-	}))
-
-	initial.Body.Close()
-
-	if initial.StatusCode != http.StatusCreated {
-		t.Fatalf("initial upload status = %d, want 201", initial.StatusCode)
-	}
+	}), "hello")
 
 	for _, version := range []string{"2.0.0", "3.0.0"} {
 		manifestJSON := strings.Replace(staticServiceManifest(version), `"name":"svc"`, `"name":"hello"`, 1)
@@ -716,16 +710,10 @@ func TestUpdateBackupCleanupFailureDoesNotFailUpdate(t *testing.T) {
 	srv, store, handler, cfg := newLifecycleHarness(t, runtime, nil)
 	runtime.store = store
 
-	initial := upload(t, srv, makeZip(t, map[string]string{
+	uploadAndApprove(t, srv, makeZip(t, map[string]string{
 		"manifest.json": noBackendManifest,
 		"index.js":      "old",
-	}))
-
-	initial.Body.Close()
-
-	if initial.StatusCode != http.StatusCreated {
-		t.Fatalf("initial upload status = %d, want 201", initial.StatusCode)
-	}
+	}), "hello")
 
 	removeErr := errors.New("disk unavailable")
 	var removedPath string
@@ -898,22 +886,16 @@ func TestUpdateAddingBackendToStaticPluginRequiresApproval(t *testing.T) {
 	srv, store, _, cfg := newLifecycleHarness(t, runtime, nil)
 	runtime.store = store
 
-	resp := upload(t, srv, makeZip(t, map[string]string{
+	uploadAndApprove(t, srv, makeZip(t, map[string]string{
 		"manifest.json": staticServiceManifest("1.0.0"),
 		"index.js":      "old",
-	}))
-
-	resp.Body.Close()
-
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("static setup upload status = %d, want 201", resp.StatusCode)
-	}
+	}), "svc")
 
 	runtime.calls = nil
 	runtime.events = nil
 	runtime.drops = 0
 	manifestJSON := strings.Replace(backendManifest, `"1.0.0"`, `"2.0.0"`, 1)
-	resp = upload(t, srv, makeZip(t, map[string]string{
+	resp := upload(t, srv, makeZip(t, map[string]string{
 		"manifest.json":  manifestJSON,
 		"index.js":       "new",
 		"backend/run.sh": "#!/bin/sh\n",

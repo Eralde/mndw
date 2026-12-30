@@ -3,7 +3,7 @@ import {chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, wri
 import {dirname, isAbsolute, join, relative, resolve} from 'node:path';
 import crossSpawn from 'cross-spawn';
 
-import {ManifestValidationError, validateManifest} from '@mndw/sdk-internal';
+import {ManifestValidationError, parseJsonDocument, validateManifest} from '@mndw/sdk-internal';
 import {sharedDependencyVersions} from '@mndw/sdk-internal/shared-dependencies';
 
 import {CliError} from './errors.js';
@@ -657,7 +657,7 @@ export function createPlugin(options: CreateOptions): CreateResult {
   const manifestFile = plan.files.find((file) => file.path === 'manifest.json');
 
   try {
-    validateManifest(JSON.parse(manifestFile === undefined ? '{}' : manifestFile.contents));
+    validateManifest(parseJsonDocument(manifestFile === undefined ? '{}' : manifestFile.contents, 'manifest.json'));
   } catch (error) {
     if (error instanceof ManifestValidationError) {
       throw new CliError(`Cannot create plugin "${options.name}": ${error.message}`);

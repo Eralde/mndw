@@ -402,7 +402,7 @@ describe('DashboardPage', () => {
     const emptyState = target.querySelector('mndw-empty-state');
 
     await emptyState?.updateComplete;
-    expect(emptyState?.shadowRoot?.textContent).toContain('Dashboard is empty');
+    expect(emptyState?.shadowRoot?.textContent).toContain('Your dashboard is empty');
     expect(emptyState?.shadowRoot?.textContent).not.toContain('No widgets available');
     expect([...target.querySelectorAll('mndw-button')].some((button) => button.textContent?.includes('Add widget')))
       .toBe(true);
@@ -1468,8 +1468,10 @@ describe('DashboardPage', () => {
     const empty = target.querySelector('mndw-empty-state');
 
     expect(empty?.getAttribute('role')).toBeNull();
-    expect(empty?.shadowRoot?.textContent).toContain('Dashboard is empty');
-    expect(empty?.shadowRoot?.textContent).toContain('Add a widget to get started.');
+    expect(empty?.shadowRoot?.textContent).toContain('Your dashboard is empty');
+    expect(empty?.shadowRoot?.textContent).toContain('Add widgets: tiles with live data about your device.');
+    expect(empty?.shadowRoot?.querySelector('h2')?.textContent).toBe('Your dashboard is empty');
+    expect(empty?.classList.contains('mndw-dashboard-empty-state--start')).toBe(true);
 
     const button = empty?.querySelector('mndw-button');
 
@@ -1482,6 +1484,86 @@ describe('DashboardPage', () => {
     flushSync();
 
     expect(document.querySelector('.mndw-floating-panel')).not.toBeNull();
+    // A dashboard that was never set up stays empty until a person adds something.
+    expect(addWidgetTile).not.toHaveBeenCalled();
+    expect(saveDashboardLayout).not.toHaveBeenCalled();
+
+    void unmount(component);
+    target.remove();
+  });
+
+  it('shows no empty state while the plugin list is still loading', () => {
+    setPluginLoadListOutcome('pending');
+    vi.mocked(pluginRegistry).getWidgets.mockReturnValue([{
+      entry: widgetEntry('clock'),
+      module: {createInstance: vi.fn()},
+    }]);
+
+    const {component, target} = mountPage();
+
+    expect(target.querySelector('mndw-empty-state')).toBeNull();
+
+    setPluginLoadListOutcome('ok');
+    flushSync();
+
+    expect(target.querySelector('mndw-empty-state')).not.toBeNull();
+
+    void unmount(component);
+    target.remove();
+  });
+
+  it('shows the same start screen once the last widget is removed, and hides it on Undo', async () => {
+    mobileState.matches = true;
+
+    replacePluginLoadStates([widgetEntry('clock')]);
+    setPluginLoadState('clock', 'loaded');
+    vi.mocked(pluginRegistry).getWidgets.mockReturnValue([{
+      entry: widgetEntry('clock'),
+      module: {createInstance: vi.fn()},
+    }]);
+    vi.mocked(loadDashboardLayout).mockReturnValue({
+      tiles: [{id: 'widget-clock:1', x: 0, y: 0, w: 2, h: 1}],
+      mobileOrder: ['widget-clock:1'],
+    });
+
+    const {component, target} = mountPage();
+
+    expect(target.querySelector('mndw-empty-state')).toBeNull();
+
+    removeCallbacks.get('widget-clock:1')?.('widget-clock:1');
+    flushSync();
+
+    expect(target.querySelector('mndw-empty-state.mndw-dashboard-empty-state--start mndw-button')?.textContent)
+      .toContain('Add widget');
+    expect(addWidgetTile).not.toHaveBeenCalled();
+
+    await toast.toasts[0]?.action?.onAction();
+    flushSync();
+
+    expect(target.querySelector('mndw-empty-state')).toBeNull();
+
+    void unmount(component);
+    target.remove();
+  });
+
+  it('renders the start screen in Russian', async () => {
+    appState.locale = 'ru';
+
+    vi.mocked(pluginRegistry).getWidgets.mockReturnValue([{
+      entry: widgetEntry('clock'),
+      module: {createInstance: vi.fn()},
+    }]);
+
+    const {component, target} = mountPage();
+
+    await Promise.resolve();
+
+    const empty = target.querySelector('mndw-empty-state');
+
+    await empty?.updateComplete;
+    expect(empty?.shadowRoot?.textContent).toContain('Дашборд пока пуст');
+    expect(empty?.shadowRoot?.textContent).toContain('Добавьте виджеты — плитки с данными об устройстве.');
+    expect(empty?.querySelector('mndw-button')?.textContent).toContain('Добавить виджет');
 
     void unmount(component);
     target.remove();
@@ -1932,5 +2014,351 @@ describe('DashboardPage', () => {
     expect(saveDashboardLayout).not.toHaveBeenCalled();
 
     void unmount(component);
+  });
+
+  it('removes the breakpoint and window listeners when it unmounts', () => {
+    const added = vi.spyOn(window, 'addEventListener');
+    const removed = vi.spyOn(window, 'removeEventListener');
+    const {component, target} = mountPage();
+    const ownTypes = ['pagehide', 'pointerdown', 'pointermove', 'keydown'];
+    // The hover guard listens in the capture phase; Svelte's own event delegation does not.
+    const listeners = added.mock.calls.filter(([type, , options]) =>
+      type === 'pagehide' || (ownTypes.includes(type) && options === true)
+    );
+    const breakpointListener = mobileState.listener;
+
+    expect(listeners.map(([type]) => type)).toEqual(expect.arrayContaining(ownTypes));
+    expect(breakpointListener).toBeDefined();
+
+    void unmount(component);
+    flushSync();
+
+    const leaked = listeners.filter(([type, listener]) =>
+      !removed.mock.calls.some(([removedType, removedListener]) => removedType === type && removedListener === listener)
+    );
+
+    expect(leaked).toEqual([]);
+    expect(mobileState.removeEventListener).toHaveBeenCalledWith('change', breakpointListener);
+    expect(mobileState.listener).toBeUndefined();
+
+    target.remove();
+  });
+
+  it('saves a pending layout change after the renderer switches to mobile', () => {
+    const {component, target} = mountPage();
+
+    save.mockReturnValue([{id: 'widget-a:1', x: 1, y: 0, w: 4, h: 3}]);
+    gridHandlers.get('change')?.(new Event('change'));
+    mobileState.listener?.({matches: true} as MediaQueryListEvent);
+    flushSync();
+
+    expect(saveDashboardLayout).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(500);
+
+    expect(saveDashboardLayout).toHaveBeenCalledTimes(1);
+    expect(saveDashboardLayout).toHaveBeenCalledWith({
+      tiles: [{id: 'widget-a:1', x: 1, y: 0, w: 4, h: 3}],
+      mobileOrder: [],
+    });
+
+    void unmount(component);
+    target.remove();
+  });
+
+  it('syncs the grid once on mount and once per plugin list change, not on a layout change', () => {
+    configureTwoClockWidgets();
+
+    const {component, target} = mountPage();
+
+    expect(getGridItems).toHaveBeenCalledTimes(1);
+
+    save.mockReturnValue([{id: 'widget-clock:1', x: 1, y: 0, w: 2, h: 1}]);
+    gridHandlers.get('change')?.(new Event('change'));
+    flushSync();
+
+    expect(getGridItems).toHaveBeenCalledTimes(1);
+
+    applyPluginListSnapshot([widgetEntry('clock'), widgetEntry('weather')]);
+    flushSync();
+
+    expect(getGridItems).toHaveBeenCalledTimes(2);
+
+    void unmount(component);
+    target.remove();
+  });
+
+  it('does not save a pending layout change after the plugin list request failed', () => {
+    const {component, target} = mountPage();
+
+    save.mockReturnValue([{id: 'widget-a:1', x: 1, y: 0, w: 4, h: 3}]);
+    gridHandlers.get('change')?.(new Event('change'));
+    setPluginLoadListOutcome('failed');
+    flushSync();
+    vi.advanceTimersByTime(500);
+
+    expect(saveDashboardLayout).not.toHaveBeenCalled();
+
+    void unmount(component);
+    flushSync();
+
+    expect(saveDashboardLayout).not.toHaveBeenCalled();
+
+    target.remove();
+  });
+
+  it('ignores Save in the arrange overlay while the plugin list request has failed', async () => {
+    configureTwoClockWidgets();
+    currentTitles.set('widget-clock:1', 'first clock');
+    currentTitles.set('widget-clock:2', 'second clock');
+
+    mobileState.matches = true;
+
+    const {component, target} = mountPage();
+    const cardLabels = (): Array<string | null> =>
+      [...document.querySelectorAll('.mndw-order-card__label')].map((label) => label.textContent);
+
+    arrangeButton(target)?.click();
+    flushSync();
+    document.querySelector<HTMLButtonElement>('[aria-label="Move first clock down"]')?.click();
+    flushSync();
+    setPluginLoadListOutcome('failed');
+    flushSync();
+    vi.mocked(saveDashboardLayout).mockClear();
+
+    [...document.querySelectorAll('mndw-button')]
+      .find((button) => button.textContent?.trim() === 'Save')
+      ?.click();
+    flushSync();
+    await vi.waitFor(() => {
+      flushSync();
+      expect(document.querySelector('.mndw-order-overlay')).toBeNull();
+    });
+    setPluginLoadListOutcome('ok');
+    flushSync();
+    arrangeButton(target)?.click();
+    flushSync();
+
+    expect(saveDashboardLayout).not.toHaveBeenCalled();
+    expect(cardLabels()).toEqual(['first clock', 'second clock']);
+
+    void unmount(component);
+    target.remove();
+  });
+
+  it('undo puts a removed tile back into its place among three', async () => {
+    mobileState.matches = true;
+
+    configureTwoClockWidgets();
+    vi.mocked(loadDashboardLayout).mockReturnValue({
+      tiles: [
+        {id: 'widget-clock:1', x: 0, y: 0, w: 2, h: 1},
+        {id: 'widget-clock:2', x: 2, y: 0, w: 2, h: 1},
+        {id: 'widget-clock:3', x: 4, y: 0, w: 2, h: 1},
+      ],
+      mobileOrder: ['widget-clock:1', 'widget-clock:2', 'widget-clock:3'],
+    });
+
+    const {component, target} = mountPage();
+
+    removeCallbacks.get('widget-clock:2')?.('widget-clock:2');
+    flushSync();
+
+    expect(saveDashboardLayout).toHaveBeenLastCalledWith({
+      tiles: [
+        {id: 'widget-clock:1', x: 0, y: 0, w: 2, h: 1},
+        {id: 'widget-clock:3', x: 4, y: 0, w: 2, h: 1},
+      ],
+      mobileOrder: ['widget-clock:1', 'widget-clock:3'],
+    });
+
+    await toast.toasts[0]?.action?.onAction();
+    flushSync();
+
+    expect(saveDashboardLayout).toHaveBeenLastCalledWith({
+      tiles: [
+        {id: 'widget-clock:1', x: 0, y: 0, w: 2, h: 1},
+        {id: 'widget-clock:2', x: 2, y: 0, w: 2, h: 1},
+        {id: 'widget-clock:3', x: 4, y: 0, w: 2, h: 1},
+      ],
+      mobileOrder: ['widget-clock:1', 'widget-clock:2', 'widget-clock:3'],
+    });
+
+    void unmount(component);
+    target.remove();
+  });
+
+  it('drops a tile whose plugin lost its tile, with its storage, and saves', () => {
+    const storageKey = 'mndw:plugin:clock:instance:clock:1:settings';
+    const pageOnly: PageListEntry = {...pageWidgetEntry('clock'), widget: undefined};
+
+    configureTwoClockWidgets();
+    vi.mocked(loadDashboardLayout).mockReturnValue({
+      tiles: [{id: 'widget-clock:1', x: 0, y: 0, w: 2, h: 1}],
+      mobileOrder: ['widget-clock:1'],
+    });
+    localStorage.setItem(storageKey, 'saved');
+
+    const {component, target} = mountPage();
+
+    expect(saveDashboardLayout).not.toHaveBeenCalled();
+
+    applyPluginListSnapshot([pageOnly]);
+    setPluginLoadState('clock', 'loaded');
+    flushSync();
+
+    expect(removeTileController).toHaveBeenCalledWith('widget-clock:1', {clearStorage: true});
+    expect(clearInstanceStorage).toHaveBeenCalledWith('clock', 'clock:1');
+    expect(localStorage.getItem(storageKey)).toBeNull();
+    expect(saveDashboardLayout).toHaveBeenLastCalledWith({tiles: [], mobileOrder: []});
+
+    void unmount(component);
+    target.remove();
+  });
+
+  it('does not add a widget while the plugin list request has failed', () => {
+    configureTwoClockWidgets();
+
+    const {component, target} = mountPage();
+    const addedOnMount = vi.mocked(addWidgetTile).mock.calls.length;
+
+    target.querySelector<HTMLElement>('.mndw-dashboard__toolbar mndw-button')?.click();
+    flushSync();
+    setPluginLoadListOutcome('failed');
+    flushSync();
+
+    const pickerButton = [...document.querySelectorAll('.mndw-floating-panel mndw-button')].find(
+      (button) => button.querySelector('.mndw-floating-panel__label')?.textContent?.trim() === 'clock',
+    ) as HTMLButtonElement | undefined;
+
+    pickerButton?.click();
+    flushSync();
+
+    expect(pickerButton).toBeDefined();
+    expect(addWidgetTile).toHaveBeenCalledTimes(addedOnMount);
+
+    void unmount(component);
+    target.remove();
+  });
+
+  it('ignores a grid removal event raised while tiles are restored', () => {
+    configureTwoClockWidgets();
+    vi.mocked(addWidgetTile).mockImplementation(() => {
+      gridHandlers.get('removed')?.(new Event('removed'), [{id: 'widget-clock:1', x: 0, y: 0, w: 2, h: 1}]);
+
+      return 'widget-clock:1';
+    });
+
+    const {component, target} = mountPage();
+
+    expect(toast.toasts).toEqual([]);
+    expect(saveDashboardLayout).not.toHaveBeenCalled();
+
+    void unmount(component);
+    target.remove();
+  });
+
+  describe('with a grid that edits its items', () => {
+    const update = vi.fn();
+    const removeWidget = vi.fn();
+    // The shared fake grid types its item list as empty, so the items are cast to fit it.
+    const itemOf = (id: string): never => ({gridstackNode: {id}}) as never;
+
+    beforeEach(() => {
+      update.mockClear();
+      removeWidget.mockClear();
+
+      Object.assign(fakeGrid, {update, removeWidget});
+    });
+
+    afterEach(() => {
+      Reflect.deleteProperty(fakeGrid, 'update');
+      Reflect.deleteProperty(fakeGrid, 'removeWidget');
+    });
+
+    it('undo shows the tile again and moves the others to their saved places', async () => {
+      configureTwoClockWidgets();
+
+      const second = itemOf('widget-clock:2');
+
+      getGridItems.mockReturnValue([second]);
+
+      const {component, target} = mountPage();
+      const requestRemove = vi.mocked(addWidgetTile).mock.calls[0]?.[5];
+
+      requestRemove?.('widget-clock:1');
+      flushSync();
+      vi.mocked(addWidgetTile).mockClear();
+      update.mockClear();
+
+      await toast.toasts[0]?.action?.onAction();
+      flushSync();
+
+      expect(update).toHaveBeenCalledWith(second, {x: 2, y: 0, w: 2, h: 1});
+      expect(addWidgetTile).toHaveBeenCalledTimes(1);
+      expect(addWidgetTile).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        pluginRegistry,
+        fakeGrid,
+        'clock',
+        expect.any(Function),
+        {x: 0, y: 0, w: 2, h: 1, instanceId: 'clock:1'},
+      );
+
+      void unmount(component);
+      target.remove();
+    });
+
+    it('removes items the layout does not show, keeping storage only for ones it may still need', () => {
+      const pageOnly: PageListEntry = {...pageWidgetEntry('pg'), widget: undefined};
+      const ghost = itemOf('widget-ghost:1');
+      const lostTile = itemOf('widget-pg:1');
+
+      configureTwoClockWidgets();
+      applyPluginListSnapshot([widgetEntry('clock'), pageOnly]);
+      setPluginLoadState('clock', 'loaded');
+      setPluginLoadState('pg', 'loaded');
+      getGridItems.mockReturnValue([itemOf('widget-clock:1'), ghost, lostTile]);
+
+      const {component, target} = mountPage();
+
+      expect(removeWidget).toHaveBeenCalledWith(ghost, true, false);
+      expect(removeWidget).toHaveBeenCalledWith(lostTile, true, false);
+      expect(removeTileController).toHaveBeenCalledWith('widget-ghost:1', {clearStorage: false});
+      expect(removeTileController).toHaveBeenCalledWith('widget-pg:1', {clearStorage: true});
+
+      void unmount(component);
+      target.remove();
+    });
+
+    it('asks the grid to remove a tile and lets its removed event do the rest', () => {
+      configureTwoClockWidgets();
+
+      const first = itemOf('widget-clock:1');
+
+      getGridItems.mockReturnValue([first]);
+
+      const {component, target} = mountPage();
+
+      vi.mocked(addWidgetTile).mock.calls[0]?.[5]?.('widget-clock:1');
+      flushSync();
+
+      expect(removeWidget).toHaveBeenCalledWith(first, true);
+      expect(toast.toasts).toEqual([]);
+      expect(saveDashboardLayout).not.toHaveBeenCalled();
+
+      gridHandlers.get('removed')?.(new Event('removed'), [{id: 'widget-clock:1', x: 0, y: 0, w: 2, h: 1}]);
+      flushSync();
+
+      expect(toast.toasts[0]).toMatchObject({message: 'Widget “clock” removed'});
+      expect(saveDashboardLayout).toHaveBeenLastCalledWith({
+        tiles: [{id: 'widget-clock:2', x: 2, y: 0, w: 2, h: 1}],
+        mobileOrder: ['widget-clock:2'],
+      });
+
+      void unmount(component);
+      target.remove();
+    });
   });
 });

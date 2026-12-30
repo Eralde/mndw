@@ -14,6 +14,7 @@ import (
 	"mndwd/internal/mgmt"
 	"mndwd/internal/rcisession"
 	"mndwd/internal/rcisession/coordinator"
+	"mndwd/internal/rcisession/enumeration"
 	"mndwd/internal/rcisession/establisher"
 	"mndwd/internal/rcisession/heartbeat"
 	"mndwd/internal/rcisession/sessionmanager"
@@ -23,6 +24,9 @@ import (
 )
 
 type rciSessionAssembly struct {
+	start                func(func(coordinator.EnumerationResult))
+	requestEnumeration   func()
+	snapshotMembers      func(uint64) []enumeration.Member
 	close                func()
 	err                  error
 	capabilityController mgmt.PersistentRCICapabilityController
@@ -35,7 +39,7 @@ type rciSessionAssembly struct {
 // device HTTP client, service, socket reconciler, and coordinator, registers the
 // RCI routes on accessMux, and returns cleanup plus a startup error when the
 // service cannot be constructed.
-func assembleRCISession(core daemonCore, accessMux *http.ServeMux, activationPoke func()) rciSessionAssembly {
+func assembleRCISession(core daemonCore, accessMux *http.ServeMux, activationPoke func(), deferCoordinatorStart bool) rciSessionAssembly {
 	cfg, store, logger := core.cfg, core.store, core.logger
 	registration := rciSessionAssembly{close: func() {}}
 
@@ -107,8 +111,13 @@ func assembleRCISession(core daemonCore, accessMux *http.ServeMux, activationPok
 	})
 
 	sessionCoordinator.RegisterActivationGates(core.activationGates)
-	sessionCoordinator.Start()
 
+	registration.start = func(onEnumeration func(coordinator.EnumerationResult)) {
+		sessionCoordinator.SetEnumerationObserver(onEnumeration)
+		sessionCoordinator.Start()
+	}
+	registration.requestEnumeration = sessionCoordinator.RequestEnumeration
+	registration.snapshotMembers = sessionCoordinator.SnapshotMembers
 	registration.close = func() {
 		sessionCoordinator.Close()
 		cancel()
@@ -117,6 +126,12 @@ func assembleRCISession(core daemonCore, accessMux *http.ServeMux, activationPok
 	registration.capabilityController = sessionCoordinator
 	registration.service = sessionService
 	registration.lifetime = lifetime
+
+	sessionCoordinator.Prepare()
+
+	if !deferCoordinatorStart {
+		registration.start(nil)
+	}
 
 	return registration
 }

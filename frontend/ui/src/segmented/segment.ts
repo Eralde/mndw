@@ -2,6 +2,7 @@ import {LitElement, type PropertyDeclarations, type PropertyValues, type Templat
 import {controlBase, controlHover, hostTypography, textHover} from '../styles/base.js';
 
 export const MNDW_SEGMENT_TAG = 'mndw-segment';
+/** @internal */
 export const MNDW_SEGMENT_CHANGE_EVENT = 'mndwsegmentchange';
 
 /**

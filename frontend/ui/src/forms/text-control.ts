@@ -1,6 +1,7 @@
 import {AriaForwardingController} from '../aria/aria-forwarding.js';
 import {searchRoot} from '../aria/aria-resolve.js';
 import type {FormAssociatedController} from './form-associated.js';
+import {InvalidAnnouncement} from './invalid-announcement.js';
 
 // The resolvers moved to `aria/aria-resolve.ts`; they stay importable from here for the text controls.
 export {
@@ -53,10 +54,19 @@ export class TextAnnouncementController<Host extends TextControlHost> {
   private readonly host: Host;
   private readonly options: TextAnnouncementOptions<Host>;
   private readonly forwarding: AriaForwardingController;
+  private readonly touched: InvalidAnnouncement;
 
   constructor(host: Host, options: TextAnnouncementOptions<Host>) {
     this.host = host;
     this.options = options;
+    this.touched = new InvalidAnnouncement(
+      host,
+      {
+        requestUpdate: () => {
+          host.requestUpdate();
+        },
+      },
+    );
     this.forwarding = new AriaForwardingController(
       host,
       {
@@ -114,19 +124,33 @@ export class TextAnnouncementController<Host extends TextControlHost> {
     this.forwarding.sync(inner);
   }
 
-  /** Highest first: the host attribute a consumer or `<mndw-field>` set, the property, then validity. */
-  private announcedInvalid(): boolean {
-    const announced = this.host.getAttribute('aria-invalid');
+  /** A form reset: an empty required control is not announced again until it is touched. */
+  public reset(): void {
+    this.touched.reset();
+  }
 
-    if (announced !== null) {
-      return announced !== 'false';
+  /**
+   * Highest first: the host attribute a consumer or `<mndw-field>` set, the property, then validity. A value that is
+   * only empty waits for the person; any other reason (a number the page set out of range) is wrong from the start.
+   */
+  private announcedInvalid(): boolean {
+    const authored = this.touched.authored;
+
+    if (authored !== null) {
+      return authored;
     }
 
     if (this.options.isInvalid()) {
       return true;
     }
 
-    return this.options.formState.internals?.validity.valid === false;
+    const validity = this.options.formState.internals?.validity;
+
+    if (!validity || validity.valid) {
+      return false;
+    }
+
+    return this.touched.isTouched || !validity.valueMissing;
   }
 }
 

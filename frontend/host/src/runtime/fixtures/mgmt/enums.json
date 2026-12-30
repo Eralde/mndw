@@ -1,5 +1,5 @@
 {
-  "_note": "source, approval, runtimeState, runtimeReason, activationBlockerReason, activationBlockerPrerequisite and reviewReason must equal the daemon constants exactly (Go parses internal/state, internal/backend and internal/mgmt).",
+  "_note": "source, approval, runtimeState, runtimeReason, activationBlockerReason, activationBlockerPrerequisite, reviewReason and refusedReason must equal the daemon constants exactly (Go parses internal/state, internal/backend and internal/mgmt).",
   "source": ["builtin", "registry", "upload"],
   "approval": ["pending", "approved"],
   "runtimeState": ["ready", "starting", "unavailable", "maintenance", "disabled", "not-approved", "blocked", "incompatible"],
@@ -7,5 +7,6 @@
   "activationBlockerReason": ["not-granted", "prerequisite-unavailable"],
   "activationBlockerPrerequisite": ["controller-token", "router-mode", "mws-component", "device-mode"],
   "reviewReason": ["capabilities", "backend", "author", "source"],
+  "refusedReason": ["unsupported-version", "invalid"],
   "errorCodes": ["STORAGE_FULL"]
 }

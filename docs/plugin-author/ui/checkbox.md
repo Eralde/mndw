@@ -39,12 +39,17 @@ it also participates in forms with `name`, `value`, `required`, and `invalid`.
 accepts `sm` or `md` and defaults to `md`; it shrinks the box and the label gap without changing the font size. The
 checkbox is form-associated through `ElementInternals`; unchecked controls are omitted from `FormData`, while checked
 controls submit `value` (default `on`). Form reset restores authored defaults, and a disabled `<fieldset>` disables
-the checkbox. `required` participates in native form validation. On coarse pointers, each checkbox row grows to the
-44 px target height, so stacked rows do not rely on overlapping hit areas.
+the checkbox. `required` participates in native form validation and draws a red asterisk after the text. The asterisk
+is hidden from assistive technology and is not part of the accessible name; a label with no text, such as an icon
+alone, gets none; `aria-required` tells the control is
+required. An unchecked required checkbox is announced as invalid only after the person changed or left it, or the form
+was checked (see [required fields](/ui/field#required)). On coarse pointers, each checkbox row grows to the 44 px target
+height, so stacked rows do not rely on overlapping hit areas.
 
 The host carries the checkbox role and focus target, so an external `<label for>` works. Slotted content provides its
 accessible name. A user action that changes checked or indeterminate state fires `input` then `change`; read both
-values from `event.currentTarget`. Programmatic writes emit neither event. Parts are `box`, `mark`, and `label`.
+values from `event.currentTarget`. Programmatic writes emit neither event. Parts are `box`, `mark`, `label`, `text`
+(the label and the asterisk together), and `required` (the asterisk).
 A caller that must ask first can cancel the change; see [Confirm a change](#confirm-a-change).
 
 Before 0.5 these were `mndwinput`/`mndwchange`; see the
@@ -124,4 +129,5 @@ ARIA lives on the host. See [ARIA on UI elements](/guides/ui-components#aria-on-
 | Attribute | Behavior |
 | --- | --- |
 | `aria-label`, `aria-labelledby`, `aria-describedby`, `aria-keyshortcuts`, `aria-roledescription` and other `aria-*` you set | Work on the host. |
-| `role`, `aria-checked`, `aria-disabled`, `aria-required`, `aria-invalid` | Owned: the element writes them on every render. |
+| `role`, `aria-checked`, `aria-disabled`, `aria-required` | Owned: the element writes them on every render. |
+| `aria-invalid` | Yours wins (`<mndw-field error>` sets it). The element never writes it on its host; it reports its own answer through `ElementInternals`, which your attribute overrides. |

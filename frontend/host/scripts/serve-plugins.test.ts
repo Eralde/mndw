@@ -23,6 +23,11 @@ describe('resolvePluginRequest', () => {
       .toBe('application/json');
   });
 
+  it('serves a plugin icon as an SVG image, as the daemon does', () => {
+    expect(resolvePluginRequest('/plugins/foo/assets/icon.svg?v=1', dirs)?.contentType)
+      .toBe('image/svg+xml');
+  });
+
   it('returns null for non-plugin URLs', () => {
     expect(resolvePluginRequest('/src/main.ts', dirs)).toBeNull();
     expect(resolvePluginRequest('/shared/rxjs@7.8.2.js', dirs)).toBeNull();

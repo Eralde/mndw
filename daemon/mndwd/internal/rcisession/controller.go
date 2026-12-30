@@ -198,6 +198,11 @@ func (s *Service) SaveController(ctx context.Context, tester ControllerTester, t
 	}
 
 	checked := s.now().UTC()
+	previous, previousErr := s.store.Snapshot()
+
+	if previousErr == nil && previous.Controller != nil && previous.Controller.Token != token {
+		s.notifyBeforeSessionDiscard("controller-replaced")
+	}
 
 	s.controllerMu.Lock()
 
@@ -214,6 +219,7 @@ func (s *Service) SaveController(ctx context.Context, tester ControllerTester, t
 		LastCheckedAt: &checked,
 	}); err != nil {
 		s.controllerMu.Unlock()
+		s.notifyMutation("controller-token-save-failed")
 
 		return ControllerUnreachable, err
 	}
@@ -264,11 +270,14 @@ func (s *Service) logControllerTesterFailure(operation string, verdict Controlle
 func (s *Service) DeleteController() error {
 	mode := s.AuthMode()
 
+	s.notifyBeforeSessionDiscard("controller-deleted")
+
 	s.controllerMu.Lock()
 
 	if enabledStore := s.enabledStore; enabledStore != nil {
 		if err := enabledStore.SetPersistentRCIEnabled(false); err != nil {
 			s.controllerMu.Unlock()
+			s.notifyMutation("controller-delete-failed")
 
 			return err
 		}

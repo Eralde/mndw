@@ -40,30 +40,43 @@
           {{ t('drawer.client-settings-retry') }}
         </mndw-button>
       } @else {
-        <mndw-field [label]="t('drawer.client-name-field')" [error]="nameError()">
-          <mndw-input
-            data-field="name"
-            type="text"
-            [value]="nameDraft()"
-            [attr.readonly]="pending() ? '' : null"
-            [maxlength]="64"
-            (input)="onNameInput($event)"
-          ></mndw-input>
-        </mndw-field>
-        <mndw-field
-          [label]="t('drawer.client-static-ip')"
-          [hint]="t('drawer.client-static-ip-empty')"
-          [error]="staticIpError()"
-        >
-          <mndw-input
-            data-field="static-ip"
-            type="text"
-            [value]="staticIpDraft()"
-            [attr.readonly]="pending() ? '' : null"
-            placeholder="192.168.1.100"
-            (input)="onStaticIpInput($event)"
-          ></mndw-input>
-        </mndw-field>
+        <div class="settings-main">
+          <mndw-field [label]="t('drawer.client-name-field')" [error]="nameError()">
+            <mndw-input
+              data-field="name"
+              type="text"
+              [value]="nameDraft()"
+              [attr.readonly]="pending() ? '' : null"
+              [maxlength]="64"
+              (input)="onNameInput($event)"
+              (keydown.enter)="onEnter($event)"
+            ></mndw-input>
+          </mndw-field>
+          <mndw-field
+            [label]="t('drawer.client-static-ip')"
+            [hint]="t('drawer.client-static-ip-empty')"
+            [error]="staticIpError()"
+          >
+            <mndw-input
+              data-field="static-ip"
+              type="text"
+              [value]="staticIpDraft()"
+              [attr.readonly]="pending() ? '' : null"
+              placeholder="192.168.1.100"
+              (input)="onStaticIpInput($event)"
+              (keydown.enter)="onEnter($event)"
+            ></mndw-input>
+          </mndw-field>
+          @if (accessSupported) {
+            <mws-client-access
+              [busy]="pending()"
+              [registered]="registeredDraft()"
+              [speedIssue]="speedIssue()"
+              (enter)="saveSettings()"
+              (edited)="onEdited()"
+            ></mws-client-access>
+          }
+        </div>
         @if (showUnregisteredLine()) {
           <p class="client-limits-note" data-client-limits="unregistered">{{ t('client-limits.unregistered') }}</p>
         } @else if (showLimitsSection()) {
@@ -72,22 +85,21 @@
             [pending]="pending()"
             [noNodes]="noNodesSelected()"
             (retryRequested)="retryClientLimits()"
+            (edited)="onEdited()"
           ></mws-client-limits>
         }
-        <div class="settings-actions">
-          <mndw-button
-            variant="secondary"
-            data-action="cancel-settings"
-            [disabled]="cancelDisabled()"
-            (click)="cancelChanges()"
-          >{{ t('drawer.cancel') }}</mndw-button>
-          <mndw-button
-            variant="primary"
-            data-action="save-settings"
-            [attr.aria-disabled]="canSave() ? null : 'true'"
-            (click)="saveSettings()"
-          >{{ pending() ? t('drawer.client-settings-saving') : t('drawer.client-settings-save') }}</mndw-button>
-        </div>
+      }
+    </section>
+    @if (showFooter()) {
+      <div #footer class="settings-footer">
+        @if (message()) {
+          <p
+            class="settings-error"
+            [attr.data-save-error]="result().kind === 'unconfirmed' ? null : ''"
+            [attr.data-save-warning]="result().kind === 'unconfirmed' ? '' : null"
+            role="alert"
+          >{{ message() }}</p>
+        }
         @if (notSaved()) {
           <p class="settings-error" data-save-not-saved role="alert">{{ t('drawer.client-not-saved') }}</p>
         }
@@ -99,19 +111,29 @@
             (click)="saveAgain()"
           >{{ t('drawer.client-save-again') }}</mndw-button>
         }
-        @if (message()) {
-          <p
-            class="settings-error"
-            [attr.data-save-error]="result().kind === 'unconfirmed' ? null : ''"
-            [attr.data-save-warning]="result().kind === 'unconfirmed' ? '' : null"
-            role="alert"
-          >{{ message() }}</p>
-        }
         @if (saveSuccess()) {
-          <p class="settings-success" data-save-success role="status">{{ t('drawer.client-settings-saved') }}</p>
+          <p class="settings-success" data-save-success role="status" tabindex="-1">
+            {{ t('drawer.client-settings-saved') }}
+          </p>
         }
-      }
-    </section>
+        @if (showActions()) {
+          <div class="settings-actions">
+            <mndw-button
+              variant="secondary"
+              data-action="cancel-settings"
+              [disabled]="cancelDisabled()"
+              (click)="cancelChanges()"
+            >{{ t('drawer.cancel') }}</mndw-button>
+            <mndw-button
+              variant="primary"
+              data-action="save-settings"
+              [attr.aria-disabled]="canSave() ? null : 'true'"
+              (click)="saveSettings()"
+            >{{ pending() ? t('drawer.client-settings-saving') : t('drawer.client-settings-save') }}</mndw-button>
+          </div>
+        }
+      </div>
+    }
   </div>
 } @else {
   <p class="loading">{{ t('state.loading') }}</p>

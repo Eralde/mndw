@@ -238,7 +238,7 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string; ru?: string}> = [
     event: {
       ...BASE,
       topic: 'mws.extender_connected',
-      source: 'log',
+      source: 'internal',
       payload: {mac: 'aa:bb:cc:dd:ee:ff', name: 'Hall', link: 'wifi', iface: 'WifiMaster1/Backhaul0', band: '5GHz'},
     },
     en: 'Extender joined over Wi-Fi: Hall (5 GHz)',
@@ -248,7 +248,7 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string; ru?: string}> = [
     event: {
       ...BASE,
       topic: 'mws.extender_disconnected',
-      source: 'log',
+      source: 'internal',
       payload: {mac: 'aa:bb:cc:dd:ee:ff', name: 'Hall', link: 'wifi', iface: 'WifiMaster1/Backhaul0', band: '5GHz'},
     },
     en: 'Extender disconnected: Hall',
@@ -258,7 +258,7 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string; ru?: string}> = [
     event: {
       ...BASE,
       topic: 'mws.extender_connected',
-      source: 'log',
+      source: 'internal',
       payload: {mac: 'aa:bb:cc:dd:ee:ff', name: 'Hall', link: 'wifi', iface: 'WifiMaster2/Backhaul0'},
     },
     en: 'Extender joined over Wi-Fi: Hall',
@@ -268,7 +268,7 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string; ru?: string}> = [
     event: {
       ...BASE,
       topic: 'mws.extender_disconnected',
-      source: 'log',
+      source: 'internal',
       payload: {mac: 'aa:bb:cc:dd:ee:ff', name: 'Hall', link: 'wifi', iface: 'WifiMaster2/Backhaul0'},
     },
     en: 'Extender disconnected: Hall',
@@ -278,14 +278,14 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string; ru?: string}> = [
     event: {
       ...BASE,
       topic: 'mws.extender_connected',
-      source: 'log',
+      source: 'internal',
       payload: {mac: 'aa:bb:cc:dd:ee:ff', link: 'wired', name: 'Living room'},
     },
     en: 'Extender connected: Living room',
     ru: 'Ретранслятор подключён: Living room',
   },
   {
-    event: {...BASE, topic: 'mws.extender_disconnected', source: 'log', payload: {mac: 'aa:bb:cc:dd:ee:ff'}},
+    event: {...BASE, topic: 'mws.extender_disconnected', source: 'internal', payload: {mac: 'aa:bb:cc:dd:ee:ff'}},
     en: 'Extender disconnected: aa:bb:cc:dd:ee:ff',
     ru: 'Ретранслятор отключён: aa:bb:cc:dd:ee:ff',
   },
@@ -417,6 +417,16 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string; ru?: string}> = [
     en: 'Plugin installed: sample-widget 1.0.0',
   },
   {
+    event: {
+      ...BASE,
+      topic: 'plugin.installed',
+      source: 'internal',
+      payload: {name: 'sample-widget', version: '2.0.0', previous_version: '1.0.0'},
+    },
+    en: 'Plugin updated: sample-widget from 1.0.0 to 2.0.0',
+    ru: 'Плагин обновлён: sample-widget, с 1.0.0 до 2.0.0',
+  },
+  {
     event: {...BASE, topic: 'plugin.removed', source: 'internal', payload: {name: 'sample-widget'}},
     en: 'Plugin removed: sample-widget',
   },
@@ -433,13 +443,19 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string; ru?: string}> = [
       ...BASE,
       topic: 'plugin.stopped',
       source: 'internal',
-      payload: {name: 'sample-widget', reason: 'crash'},
+      payload: {name: 'sample-widget', reason: 'failed', error: 'exit status 1'},
     },
-    en: 'Plugin stopped: sample-widget (crash)',
+    en: 'Plugin stopped after repeated failures: sample-widget (exit status 1)',
+    ru: 'Плагин остановлен после повторных сбоев: sample-widget (exit status 1)',
   },
   {
-    event: {...BASE, topic: 'daemon.started', source: 'internal', payload: {version: '1.2.3', uptime_ms: 0}},
+    event: {...BASE, topic: 'daemon.started', source: 'internal', payload: {version: '1.2.3'}},
     en: 'Daemon started: 1.2.3',
+  },
+  {
+    event: {...BASE, topic: 'daemon.started', source: 'internal', payload: {version: '1.2.3', device_rebooted: true}},
+    en: 'Device restarted: 1.2.3',
+    ru: 'Устройство перезагрузилось: 1.2.3',
   },
   {
     event: {...BASE, topic: 'daemon.stopping', source: 'internal', payload: {reason: 'shutdown'}},
@@ -535,14 +551,14 @@ describe('summarizeEvent', () => {
   it('summarizes extender events in Russian by link, with and without a band', () => {
     const mac = 'aa:bb:cc:dd:ee:ff';
     const wifi = {mac, link: 'wifi', iface: 'WifiMaster0/Backhaul0'};
-    const join: MndwEvent = {...BASE, topic: 'mws.extender_connected', source: 'log',
+    const join: MndwEvent = {...BASE, topic: 'mws.extender_connected', source: 'internal',
       payload: {...wifi, band: '2.4GHz'}};
-    const leave: MndwEvent = {...BASE, topic: 'mws.extender_disconnected', source: 'log',
+    const leave: MndwEvent = {...BASE, topic: 'mws.extender_disconnected', source: 'internal',
       payload: {...wifi, band: '5GHz'}};
-    const joinNoBand: MndwEvent = {...BASE, topic: 'mws.extender_connected', source: 'log', payload: wifi};
-    const leaveNoBand: MndwEvent = {...BASE, topic: 'mws.extender_disconnected', source: 'log', payload: wifi};
-    const joinNoLink: MndwEvent = {...BASE, topic: 'mws.extender_connected', source: 'log', payload: {mac}};
-    const leaveWired: MndwEvent = {...BASE, topic: 'mws.extender_disconnected', source: 'log',
+    const joinNoBand: MndwEvent = {...BASE, topic: 'mws.extender_connected', source: 'internal', payload: wifi};
+    const leaveNoBand: MndwEvent = {...BASE, topic: 'mws.extender_disconnected', source: 'internal', payload: wifi};
+    const joinNoLink: MndwEvent = {...BASE, topic: 'mws.extender_connected', source: 'internal', payload: {mac}};
+    const leaveWired: MndwEvent = {...BASE, topic: 'mws.extender_disconnected', source: 'internal',
       payload: {mac, link: 'wired'}};
     const ruI18n = createTestI18n(ruMessages, 'ru');
 

@@ -15,6 +15,10 @@ func (c *Coordinator) ReconcileSockets() {
 }
 
 func (c *Coordinator) reconcileSockets(pokeActivation bool) {
+	if c == nil || c.service == nil || c.reconciler == nil || c.registry == nil || c.store == nil {
+		return
+	}
+
 	c.mu.Lock()
 
 	report, changed, err := c.reconcileSocketsLocked()

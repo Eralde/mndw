@@ -1,0 +1,1 @@
+{"id":"01J5KZ00000000000000000057","ts":1725552000123,"topic":"plugin.stopped","source":"internal","payload":{"name":"demo","reason":"failed","error":"exit status 1"}}

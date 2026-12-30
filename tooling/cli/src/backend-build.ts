@@ -3,6 +3,8 @@ import crossSpawn from 'cross-spawn';
 import {existsSync, readFileSync, statSync} from 'node:fs';
 import {isAbsolute, relative, resolve} from 'node:path';
 
+import {parseJsonDocument} from '@mndw/sdk-internal';
+
 import {type BackendBuildResult, parseBackendArtifact} from './backend-artifact.js';
 import {CliError} from './errors.js';
 import {type ProductTarget, isProductTarget} from './go-target.js';
@@ -49,7 +51,7 @@ function readBackendArtifact(outDir: string, plugin: string, target: ProductTarg
   let value: unknown;
 
   try {
-    value = JSON.parse(readFileSync(artifactPath, 'utf8'));
+    value = parseJsonDocument(readFileSync(artifactPath, 'utf8'), 'backend-artifact.json');
   } catch (error) {
     throw new CliError(`malformed backend artifact for ${plugin}: ${(error as Error).message}`);
   }

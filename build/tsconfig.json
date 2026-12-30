@@ -30,6 +30,8 @@
     "scripts/audit-type.test.ts",
     "scripts/ci-test-scope.ts",
     "scripts/ci-test-scope.test.ts",
+    "scripts/check-templates.ts",
+    "scripts/check-templates.test.ts",
     "scripts/eslint-cached-fix.test.ts",
     "scripts/run-build-tests.ts",
     "builtin-backends.ts",

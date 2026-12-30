@@ -32,6 +32,7 @@ vi.mock('../../services/mgmt-client.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../services/mgmt-client.js')>(),
   createMgmtClient: () => ({
     listPlugins: vi.fn().mockResolvedValue([]),
+    listPluginsWithRefused: vi.fn().mockResolvedValue({plugins: [], refused: []}),
     uploadPlugin: vi.fn(),
     approvePlugin: vi.fn(),
     enablePlugin: vi.fn(),

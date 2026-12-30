@@ -118,6 +118,11 @@ describe('parseLock', () => {
     expect(() => parseLock('{not json')).toThrow(CliError);
   });
 
+  it('rejects a repeated lock member with its path', () => {
+    expect(() => parseLock('{"lockVersion":1,"plugin":{"name":"first","name":"second"}}'))
+      .toThrow('mndw.lock.json: "name" is written twice at plugin');
+  });
+
   it('rejects an unknown lock version', () => {
     expect(() => parseLock(JSON.stringify({lockVersion: 2}))).toThrow(CliError);
   });

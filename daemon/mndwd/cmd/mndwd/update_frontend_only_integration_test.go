@@ -139,16 +139,19 @@ func TestStaticUploadOverServiceTombstoneKeepsLifecycleUsable(t *testing.T) {
 	for {
 		status, body := fixture.upload(t, frontendOnlyManifest(reused, "1.0.0"))
 
-		if status == http.StatusCreated {
+		if status == http.StatusAccepted {
 			break
 		}
 
 		if status != http.StatusConflict || time.Now().After(deadline) {
-			t.Fatalf("static upload under a deleted service name = %d %s, want 201", status, body)
+			t.Fatalf("static upload under a deleted service name = %d %s, want 202", status, body)
 		}
 
 		time.Sleep(10 * time.Millisecond)
 	}
+
+	// A new plugin waits for the person; the toggles below need it approved.
+	fixture.mustPost(t, "approve", reused)
 
 	before := fixture.pokes.Load()
 

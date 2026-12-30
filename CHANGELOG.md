@@ -14,6 +14,10 @@ A part with nothing in it is left out.
 
 ### For users
 
+- The dashboard has a logo and a tab icon. The header and the sign-in page show the logo, and only its mark on a narrow
+  phone. The documentation site and the README show the logo too.
+- The device name in the header is larger and easier to read, and a thin line separates it from the logo. A long name
+  is cut with "…" and shows in full when you hover, tap or focus it; it no longer makes the header taller.
 - The Clients card reads the device's client list through the same shared read as the MWS page. On an extender it no
   longer sends a command the device does not support; one broken row no longer empties the table; an online Wi-Fi
   client shows as online instead of unavailable; a link the device does not describe shows as unknown. The smallest
@@ -29,9 +33,6 @@ A part with nothing in it is left out.
 - The Internet card no longer shows a running time for a connection when the device reports none.
 - The diagnostics file has a new last section, `browser content security policy violations`: what the browser blocked
   or reported on the open page under mndw's security policy. It is printed also when nothing was reported.
-- A plugin without its own styles (the Clock and TX/RX Traffic cards) no longer leaves an error in the browser console:
-  mndw does not ask for a stylesheet the plugin does not have, and a missing plugin file gets a "not found" answer
-  instead of the dashboard page.
 - An update from the plugin repository by the same author needs only a confirmation, unless it asks for new
   permissions or changes how the backend runs; the dialog still lists the changed files. An update from another author
   or another source (repository or file) always gets the full review and says why. Install and update dialogs say when
@@ -74,6 +75,10 @@ A part with nothing in it is left out.
   mndw is still running. `opkg remove mndw` alone runs no plugin script.
 - If mndw was started twice at the same moment, for example during boot, it could no longer be restarted. This is
   fixed.
+- The sidebar, the dialog that adds a widget and the menu editor show an icon before each plugin and page. A plugin
+  without an icon of its own shows a puzzle piece.
+- Every built-in plugin has an icon of its own in the sidebar, the dialog that adds a widget and the menu editor, so
+  none of them shows the puzzle piece.
 - The MWS page, its card and the Clients card now share one read of the Wi-Fi System nodes, so the device gets fewer
   requests while they are open together. A node connected by Wi-Fi whose access point the device does not name is now
   drawn as Wi-Fi, not as a cable.
@@ -103,14 +108,49 @@ A part with nothing in it is left out.
 - Deleting a plugin that records history asks whether to delete that history too (it does by default). The approval
   and update screens say how many series of history a plugin keeps, and an update that makes part of the recorded
   history unreadable says so.
+- MWS page: the Reboot button no longer stays on "Rebooting…" until the 5-minute limit; it is free again when the
+  extender is back. A finished reboot is no longer shown again as "rebooting" when you pull the extender's power, and
+  one failed read of the extender state no longer shows "Remote controls require extra features".
+- MWS page: the CPU and RAM charts run from the past on the left to the present on the right.
+- A drawer or dialog is never wider or higher than the screen. This fixes the node drawer of the MWS page on windows
+  between 721 and 959 pixels wide.
+- MWS page: the client drawer sets internet access (also by a schedule or a policy), traffic priority and a speed limit
+  with two rates and a schedule, as the Clients card does, with one Save. It is as wide as the node drawer, and Cancel
+  and Save show only when something was changed. The list of nodes shows the controller by its name.
+- MWS page, Nodes and Clients tables: a click anywhere in the Name cell opens the drawer.
+- MWS page: the connection history of the extenders records again, so "Connected via …", "Weaker link than before" and
+  "Changes its connection often" can appear. When it cannot be read, the drawer says "Could not load connection
+  history." with **Retry** and no longer asks for extra features. An extender that comes back after a power cycle is
+  recorded as back online, and "Connected via …" no longer names the start of the MWS service as the time of the
+  connection.
+- When a plugin is updated in another tab or on the device, this tab now shows "A plugin was updated. Reload the page
+  to use the new version." (it did not before), and the tab that made the update shows only its own prompt, not two.
+- The menu no longer shows the warning "Page failed to load" next to a page that is still loading; only a page that did
+  fail to load has it.
+- The Event logger says when the device itself restarted, when a plugin was updated and from which version, and when a
+  plugin was stopped after repeated failures, with the last error.
+- With extra features on, the Event logger shows what happens on your Wi-Fi extenders: an extender leaves the mesh,
+  comes back, is added or removed; a cable is plugged into one of its ports or pulled out; a Wi-Fi client joins, leaves
+  or moves to another extender. Each row has the time when it happened. A lost extender can take about 2 minutes to
+  appear, because mndw first checks that it is really gone; a break of a few seconds gives no row.
+- MWS page: when an extender goes away, mndw stops asking it at once, and asks it again the moment it is back, so the
+  page shows it again sooner.
+- The MWS card: the headings Clients, CPU and Memory of the extender table now stand over their numbers.
+- On a phone, the list of a select has the name of its field as heading ("Theme", "Language"), not "Select option".
+- An installed plugin whose manifest this mndw does not accept no longer disappears from Settings → Plugins: it is
+  listed with the reason and can be deleted. It also no longer blocks removing the packages of other plugins.
+- The empty dashboard now says what widgets are and has a large Add widget button. It no longer appears for a moment
+  while the plugin list loads again.
+- A new plugin without a backend now waits for your confirmation before it runs, like a plugin with a backend. This also
+  holds for plugins from the catalog. Plugins that are already installed keep working.
 
 ### For plugin authors
 
 - Plugins can record history: declare `history.series` in the manifest (a gauge, a counter or an event series), write
   from a backend and read it in the page with `ctx.history.query`, `ctx.history.events` and `ctx.history.status`.
   `@mndw/sdk/testing` has a fake of `ctx.history`, and `mndw test-backend` serves history to hosted backends. A person
-  can turn history off, so a plugin must work with no data. An update that changes a series' fields, units or event
-  types hides what was recorded before, and a changed kind, step or `keyed` deletes it. See the
+  can turn history off, so a plugin must work with no data. An update that changes the kind, step, `keyed`, fields,
+  units or event types of a series hides what was recorded before. It comes back when the old layout does. See the
   [History guide](https://eralde.github.io/mndw/guides/history).
 - Lua backends call `mndw.history.write_samples`, `mndw.history.write_event`, `mndw.history.query`,
   `mndw.history.events` and `mndw.history.status`. C and C++ backends call `mndw_core_history_write_samples`,
@@ -118,6 +158,19 @@ A part with nothing in it is left out.
   `mndw_core_history_status`, or the matching `Plugin` methods. Nim backends call `history().writeSamples`,
   `writeEvent`, `query`, `events` and `status`, with `JsonNode` samples and decoded JSON read answers. Go and other
   service backends use the socket in `MNDW_HISTORY_SOCKET`.
+- A successful blocking Lua host call now returns real `nil` values for its unused `code` and `message` results, so
+  checking or encoding them does not crash the backend.
+- `svelte-check`, `vue-tsc` and the editor now know the `mndw-*` elements in Svelte and Vue templates and report a value
+  of the wrong type. Svelte also reports a wrong property or event name; Vue does so with `checkUnknownProps` and
+  `checkUnknownEvents` in `vueCompilerOptions`. It works as soon as the project imports `@mndw/ui-svelte` or
+  `@mndw/ui-vue`. A plugin that passed before can show new errors; they do not stop `mndw pack`.
+- The CLI and the device refuse a plugin whose `manifest.json` has the same key twice in one object, or a key in the
+  wrong case, such as `Method`. The message names the key and its place. The CLI also checks `mndw.lock.json` and
+  `mndw-artifact.json`.
+- Events are stricter. `daemon.started` has no `uptime_ms` any more; `device_uptime_ms` and the new `device_rebooted`
+  are there when mndw knows them. `plugin.installed` comes only for an install or an update, which carries
+  `previous_version`, and no longer for every plugin when mndw starts. The `reason` of `plugin.stopped` is a closed list
+  with the new `failed`, which also has `error`. The upgrade guide lists every change.
 - mndw 0.9 blocks inline scripts, `eval`, `new Function` and scripts from other sites in the browser (Content Security
   Policy). **Pack an Angular plugin again with the 0.9 CLI** if it bundles `@angular/forms` or another Angular library.
   See [Content Security Policy](https://eralde.github.io/mndw/guides/content-security-policy) for what is blocked, how
@@ -146,9 +199,26 @@ A part with nothing in it is left out.
   the import from your entry file and pack again. The import does no harm if you leave it in: the plugin works, but the
   browser downloads the compiler. Your own Angular tests keep their import. See
   [Upgrading to 0.9](https://eralde.github.io/mndw/guides/upgrading-to-0-9#pack-an-angular-plugin-again).
+- A modal or drawer opened with `ctx.overlay.open()` is never wider or higher than the window (a modal also keeps its
+  16 px margin), whatever `width`, `height`, `maxWidth` and `maxHeight` ask for; wider content scrolls inside the
+  dialog body. A percentage counts from the window, and a limit without a unit, such as `'900'`, is ignored. A long
+  title wraps instead of pushing the close button out.
+- `mndw pack` also refuses a dynamic `import()` of a part of a shared package that mndw does not provide, such as
+  `@angular/common/http` (before, it only warned), and `mndw dev` refuses the same imports as `pack`. The message says
+  what to use instead.
 
 #### Added
 
+- A widget or page manifest can name an icon: `"icon": "assets/icon.svg"`, a relative path to an SVG file of at most
+  8192 bytes outside `backend/`, with no name that starts with a dot. The host draws it before the plugin's name in the
+  sidebar, the dialog that adds a widget and the menu editor, in the color of the text (only the shape counts). The file
+  may hold paths and shapes only: no scripts, styles, `use`, `image` or text, and only a short list of attributes (no
+  `style` or `class`). mndw 0.9 and newer accept the field; **mndw 0.8 and older refuse the manifest**, so raise
+  `@mndw/sdk` to 0.9 first. mndwd refuses to install or update an archive whose icon is missing or not a safe SVG. See
+  [Plugin manifest](https://eralde.github.io/mndw/guides/manifest#icon).
+- `mndw validate`, `mndw pack` and `mndw zip` check the icon file and say in a sentence what is wrong with it; `pack`
+  and `zip` put the file at its path in the package. `mndw dev` warns and keeps running. `mndw repo entry` refuses an
+  archive with an icon that was built for mndw 0.8 or older.
 - `mndw dev` keeps its data between runs, in `.dev-data` inside the plugin folder: backend data, menu, palette, plugin
   switches, granted access and uploaded plugins. `mndw dev --fresh` deletes it first. Git ignores the folder.
 - Seven event topics: `mws.session_up` / `mws.session_down`, `mws.extender_added` / `mws.extender_removed`,
@@ -243,6 +313,12 @@ A part with nothing in it is left out.
 
 #### Fixed
 
+- Workers are packed from the plugin's own source: `.ts`, `.js` and `.mjs` worker files, `SharedWorker`, classic
+  workers (packed as an ES module bundle), workers inside a bundled package and the worker of an Angular plugin. In
+  your own code a missing, unsupported or remote worker, or a worker name used by two of your files, stops `mndw pack`,
+  `mndw zip` and `mndw validate` with the file and line. A computed or site-root address warns and is left out; problems
+  in a package only warn, and your worker wins when a package uses the same name. A worker started by another worker is
+  not packed and warns.
 - A shell backend command that leaves a background process running no longer blocks its request forever. mndw waits up
   to 2 seconds after the command ends for the rest of its output, then sends what it has and writes a warning to the
   log. Start background work with `>/dev/null 2>&1 &` to get the answer at once.
@@ -256,6 +332,71 @@ A part with nothing in it is left out.
 - `mndw dev`: Background telemetry can now be turned on when `/opt` is not writable. Its samples are now in
   `.dev-data/rrd`, and `--fresh` deletes them. Samples that an earlier version saved in `/opt/var/lib/mndw/rrd` are not
   moved; you can delete that folder if mndw itself does not run on this computer.
+- `<mndw-progress>` is 8 px thick (was 4 px) with round ends, so it no longer looks like the scrollbar thumb. A layout
+  that counted on 4 px moves by 4 px. In forced-colors mode the bar and its track are now drawn; they were invisible.
+- The thumb of `<mndw-scroll-area>`, `attachScrollbar` and the `mndw-scrollbar` class is gray at rest and takes
+  the accent color under the pointer and while it is dragged. `--mndw-scrollbar-thumb` is now `--mndw-border` (it was
+  `--mndw-accent`); a theme that sets the token itself keeps its own color. Where the browser draws the bar through
+  `scrollbar-color` (Firefox, for the `mndw-scrollbar` class) the thumb stays gray: that property has no hover state.
+- A required field shows its asterisk in the danger color, and `<mndw-checkbox required>` shows the same asterisk after
+  its text (hidden from assistive technology, not part of the name). A checkbox label with elements in it now flows as
+  one line, and a plugin that wrote its own `*` into the label now shows two. `<mndw-input>`, `<mndw-textarea>`,
+  `<mndw-select>`, `<mndw-segmented>`, `<mndw-radio-group>` and `<mndw-checkbox>` no longer announce an empty required
+  control as invalid from the start: only after the person changed it or left it, or the form was checked (a submit or
+  `reportValidity()`; `checkValidity()` counts too, so ask quietly with `form.matches(':invalid')`). A form reset starts
+  over. The checkbox, radio group and segmented control no longer write `aria-invalid` on their host: your own
+  `aria-invalid` (also `false`) now wins and is never overwritten. A test that expected `aria-invalid="true"` right
+  after mounting an empty required control must touch it first. See
+  [required fields](https://eralde.github.io/mndw/ui/field#required).
+- `.mndw-badge` without a tone no longer has a visible border: it is a gray tint with muted text, like the toned badges,
+  so it no longer looks like a button. Its size does not change; the Internet card's neutral status is the one place
+  the dashboard uses it.
+- The class names of a Svelte plugin's scoped styles now come from the plugin's name and the path of the file in the
+  plugin, and no longer from the folder `mndw pack` runs in. Before, two plugins that both had `src/App.svelte` got the
+  same class name and could restyle each other on one dashboard, and the same plugin packed from another folder got
+  other names. **Pack a Svelte plugin again** to get the fix. A Vue plugin's scoped-style id (`data-v-…`) no longer
+  depends on the folder either.
+- mndw now sends the events `mws.extender_added`, `mws.extender_removed`, `mws.session_up`, `mws.session_down`,
+  `port.link_up`, `port.link_down` and `wifi.client_move`, while extra features are on. `mws.extender_connected` and
+  `mws.extender_disconnected` now mean a confirmed change: their `source` is `internal` instead of `log`, a short break
+  sends nothing, and they can arrive up to about 2 minutes late. `ts` is the time of the change, so an event can be
+  older than the one before it. Port and Wi-Fi client events keep `source: log`.
+- The event `daemon.started` has a new optional field `device_uptime_ms`: how long the device itself has been running, in
+  milliseconds. It is absent when mndw cannot read it.
+
+## 0.8.3 — 2026-12-29
+
+### For users
+
+#### Fixed
+
+- A plugin without its own styles (the Clock and TX/RX Traffic cards, for example) no longer leaves an error about
+  `index.css` in the browser console: mndw does not ask for a stylesheet the plugin does not have, and a missing plugin
+  file gets a "not found" answer instead of the dashboard page.
+
+## 0.8.2 — 2026-12-29
+
+### For users
+
+#### Fixed
+
+- A page plugin that you have just installed, approved or enabled now opens from its menu entry at once: it shows
+  the plugin's loading state and then the page, not "Page not found", and a "Page not found" page that is already open
+  at its address turns into the plugin's page by itself. Before, the page appeared only after you reloaded the tab.
+- After you signed in again in the same tab (when the device had restarted, for example), the dashboard could ask the
+  device for the plugin list and reopen its live-updates connection over and over, many times a second, until you
+  reloaded the tab. It now reads the list once after signing in, and never more than once a second.
+
+### For plugin authors
+
+#### Fixed
+
+- `mndw pack`, `zip`, `validate` and `dev` compile a Svelte plugin with the plugin's own Svelte. Before, the CLI used
+  its own, and a plugin on a newer Svelte could stop on the device with `invalid_bundler_config`. Svelte 5.29 or newer
+  is needed; Svelte 6 is not supported yet. If `mndw dev` asks for it, add `@sveltejs/vite-plugin-svelte` to the
+  plugin. `pack`, `zip` and `validate` now print the Svelte compiler's warnings, as `dev` does. Vue plugins are always
+  compiled with the CLI's Vue compiler.
+  ([f15ee83](https://github.com/Eralde/mndw/commit/f15ee83a537d47ba2deeea1b7f551899883f9656))
 
 ## 0.8.1 — 2026-12-27
 

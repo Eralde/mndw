@@ -11,7 +11,14 @@ import {
   decodePluginStorageStatus,
 } from '../services/plugin-storage-schema.js';
 import {SHARED_STORAGE_PATCH_BODY_BYTES, SHARED_STORAGE_TOTAL_BYTES} from '../services/plugin-storage-limits.js';
-import {decodeMgmtList, decodeMgmtListEntry, mgmtWireEnumSchemas, reviewReasonWords} from './mgmt-list-schema.js';
+import {
+  decodeMgmtList,
+  decodeMgmtListEntry,
+  decodeMgmtRefused,
+  mgmtWireEnumSchemas,
+  refusedReasonWords,
+  reviewReasonWords,
+} from './mgmt-list-schema.js';
 
 interface TitleCase {
   name: string;
@@ -30,6 +37,24 @@ describe('management wire contract', () => {
 
     // Zod strips unknown keys, so equality proves every daemon field is modelled.
     expect(decodeMgmtList(fixture)).toEqual(fixture.plugins);
+  });
+
+  it('decodes the refused plugins of the list losslessly', () => {
+    const fixture = readFixture('list.json') as {refused: unknown[]};
+
+    expect(fixture.refused).toHaveLength(1);
+    expect(decodeMgmtRefused(fixture)).toEqual(fixture.refused);
+  });
+
+  it('decodes a first install without a backend as pending, not enabled, and without any backend field', () => {
+    const fixture = readFixture('list.json') as {plugins: unknown[]};
+    const waiting = decodeMgmtList(fixture).find((entry) => entry.name === 'kappa-static');
+
+    expect(waiting).toMatchObject({approval: 'pending', enabled: false, capabilities: ['events:wan']});
+    expect(waiting?.review).toBeUndefined();
+    expect(waiting?.runtime).toBeUndefined();
+    expect(waiting?.backend).toEqual({routes: {}});
+    expect(waiting?.pendingUpdate).toBeUndefined();
   });
 
   it('names what an incompatible hosted plugin lacks', () => {
@@ -80,7 +105,10 @@ describe('management wire contract', () => {
   });
 
   it('pins wire enums to the shared contract', () => {
-    const enums = readFixture('enums.json') as Record<keyof typeof mgmtWireEnumSchemas | 'reviewReason', string[]>;
+    const enums = readFixture('enums.json') as Record<
+      keyof typeof mgmtWireEnumSchemas | 'reviewReason' | 'refusedReason',
+      string[]
+    >;
 
     expect(mgmtWireEnumSchemas.source.options).toEqual(enums.source);
     expect(mgmtWireEnumSchemas.approval.options).toEqual(enums.approval);
@@ -89,6 +117,7 @@ describe('management wire contract', () => {
     expect(mgmtWireEnumSchemas.activationBlockerReason.options).toEqual(enums.activationBlockerReason);
     expect(mgmtWireEnumSchemas.activationBlockerPrerequisite.options).toEqual(enums.activationBlockerPrerequisite);
     expect(reviewReasonWords).toEqual(enums.reviewReason);
+    expect(refusedReasonWords).toEqual(enums.refusedReason);
   });
 
   it('decodes the golden activation blockers of a blocked service backend', () => {

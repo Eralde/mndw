@@ -1,6 +1,6 @@
 <script lang="ts">
 import {onDestroy, onMount} from 'svelte';
-import type {MndwSelect} from '@mndw/ui';
+import type {MndwSelect, MndwStatusNoticeTone} from '@mndw/ui';
 import {appState} from '../../state/app.svelte.js';
 import {getHostServices} from '../../host-services-context.js';
 import {getPluginListSnapshot} from '../../runtime/plugin-load-state.svelte.js';
@@ -72,7 +72,7 @@ const usageText = $derived.by(() => {
   return hostT('settings.history-usage', {used: used.format(megabytes), limit: savedLimitMb});
 });
 // One notice at a time, the one the person can act on first. Retry comes with every "not available".
-const notice = $derived.by(() => {
+const notice = $derived.by((): {tone: MndwStatusNoticeTone; text: string; retry: boolean} | null => {
   if (saveError !== '') {
     return {tone: 'error', text: saveError, retry: false};
   }

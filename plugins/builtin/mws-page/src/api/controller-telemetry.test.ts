@@ -6,8 +6,9 @@ describe('parseControllerTelemetry', () => {
     const now = 1_000_000;
     const result = parseControllerTelemetry(
       {cpuload: 12, memory: '500/1000', memtotal: 1000, uptime: '5021'},
-      {data: [{t: 100, v: 10}, {t: 103, v: 14}]},
-      {data: [{t: 100, v: 400}, {t: 103, v: 500}]},
+      // `show.system.rrd.*` lists the newest tick first and writes `t` as a string.
+      {data: [{t: '103', v: 14}, {t: '100', v: 10}]},
+      {data: [{t: '103', v: 500}, {t: '100', v: 400}]},
       [
         {
           interface: 'WifiMaster0',

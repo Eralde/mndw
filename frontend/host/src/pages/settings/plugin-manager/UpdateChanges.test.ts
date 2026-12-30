@@ -258,18 +258,12 @@ describe('UpdateChanges', () => {
   });
 });
 
-describe('UpdateChanges events outside a standalone service', () => {
+describe('UpdateChanges events outside a service backend', () => {
   afterEach(() => {
     document.body.innerHTML = '';
   });
 
-  it.each(
-    [
-      ['an exec backend', stagedEntry(['events:wifi,auth'], undefined, 'exec')],
-      ['an embedded Lua service', stagedEntry(['events:wifi,auth'], 'embedded-lua')],
-      ['a hosted native service', stagedEntry(['events:wifi,auth'], 'native-guest')],
-    ] as const,
-  )('keeps raw events strings for %s', (_name, entry) => {
+  it('keeps raw events strings for an exec backend', () => {
     const {component, target} = mountChanges(
       {
         needsApproval: true,
@@ -278,7 +272,7 @@ describe('UpdateChanges events outside a standalone service', () => {
         addedCapabilities: ['events:wifi,auth'],
         removedCapabilities: ['events:wifi'],
       },
-      entry,
+      stagedEntry(['events:wifi,auth'], undefined, 'exec'),
     );
 
     expect(target.querySelector('.mndw-update-changes__events-added')).toBeNull();
@@ -302,6 +296,33 @@ describe('UpdateChanges events outside a standalone service', () => {
     expect(linesIn(target, '.mndw-update-changes__added')).toEqual(['runs its own program: probe']);
     expect(linesIn(target, '.mndw-update-changes__removed')).toEqual(['runs: ping, traceroute']);
     expect(target.textContent).not.toContain('exec:');
+
+    void unmount(component);
+  });
+});
+
+describe('UpdateChanges events for hosted services', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it.each(
+    [
+      ['an embedded Lua service', 'embedded-lua'],
+      ['a hosted native service', 'native-guest'],
+    ] as const,
+  )('summarizes events for %s', (_name, runtime) => {
+    const after = ['events:wifi,auth'];
+    const {component, target} = mountChanges(
+      capabilityChanges(['events:wifi'], after),
+      stagedEntry(after, runtime),
+    );
+
+    expect(linesIn(target, '.mndw-update-changes__events-added')).toEqual([
+      'logins: user names and IP addresses',
+    ]);
+    expect(linesIn(target, '.mndw-update-changes__events-removed')).toEqual([]);
+    expect(target.textContent).not.toContain('events:');
 
     void unmount(component);
   });

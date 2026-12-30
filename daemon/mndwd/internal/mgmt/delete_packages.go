@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 
 	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
@@ -65,9 +66,11 @@ func (h *pluginsAPI) getDeletePackagePolicy(ctx context.Context, name string) (d
 		return deletePackagePolicy{}, true, nil
 	}
 
+	// A manifest this mndwd refuses declares nothing it may act on: the plugin is deleted, but no package of it is
+	// offered or removed, and that is not a failure of the question.
 	validated, err := manifest.Validate(plugin.Manifest)
 	if err != nil {
-		return deletePackagePolicy{}, true, err
+		return deletePackagePolicy{}, true, nil
 	}
 
 	policy := deletePackagePolicy{
@@ -85,13 +88,7 @@ func (h *pluginsAPI) getDeletePackagePolicy(ctx context.Context, name string) (d
 			continue
 		}
 
-		otherManifest, validationErr := manifest.Validate(other.Manifest)
-
-		if validationErr != nil {
-			return policy, true, validationErr
-		}
-
-		for _, packageName := range backendPackages(otherManifest) {
+		for _, packageName := range declaredPackagesOf(other) {
 			policy.Shared[packageName] = true
 		}
 	}
@@ -254,17 +251,7 @@ func (h *pluginsAPI) removeDeletePackages(
 			continue
 		}
 
-		claimed, err := h.isClaimedByApprovedPlugin(name)
-		if err != nil {
-			statuses[name] = "failed"
-
-			h.logger.Warn("failed to check current plugin package claims", "plugin", plugin, "package", name,
-				"error", err)
-
-			continue
-		}
-
-		if claimed {
+		if h.isClaimedByApprovedPlugin(name) {
 			statuses[name] = "refused"
 
 			continue
@@ -343,23 +330,16 @@ func orderDeletePackages(packages []string, assessments map[string]opkg.RemovalA
 	return ordered
 }
 
-func (h *pluginsAPI) isClaimedByApprovedPlugin(packageName string) (bool, error) {
+func (h *pluginsAPI) isClaimedByApprovedPlugin(packageName string) bool {
 	for _, plugin := range h.store.Snapshot().Plugins {
 		if plugin == nil || plugin.Approval != state.ApprovalApproved {
 			continue
 		}
 
-		validated, err := manifest.Validate(plugin.Manifest)
-		if err != nil {
-			return false, err
-		}
-
-		for _, declared := range backendPackages(validated) {
-			if declared == packageName {
-				return true, nil
-			}
+		if slices.Contains(declaredPackagesOf(plugin), packageName) {
+			return true
 		}
 	}
 
-	return false, nil
+	return false
 }

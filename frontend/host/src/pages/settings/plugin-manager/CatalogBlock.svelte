@@ -25,9 +25,11 @@ interface Props {
    * list so its rows see the stored index again. Not called when the request itself failed.
    */
   onChecked?: () => void;
+  /** Names of the installed plugins that wait for their first approval: such a row does not say "Installed". */
+  waiting?: ReadonlySet<string>;
 }
 
-let {client, busy, onInstall, onChecked = () => {}}: Props = $props();
+let {client, busy, onInstall, onChecked = () => {}, waiting = new Set()}: Props = $props();
 const services = getHostServices();
 const hostT = services.locale.hostT;
 
@@ -50,7 +52,7 @@ onDestroy(() => {
 });
 
 const rows = $derived.by(() => {
-  return catalog === null ? [] : catalogRows(catalog.plugins, services.locale.getLocale(), query);
+  return catalog === null ? [] : catalogRows(catalog.plugins, services.locale.getLocale(), query, waiting);
 });
 // With no repository set the setting opens by itself, once: it is the one thing to do. Closing it keeps it closed.
 let settingAutoOpened = false;

@@ -64,7 +64,7 @@ ARIA is forwarded to the inner trigger button. See [ARIA on UI elements](/guides
 | `aria-labelledby`, `aria-label`, `label` property | Name the trigger, in that order, before an associated `<label>`. An authored `aria-labelledby` or `aria-label` replaces the `label` property as the name; the open panel's title and listbox name also fall back to an authored `aria-label`. |
 | `aria-describedby`, `aria-description` | Describe the trigger; the referenced text is resolved and followed. A `<mndw-field>` hint or error around the select arrives this way. |
 | `aria-keyshortcuts`, `aria-roledescription`, `aria-busy` | Copied. |
-| `aria-invalid` | Wins over the `invalid` property and `required`; `<mndw-field error>` sets it. |
+| `aria-invalid` | Wins over the `invalid` property and `required`; `<mndw-field error>` sets it. An empty `required` select is announced as invalid only after the person changed or left it, or the form was checked; see [required fields](/ui/field#required). |
 | `aria-haspopup`, `aria-expanded` | Owned: the trigger always reports `listbox` and the open state; a host value is ignored. |
 
 ## Reference

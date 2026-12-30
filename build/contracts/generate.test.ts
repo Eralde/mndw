@@ -188,9 +188,11 @@ const testUnsupportedGoSchemas = (): void => {
   const goType = getGoType();
   const unsupportedSchemas: readonly JsonSchema[] = [
     {anyOf: [{type: 'string'}]},
-    {enum: ['one', 'two']},
+    {enum: [1, 2]},
     {type: ['string', 'null']},
   ];
+
+  assert.equal(goType({enum: ['one', 'two']}, 'payload field test.value'), 'string');
 
   for (const schema of unsupportedSchemas) {
     assert.throws(

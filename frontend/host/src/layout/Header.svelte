@@ -6,6 +6,8 @@ import {hostT} from '../services/host-i18n.svelte.js';
 import {getHostServices} from '../host-services-context.js';
 import {mobileMediaQuery} from './breakpoint.js';
 import {SIDEBAR_ID, SIDEBAR_TOGGLE_ID} from './ids.js';
+import Logo from '../components/logo/Logo.svelte';
+import {watchTruncation} from '../pages/opkg/truncation.js';
 
 const services = getHostServices();
 const mobileQuery = mobileMediaQuery();
@@ -13,6 +15,9 @@ const LOGOUT_FLUSH_TIMEOUT_MS = 2000;
 let isMobile = $state(mobileQuery.matches);
 let themePreference = $state(services.theme.getThemePreference());
 let nextThemePreference = $state(services.theme.getNextThemePreference());
+// The name is cut with an ellipsis when the row has no room; only then does it take a hint with the full name and
+// keyboard focus, so the hint also opens by keyboard and by tap.
+let deviceNameTruncated = $state(false);
 
 // The tooltip and icon name the step a click takes, which depends on the OS theme too (see getNextThemePreference).
 const nextThemeTitle = $derived(hostT(`nav.${nextThemePreference}-theme`));
@@ -113,17 +118,35 @@ async function handleLogout(): Promise<void> {
     >
       <mndw-icon name="menu"></mndw-icon>
     </mndw-button>
-    <span class="mndw-header__brand">mndw</span>
-    {#if appState.deviceInfo}
-      <span class="mndw-header__device">{appState.deviceInfo.deviceName}</span>
-    {/if}
+    <!-- The logo word and the name stand on one baseline; the CSS aligns them, see `.mndw-header__identity`. -->
+    <div class="mndw-header__identity">
+      <span class="mndw-header__brand"><Logo /></span>
+      {#if appState.deviceInfo}
+        <span
+          class="mndw-header__divider"
+          aria-hidden="true"
+        ></span>
+        <mndw-tooltip
+          class="mndw-header__device-hint"
+          placement="bottom"
+          text={deviceNameTruncated ? appState.deviceInfo.deviceName : ''}
+        >
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+          <span
+            class="mndw-header__device"
+            tabindex={deviceNameTruncated ? 0 : undefined}
+            {@attach watchTruncation((truncated) => deviceNameTruncated = truncated)}
+          >{appState.deviceInfo.deviceName}</span>
+        </mndw-tooltip>
+      {/if}
+    </div>
   </div>
   <div class="mndw-header__right">
     <mndw-select
       class="mndw-header__locale-select"
       label={hostT('nav.language')}
       value={appState.locale}
-      aria-busy={String(appState.localeSwitchPending)}
+      aria-busy={appState.localeSwitchPending}
       onchange={handleLocaleChange}
     >
       <!-- The same names Settings uses, each in its own language; codes only where the header has no room. -->

@@ -260,6 +260,17 @@ export function summarizeEvent(event: MndwEvent, translator: Translator): string
     case 'firmware.available':
       return translator.t('summary.firmware.available', {version: event.payload.version});
     case 'plugin.installed':
+      if (event.payload.previous_version !== undefined) {
+        return translator.t(
+          'summary.plugin.updated',
+          {
+            name: event.payload.name,
+            previous_version: event.payload.previous_version,
+            version: event.payload.version,
+          },
+        );
+      }
+
       return translator.t(
         'summary.plugin.installed',
         {
@@ -280,6 +291,13 @@ export function summarizeEvent(event: MndwEvent, translator: Translator): string
     case 'plugin.started':
       return translator.t('summary.plugin.started', {name: event.payload.name});
     case 'plugin.stopped':
+      if (event.payload.reason === 'failed') {
+        return translator.t(
+          'summary.plugin.failed',
+          {error: event.payload.error, name: event.payload.name},
+        );
+      }
+
       return translator.t(
         'summary.plugin.stopped',
         {
@@ -288,6 +306,10 @@ export function summarizeEvent(event: MndwEvent, translator: Translator): string
         },
       );
     case 'daemon.started':
+      if (event.payload.device_rebooted === true) {
+        return translator.t('summary.daemon.device_rebooted', {version: event.payload.version});
+      }
+
       return translator.t('summary.daemon.started', {version: event.payload.version});
     case 'daemon.stopping':
       return translator.t('summary.daemon.stopping', {reason: event.payload.reason});

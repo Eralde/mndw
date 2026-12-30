@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -702,10 +703,11 @@ func TestDiagnosticsSnapshotIncludesLocalStateAndBoundsRrdData(t *testing.T) {
 		diagnostics: persistent.Diagnostics{LastTargetsAt: when},
 	}), WithClock(testClock{now: when}.Now))
 
+	// The device lists the newest tick first and writes its time as a string: v 74 is the oldest.
 	ticks := make([]telemetry.RrdTick, 75)
 
 	for index := range ticks {
-		ticks[index] = telemetry.RrdTick{T: json.RawMessage("1"), V: float64(index)}
+		ticks[index] = telemetry.RrdTick{T: json.RawMessage(fmt.Sprintf(`"%d"`, 1000-index)), V: float64(index)}
 	}
 
 	service.telemetry.Store("cid-1", telemetry.Sample{
@@ -755,7 +757,7 @@ func TestDiagnosticsSnapshotIncludesLocalStateAndBoundsRrdData(t *testing.T) {
 	for _, field := range []string{"cpuRrd", "memoryRrd"} {
 		series := telemetryData[field].(map[string]any)["data"].([]any)
 
-		if len(series) != 60 || series[0].(map[string]any)["v"] != float64(15) || series[59].(map[string]any)["v"] != float64(74) {
+		if len(series) != 60 || series[0].(map[string]any)["v"] != float64(0) || series[59].(map[string]any)["v"] != float64(59) {
 			t.Fatalf("%s = %#v", field, series)
 		}
 	}

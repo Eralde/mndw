@@ -5,6 +5,7 @@ package manifest
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/eralde/mndw/daemon/contracts-go/jsondoc"
 	wire "github.com/eralde/mndw/daemon/contracts-go/manifest/internal/wire"
 	"golang.org/x/text/language"
 )
@@ -166,10 +168,25 @@ func Validate(data []byte) (*Manifest, error) {
 	return validated, err
 }
 
+// CheckJSONDocument rejects repeated members and route fields that Go would
+// match case-insensitively. It is also used when repository archives compare a
+// manifest without running the full semantic validator.
+func CheckJSONDocument(data []byte) error {
+	if err := jsondoc.Check(data); err != nil {
+		return err
+	}
+
+	return checkRouteFieldCase(data)
+}
+
 // ValidateCanonical returns the validated manifest and normalized JSON bytes.
 // Canonical bytes preserve raw optional-field presence without reconstructing it
 // from the value-only public manifest.
 func ValidateCanonical(data []byte) (*Manifest, []byte, error) {
+	if err := CheckJSONDocument(data); err != nil {
+		return nil, nil, &ValidationError{PluginName: pluginName(data), Reason: manifestDocumentReason(err)}
+	}
+
 	var fields map[string]json.RawMessage
 	manifestData := data
 
@@ -210,6 +227,33 @@ func ValidateCanonical(data []byte) (*Manifest, []byte, error) {
 	}
 
 	return validatedManifest(m), canonical, nil
+}
+
+func manifestDocumentReason(err error) string {
+	var violation *jsondoc.Violation
+
+	if errors.As(err, &violation) {
+		return fmt.Sprintf(`manifest.json: %q is written twice%s`, violation.Key, manifestPathSuffix(violation.Path))
+	}
+
+	message := err.Error()
+	path, detail, found := strings.Cut(message, ": ")
+
+	if !found || !strings.HasPrefix(path, "$") {
+		return message
+	}
+
+	return "manifest.json: " + detail + manifestPathSuffix(path)
+}
+
+func manifestPathSuffix(path string) string {
+	path = strings.TrimPrefix(strings.TrimPrefix(path, "$"), ".")
+
+	if path == "" {
+		return ""
+	}
+
+	return " at " + path
 }
 
 func validateManifestFields(fields map[string]json.RawMessage) error {
@@ -887,6 +931,32 @@ func validatePageRoute(route *string, fail func(string) error) error {
 
 	if _, ok := reserved[*route]; ok {
 		return fail("route is reserved by the host")
+	}
+
+	return nil
+}
+
+func checkRouteFieldCase(data []byte) error {
+	var document struct {
+		Backend struct {
+			Routes []map[string]json.RawMessage `json:"routes"`
+		} `json:"backend"`
+	}
+
+	if err := json.Unmarshal(data, &document); err != nil {
+		return nil
+	}
+
+	known := [...]string{"id", "transport", "method", "path", "access", "command", "protocols", "maxBodyBytes", "maxMessageBytes"}
+
+	for index, route := range document.Backend.Routes {
+		for key := range route {
+			for _, field := range known {
+				if key != field && strings.EqualFold(key, field) {
+					return fmt.Errorf(`manifest.json: %q uses the wrong case at backend.routes.%d; use %q`, key, index, field)
+				}
+			}
+		}
 	}
 
 	return nil

@@ -236,9 +236,11 @@ func TestInstalledPluginWithoutItsIconFileStillLoads(t *testing.T) {
 
 	closeResponseBody(t, resp.Body)
 
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("upload status = %d, want 201", resp.StatusCode)
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("upload status = %d, want 202", resp.StatusCode)
 	}
+
+	approveName(t, srv, "hello")
 
 	installed := filepath.Join(cfg.UserPluginsDir, "hello", filepath.FromSlash(iconPath))
 

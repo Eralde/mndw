@@ -11,13 +11,11 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import {basename, dirname, extname, isAbsolute, join, relative, resolve, sep} from 'node:path';
+import {dirname, isAbsolute, join, relative, resolve, sep} from 'node:path';
 import {type BuildFailure, type Message, type Metafile, type OutputFile, type Plugin, build, transform} from 'esbuild';
-import esbuildSvelte from 'esbuild-svelte';
 import vuePlugin from 'unplugin-vue/esbuild';
 import type {PluginManifestOutput} from '@mndw/sdk-internal';
 import {pluginDependencies, sharedSpecifiers} from '@mndw/sdk-internal/shared-dependencies';
-import {mndwSvelteWarningFilter} from '@mndw/sdk/svelte';
 import {angularLinkerEsbuildPlugin} from '@mndw/angular-compiler/linker';
 import {type AngularCompileResult, compileAngular} from './angular-compiler.js';
 import {backendScriptError, runBackendScript} from './backend-build.js';
@@ -34,10 +32,20 @@ import {validatePluginCatalogs} from './i18n-validator.js';
 import {resolvePluginDir} from './paths.js';
 import {assertRemoveCommand, removeCommandOf, removeScriptWarnings} from './remove-command.js';
 import {type PackedPluginArtifact} from './packed-plugin-artifact.js';
+import {
+  type WorkerReference,
+  collectWorkerReferences,
+  libraryWorkerWarning,
+  nestedWorkerWarnings,
+  rewriteWorkerSpecifiers,
+} from './pack-workers.js';
 import {readPluginPackage} from './plugin-package.js';
+import {iconSdkWarnings, readPluginIcon} from './plugin-icon.js';
 import {promoteDirectory} from './promote-directory.js';
 import {resolveDevelopmentSourceEntry, resolveProductionSourceEntry} from './source-entry.js';
+import {checkPluginSvelte, svelteEsbuildPlugin} from './svelte-compiler.js';
 import {THIRD_PARTY_LICENSES_FILE} from './third-party-licenses.js';
+import {cliVueCompiler} from './vue-compiler.js';
 
 /**
  * The global defs Angular's production AOT builds use (`GLOBAL_DEFS_FOR_TERSER_WITH_AOT` in
@@ -153,13 +161,6 @@ function angularAotSourcePlugin(angularCompile: AngularCompileResult | undefined
   };
 }
 
-interface WorkerReference {
-  readonly outputRel: string;
-  readonly runtimeSpecifier: string;
-  readonly sourcePath: string;
-  readonly sourceSpecifier: string;
-}
-
 async function sanitizeBundleOutput(
   contents: Uint8Array,
   loader: 'js' | 'css',
@@ -202,18 +203,26 @@ interface CompiledPluginEntry {
   readonly scriptWarnings: readonly string[];
   /** Warnings about written external imports that fail when their code runs. */
   readonly importWarnings: readonly string[];
+  /** Warnings about worker references that mndw cannot resolve to a file. */
+  readonly workerWarnings: readonly string[];
+  /** Worker files the bundle starts, found in its source inputs. */
+  readonly workerReferences: readonly WorkerReference[];
+  /** What the Svelte compiler warns about in the plugin's components, as `mndw dev` shows it. */
+  readonly compilerWarnings: readonly string[];
 }
 
 function isBuildFailure(error: unknown): error is BuildFailure {
   return error instanceof Error && Array.isArray((error as {errors?: unknown}).errors);
 }
 
-function describeBuildMessage(message: Message): string {
+function describeBuildMessage(message: Message, relativeTo?: string): string {
   const location = message.location;
 
   return location === null
     ? message.text
-    : `${location.file}:${location.line}:${location.column}: ${message.text}`;
+    : `${
+      relativeTo === undefined ? location.file : relative(relativeTo, location.file)
+    }:${location.line}:${location.column}: ${message.text}`;
 }
 
 /** Turns esbuild's aggregate failure into the one message line per problem an author can act on. */
@@ -234,6 +243,11 @@ async function compilePluginEntry(
     ? resolveDevelopmentSourceEntry(resolvedDir)
     : resolveProductionSourceEntry(resolvedDir);
   const framework = detectFramework(resolvedDir);
+
+  if (framework === 'svelte') {
+    checkPluginSvelte(resolvedDir);
+  }
+
   let angularCompile: AngularCompileResult | undefined;
   const entryPoint = framework === 'angular'
     ? (angularCompile = compileAngular(resolvedDir, sourceEntry)).entryPath
@@ -262,18 +276,14 @@ async function compilePluginEntry(
       plugins: framework === 'angular'
         ? [angularAotSourcePlugin(angularCompile), angularLinkerEsbuildPlugin()]
         : framework === 'svelte'
-        ? [
-          esbuildSvelte({
-            compilerOptions: {
-              css: 'external',
-              warningFilter: mndwSvelteWarningFilter,
-            },
-          }),
-        ]
+        ? [svelteEsbuildPlugin(resolvedDir, manifest.name)]
         : framework === 'vue'
         ? [vuePlugin({
           isProduction: !development,
           sourceMap: false,
+          // The scope id of the styles comes from the path under this folder, not from where the command runs.
+          root: realpathSync(resolvedDir),
+          compiler: cliVueCompiler(),
           template: {compilerOptions: {isCustomElement: (tag) => tag.startsWith('mndw-')}},
         })]
         : [],
@@ -287,6 +297,15 @@ async function compilePluginEntry(
         ...(angularCompile === undefined ? {} : {angularCacheDir: angularCompile.cacheDir}),
       },
     );
+    const workers = collectWorkerReferences(
+      result.metafile,
+      result.outputFiles.find((file) => file.path.endsWith('.js'))?.text ?? '',
+      {
+        pluginDir: resolvedDir,
+        manifestEntry: manifest.entry,
+        ...(angularCompile === undefined ? {} : {angularCacheDir: angularCompile.cacheDir}),
+      },
+    );
 
     return {
       framework,
@@ -294,6 +313,11 @@ async function compilePluginEntry(
       result,
       scriptWarnings: findScriptBlockingWarnings(result.metafile, resolvedDir, angularCompile?.cacheDir),
       importWarnings,
+      workerWarnings: workers.warnings,
+      workerReferences: workers.references,
+      compilerWarnings: result.warnings
+        .filter((warning) => warning.pluginName === 'mndw-svelte')
+        .map((warning) => describeBuildMessage(warning, resolvedDir)),
       ...(angularCompile === undefined ? {} : {angularCompile}),
     };
   } catch (error) {
@@ -308,19 +332,25 @@ export interface PluginStyles {
   readonly css?: string;
   readonly scriptWarnings: readonly string[];
   readonly importWarnings: readonly string[];
+  readonly workerWarnings: readonly string[];
+  readonly compilerWarnings: readonly string[];
 }
 
 /** The CSS a plugin's sources emit, or undefined when they emit none. Never reads a previous `dist/`. */
 export async function buildPluginStyles(pluginDir: string): Promise<PluginStyles> {
-  const compiled = await compilePluginEntry(pluginDir, join(resolvePluginDir(pluginDir), 'dist'), false);
+  const resolvedDir = resolvePluginDir(pluginDir);
+  const compiled = await compilePluginEntry(pluginDir, join(resolvedDir, 'dist'), false);
 
   try {
     const css = compiled.result.outputFiles.find((file) => file.path.endsWith('.css'))?.text ?? '';
+    const workers = await buildWorkerAssets(compiled.workerReferences, join(resolvedDir, 'dist'), resolvedDir, true);
 
     return {
       framework: compiled.framework,
-      scriptWarnings: compiled.scriptWarnings,
-      importWarnings: compiled.importWarnings,
+      scriptWarnings: [...new Set([...compiled.scriptWarnings, ...workers.scriptWarnings])].sort(),
+      importWarnings: [...new Set([...compiled.importWarnings, ...workers.importWarnings])].sort(),
+      workerWarnings: [...new Set([...compiled.workerWarnings, ...workers.warnings])].sort(),
+      compilerWarnings: compiled.compilerWarnings,
       ...(css.trim().length === 0 ? {} : {css}),
     };
   } finally {
@@ -340,6 +370,11 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
   const resolvedDir = resolvePluginDir(pluginDir);
   const {manifest} = readManifest(pluginDir);
   const warnings = validatePluginCatalogs(resolvedDir, manifest, {strict: false});
+  // Read and checked before any build or output, so a bad icon fails the pack as a missing catalog does.
+  const iconAsset = readPluginIcon(resolvedDir, manifest);
+
+  warnings.push(...iconSdkWarnings(resolvedDir, manifest));
+
   const outDir = options.outDir === undefined ? join(resolvedDir, 'dist') : resolve(process.cwd(), options.outDir);
   const defaultOutDir = join(resolvedDir, 'dist');
 
@@ -429,11 +464,12 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
       ...(backendMetadata === undefined ? {} : {backend: backendMetadata}),
     };
     const catalogAssets = collectCatalogAssets(manifest, resolvedDir);
-    const workerReferences = collectWorkerReferences(manifest.entry, result.metafile);
+    const workerReferences = compiled.workerReferences;
     const {
       assets: workerAssets,
       scriptWarnings: workerScriptWarnings,
       importWarnings: workerImportWarnings,
+      warnings: workerBuildWarnings,
     } = await buildWorkerAssets(
       workerReferences,
       outDir,
@@ -442,6 +478,7 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
     );
     const scriptWarnings = [...new Set([...compiled.scriptWarnings, ...workerScriptWarnings])].sort();
     const importWarnings = [...new Set([...compiled.importWarnings, ...workerImportWarnings])].sort();
+    const workerWarnings = [...new Set([...compiled.workerWarnings, ...workerBuildWarnings])].sort();
     const mainBundle = await sanitizeBundleOutput(
       rewriteWorkerSpecifiers(jsOutput.contents, workerReferences),
       'js',
@@ -513,6 +550,10 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
         writeStaged(staging, asset.rel, asset.contents);
       }
 
+      if (iconAsset !== undefined) {
+        writeStaged(staging, iconAsset.rel, iconAsset.contents);
+      }
+
       promoteDirectory(staging, outDir);
     } catch (error) {
       rmSync(staging, {recursive: true, force: true});
@@ -526,7 +567,13 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
       manifest,
       manifestPath: join(outDir, 'manifest.json'),
       entryPath: join(outDir, manifest.entry),
-      warnings: [...warnings, ...importWarnings, ...scriptWarnings],
+      warnings: [
+        ...warnings,
+        ...compiled.compilerWarnings,
+        ...importWarnings,
+        ...workerWarnings,
+        ...scriptWarnings,
+      ],
     };
   } finally {
     compiled.angularCompile?.cleanup();
@@ -583,106 +630,76 @@ function allBackendAssetRelPaths(
   return [...new Set([...backendAssetRelPaths(manifest), ...auxiliaryAssets])];
 }
 
-const WORKER_URL_PATTERN = /new\s+Worker\s*\(\s*new\s+URL\s*\(\s*(['"])([^'"]+)\1\s*,\s*import\.meta\.url\s*\)/g;
-
-/** Finds module-worker references in every bundled source input, including workspace dependencies such as the SDK. */
-function collectWorkerReferences(
-  manifestEntry: string,
-  metafile: {readonly inputs: Readonly<Record<string, unknown>>},
-): WorkerReference[] {
-  const references: WorkerReference[] = [];
-  const outputOwners = new Map<string, string>();
-
-  for (const input of Object.keys(metafile.inputs)) {
-    const inputPath = resolve(process.cwd(), input);
-
-    if (!existsSync(inputPath)) {
-      continue;
-    }
-
-    const realInputPath = realpathSync(inputPath);
-    const source = readFileSync(realInputPath, 'utf8');
-
-    for (const match of source.matchAll(WORKER_URL_PATTERN)) {
-      const sourceSpecifier = match[2];
-
-      if (!sourceSpecifier?.endsWith('.worker.ts')) {
-        continue;
-      }
-
-      const sourcePath = resolve(dirname(realInputPath), sourceSpecifier);
-
-      if (!existsSync(sourcePath)) {
-        throw new CliError(`Missing worker source: ${sourcePath}`);
-      }
-
-      const outputRel = join(dirname(manifestEntry), `${basename(sourcePath, extname(sourcePath))}.js`);
-      const previousOwner = outputOwners.get(outputRel);
-
-      if (previousOwner !== undefined && previousOwner !== sourcePath) {
-        throw new CliError(`Worker output path collision: ${outputRel}`);
-      }
-
-      outputOwners.set(outputRel, sourcePath);
-
-      const runtimePath = relative(dirname(manifestEntry), outputRel).split(sep)
-        .join('/');
-
-      if (references.some((reference) => reference.sourcePath === sourcePath)) {
-        continue;
-      }
-
-      references.push({
-        outputRel,
-        runtimeSpecifier: runtimePath.startsWith('.') ? runtimePath : `./${runtimePath}`,
-        sourcePath,
-        sourceSpecifier,
-      });
-    }
-  }
-
-  return references;
-}
-
 async function buildWorkerAssets(
   references: readonly WorkerReference[],
   outDir: string,
   pluginDir: string,
   production: boolean,
-): Promise<{assets: StagedAsset[]; scriptWarnings: string[]; importWarnings: string[]}> {
+): Promise<{
+  assets: StagedAsset[];
+  scriptWarnings: string[];
+  importWarnings: string[];
+  warnings: string[];
+}> {
   const assets: StagedAsset[] = [];
   const scriptWarnings: string[] = [];
   const importWarnings: string[] = [];
+  const warnings: string[] = [];
   const built = new Set<string>();
+  const resolvedPluginDir = realpathSync(resolve(pluginDir));
 
   for (const reference of references) {
     if (built.has(reference.outputRel)) {
       continue;
     }
 
-    // A worker does not receive the page's import map, so every package it imports must be inlined.
-    const result = await build({
-      entryPoints: [reference.sourcePath],
-      outdir: outDir,
-      bundle: true,
-      format: 'esm',
-      platform: 'browser',
-      target: 'es2022',
-      write: false,
-      logLevel: 'silent',
-      metafile: true,
-      nodePaths: packNodePaths(pluginDir),
-    }).catch((error: unknown) => {
+    const group = references.filter((item) => item.outputRel === reference.outputRel);
+    const reporter = group.find((item) => item.own) ?? reference;
+    let result;
+
+    try {
+      // A worker does not receive the page's import map, so every package it imports must be inlined.
+      result = await build({
+        entryPoints: [reference.sourcePath],
+        outdir: outDir,
+        bundle: true,
+        format: 'esm',
+        platform: 'browser',
+        target: 'es2022',
+        write: false,
+        logLevel: 'silent',
+        metafile: true,
+        nodePaths: packNodePaths(pluginDir),
+      });
+    } catch (error: unknown) {
+      if (!reporter.own && isBuildFailure(error)) {
+        const reason = error.errors[0]?.text ?? 'the worker build failed';
+
+        warnings.push(libraryWorkerWarning(reporter.origin, reporter.line, `its build failed: ${reason}`));
+        built.add(reference.outputRel);
+
+        continue;
+      }
+
       throw isBuildFailure(error) ? buildFailureError(error) : error;
-    });
+    }
+
     const output = result.outputFiles.find((file) => file.path.endsWith('.js'));
 
     if (output === undefined) {
+      if (!reporter.own) {
+        warnings.push(libraryWorkerWarning(reporter.origin, reporter.line, 'its build produced no worker file'));
+        built.add(reference.outputRel);
+
+        continue;
+      }
+
       throw new CliError(`esbuild produced no JavaScript bundle for worker: ${reference.sourcePath}`);
     }
 
     scriptWarnings.push(...findScriptBlockingWarnings(result.metafile, pluginDir));
     importWarnings.push(...checkExternalImports(result.metafile, {pluginDir, sharedSpecifiers: []}));
+    warnings.push(...nestedWorkerWarnings(result.metafile, output.text, resolvedPluginDir));
     assets.push({
       rel: reference.outputRel,
       contents: await sanitizeBundleOutput(output.contents, 'js', production),
@@ -690,17 +707,7 @@ async function buildWorkerAssets(
     built.add(reference.outputRel);
   }
 
-  return {assets, scriptWarnings, importWarnings};
-}
-
-function rewriteWorkerSpecifiers(contents: Uint8Array, references: readonly WorkerReference[]): Buffer {
-  let source = Buffer.from(contents).toString('utf8');
-
-  for (const reference of references) {
-    source = source.replaceAll(reference.sourceSpecifier, reference.runtimeSpecifier);
-  }
-
-  return Buffer.from(source);
+  return {assets, scriptWarnings, importWarnings, warnings};
 }
 
 function collectBackendAssets(

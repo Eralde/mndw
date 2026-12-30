@@ -251,6 +251,8 @@ archives must contain the same plugin name, version, `mndw.lock.json` SDK level,
 
 - validates `manifest.json` with the manifest schema, reads the `mndw` level from `mndw.lock.json`'s `sdkVersion`,
   and reads `mndw-artifact.json`; every backend file in it must exist with its SHA-256 and the ELF target matching;
+- refuses a manifest with `icon` when the archive was built for mndw 0.8 or older (raise `@mndw/sdk` to 0.9, then
+  build again), and when the icon file is missing from the archive or fails the SVG check;
 - reads `texts` for `en` and `ru` from the declared locale catalogs;
 - reads the archive target from `mndw-artifact.json` (`backend.target`, when present); backend programs must match
   that target (ELF for `aarch64`, `mips` or `mipsel`) or be shebang/embedded-Lua scripts; an archive without a

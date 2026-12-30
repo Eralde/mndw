@@ -2190,6 +2190,7 @@ export class MndwTable<Row = unknown> extends LitElement {
     );
   }
 
+  /** @internal */
   public applyColumnVisibility(hidden: string[]): void {
     this.dispatchEvent(
       new CustomEvent<MndwColumnVisibilityChangeDetail>(

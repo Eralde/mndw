@@ -51,27 +51,28 @@ const (
 )
 
 type task struct {
-	thread        *lua.LState
-	threadCancel  func()
-	function      *lua.LFunction
-	args          []lua.LValue
-	resumeValues  []lua.LValue
-	kind          taskKind
-	route         int
-	request       core.Handle
-	socket        core.Handle
-	pending       pendingKind
-	pendingHandle core.Handle
-	suspended     bool
-	started       bool
-	dead          bool
-	originTimer   core.Handle
-	timers        map[core.Handle]struct{}
-	processes     map[core.Handle]struct{}
-	timerCanceled bool
-	scope         *core.Scope
-	endScope      bool
-	eventWait     *eventWaiter
+	thread            *lua.LState
+	threadCancel      func()
+	function          *lua.LFunction
+	args              []lua.LValue
+	resumeValues      []lua.LValue
+	resumeResultCount int
+	kind              taskKind
+	route             int
+	request           core.Handle
+	socket            core.Handle
+	pending           pendingKind
+	pendingHandle     core.Handle
+	suspended         bool
+	started           bool
+	dead              bool
+	originTimer       core.Handle
+	timers            map[core.Handle]struct{}
+	processes         map[core.Handle]struct{}
+	timerCanceled     bool
+	scope             *core.Scope
+	endScope          bool
+	eventWait         *eventWaiter
 }
 
 type eventState struct {
@@ -272,7 +273,8 @@ func (binding *Binding) resumeTask(current *task, values ...lua.LValue) {
 
 	if current.started {
 		function = nil
-		arguments = values
+		arguments = realResumeValues(values, current.resumeResultCount)
+		current.resumeResultCount = 0
 	} else {
 		current.started = true
 	}

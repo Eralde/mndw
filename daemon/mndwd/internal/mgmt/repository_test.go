@@ -791,10 +791,10 @@ func TestRepositoryInstallReturnsUploadStatusesAndOrigin(t *testing.T) {
 		authorName string
 		wantName   string
 	}{
-		{name: "frontend only", files: map[string]string{"manifest.json": repositoryManifest("plug", "1.0.0", false), "index.js": "x"}, status: http.StatusCreated, wantName: "author"},
-		{name: "author name over the cap is cut", files: map[string]string{"manifest.json": repositoryManifest("plug", "1.0.0", false), "index.js": "x"}, status: http.StatusCreated,
+		{name: "frontend only", files: map[string]string{"manifest.json": repositoryManifest("plug", "1.0.0", false), "index.js": "x"}, status: http.StatusAccepted, wantName: "author"},
+		{name: "author name over the cap is cut", files: map[string]string{"manifest.json": repositoryManifest("plug", "1.0.0", false), "index.js": "x"}, status: http.StatusAccepted,
 			authorName: strings.Repeat("ж", 70), wantName: strings.Repeat("ж", 64)},
-		{name: "backend awaits approval", files: map[string]string{
+		{name: "backend", files: map[string]string{
 			"manifest.json": repositoryManifest("plug", "1.0.0", true), "index.js": "x", "backend/run.sh": "#!/bin/sh\nexit 0\n",
 		}, status: http.StatusAccepted, wantName: "author"},
 	} {
@@ -918,9 +918,11 @@ func TestOtherRepositoryInstallStagesReplacementAndKeepsActiveData(t *testing.T)
 
 	handler.plugins.install(oldInstall, oldArchive, installOrigin{source: state.SourceRegistry, origin: oldOrigin})
 
-	if oldInstall.Code != http.StatusCreated {
+	if oldInstall.Code != http.StatusAccepted {
 		t.Fatalf("initial repository install status = %d", oldInstall.Code)
 	}
+
+	approveName(t, server, "hello")
 
 	dataDir := filepath.Join(filepath.Dir(cfg.UserPluginsDir), "plugin-data", "hello")
 
@@ -990,9 +992,11 @@ func TestInstalledFromFileRepositoryInstallStagesReplacement(t *testing.T) {
 
 	handler.plugins.install(initial, oldArchive, installOrigin{source: state.SourceUpload})
 
-	if initial.Code != http.StatusCreated {
+	if initial.Code != http.StatusAccepted {
 		t.Fatalf("initial file install status = %d", initial.Code)
 	}
+
+	approveName(t, server, "hello")
 
 	dataDir := filepath.Join(filepath.Dir(cfg.UserPluginsDir), "plugin-data", "hello")
 

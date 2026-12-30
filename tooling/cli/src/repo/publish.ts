@@ -14,7 +14,13 @@ import {
 } from 'node:fs';
 import {basename, dirname, extname, isAbsolute, relative, resolve, sep} from 'node:path';
 
-import {type RepositoryIndex, validateManifest, validateRepositoryIndex} from '@mndw/sdk-internal';
+import {
+  DuplicateJsonKeyError,
+  type RepositoryIndex,
+  parseJsonDocument,
+  validateManifest,
+  validateRepositoryIndex,
+} from '@mndw/sdk-internal';
 
 import {CliError, errorMessage} from '../errors.js';
 import {buildVersionEntryWithSources} from './entry.js';
@@ -236,8 +242,12 @@ function parseIndex(bytes: Uint8Array, subject: string, rejectUnknownFields = fa
   let value: unknown;
 
   try {
-    value = JSON.parse(Buffer.from(bytes).toString('utf8')) as unknown;
-  } catch {
+    value = parseJsonDocument(Buffer.from(bytes).toString('utf8'), subject);
+  } catch (error) {
+    if (error instanceof DuplicateJsonKeyError) {
+      throw new CliError(error.message);
+    }
+
     throw new CliError(`${subject} is not valid JSON`);
   }
 
@@ -423,8 +433,12 @@ function manifestIdentity(archive: ArchiveFile): {readonly name: string; readonl
   let value: unknown;
 
   try {
-    value = JSON.parse(Buffer.from(bytes).toString('utf8')) as unknown;
-  } catch {
+    value = parseJsonDocument(Buffer.from(bytes).toString('utf8'), `Archive ${archive.label}: manifest.json`);
+  } catch (error) {
+    if (error instanceof DuplicateJsonKeyError) {
+      throw new CliError(error.message);
+    }
+
     throw new CliError(`Archive ${archive.label} has invalid manifest.json`);
   }
 
@@ -1179,6 +1193,8 @@ function serializePublicationIndex(index: RepositoryIndex): Buffer {
   if (indexBytes.length > MAX_INDEX_BYTES) {
     throw new CliError('Generated repository index is too large');
   }
+
+  parseIndex(indexBytes, 'Generated repository index');
 
   return indexBytes;
 }

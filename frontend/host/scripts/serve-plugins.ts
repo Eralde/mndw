@@ -18,6 +18,7 @@ const CONTENT_TYPES: Record<string, string> = {
   '.css': 'text/css',
   '.json': 'application/json',
   '.map': 'application/json',
+  '.svg': 'image/svg+xml',
 };
 
 function decodedPathname(reqUrl: string): string | null {

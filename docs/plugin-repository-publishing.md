@@ -110,7 +110,8 @@ when the repository setting is saved.
 When installing, the daemon downloads only the offered version's archive for the device target (at most the
 declared size and 10 MiB, timeout 120 s), checks its size and SHA-256, checks `manifest.json` has the requested name
 and version and matches the manifest in the index, then passes it through the same install and approval path as an
-upload. A plugin with a backend and every update wait for approval. Install failures use these codes:
+upload. A new plugin, with or without a backend, and every update wait for approval; a click on Install is not that
+approval. Install failures use these codes:
 `REPOSITORY_NOT_CONFIGURED`, `REPOSITORY_UNAVAILABLE`, `REPOSITORY_VERSION_NOT_FOUND`,
 `REPOSITORY_INCOMPATIBLE`, `REPOSITORY_DOWNLOAD_FAILED`, `REPOSITORY_ARCHIVE_MISMATCH`. The host messages for each,
 and the catalog state messages, are listed in
@@ -264,9 +265,8 @@ Verify and deploy:
    Open `https://mndw-plugins.eralde.dev/` in a browser and check a plugin page; the pages are generated from the
    same signed index the devices read.
 4. On one device with the release, open **Settings → Plugins**, open the **Plugin catalog** and install a plugin.
-   The catalog should list the five plugins; installing a frontend-only plugin (`device-traffic-widget`) finishes
-   with the **From repository** tag, and installing a backend plugin (`ping-widget`) opens the review dialog and
-   waits for **Approve**.
+   The catalog should list the five plugins; installing a plugin (`device-traffic-widget`, frontend-only; `ping-widget`, with a backend)
+   opens the review dialog and waits for **Approve**; after it, a plugin appears with the **From repository** tag.
 
 ## Refresh before `expiresAt`
 
@@ -316,8 +316,9 @@ on the LAN over `http://`, signed with a test key from `npx mndw repo keygen --u
 and set it through **Settings → Plugins → Repository** with the printed device line. Then check:
 
 1. The catalog loads; reopening the plugin manager checks again and can be served a `304`.
-2. Installing `device-traffic-widget` (frontend-only, `any`) answers 201 and reveals the row with **From
-   repository**.
+2. Installing `device-traffic-widget` (frontend-only, `any`) answers 202 and shows the review dialog; the plugin is
+   not served and the row says **Awaiting approval** until you press **Approve**, then the row with **From
+   repository** appears.
 3. Installing `ping-widget` shows the review dialog; **Approve** lets it run.
 4. Publishing a higher `ping-widget` version makes the catalog offer **Install {version}**; the update dialog keeps
    the old version running until you press **Approve update** (or **Update** when no approval is needed).

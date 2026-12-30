@@ -6,7 +6,8 @@ import type {MndwPlugin} from '@mndw/sdk';
 import App from './App.svelte';
 import {createHostServices} from './host-services.js';
 import {HOST_VERSION} from './services/host-version.js';
-import type {PageListEntry} from './runtime/plugin-types.js';
+import type {PageListEntry, PluginListEntry} from './runtime/plugin-types.js';
+import {applyPluginListSnapshot} from './runtime/plugin-load-state.svelte.js';
 import {appState} from './state/app.svelte.js';
 import {FakeWebSocket} from './testing/fake-web-socket.js';
 
@@ -140,6 +141,30 @@ describe('host runtime events', () => {
     sendHostEvent(socket, 'plugin.installed', {name: 'new-widget', version: '1.0.0'});
 
     await vi.waitFor(() => expect(listPlugins).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps listening through a change of the plugin list instead of starting over', () => {
+    renderForHostEvents();
+
+    const createFacade = vi.spyOn(services.eventStream, 'createFacade');
+    const disposeFacade = vi.spyOn(services.eventStream, 'disposeFacade');
+
+    applyPluginListSnapshot([{
+      name: 'new-widget',
+      type: 'widget',
+      version: '1.0.0',
+      label: 'New widget',
+      entry: 'index.js',
+      source: 'upload',
+      approval: 'approved',
+      enabled: true,
+      size: {w: 4, h: 3},
+      backend: {routes: {}},
+    } as PluginListEntry]);
+    flushSync();
+
+    expect(disposeFacade).not.toHaveBeenCalled();
+    expect(createFacade).not.toHaveBeenCalled();
   });
 
   it('coalesces a plugin event burst into one refetch inside the throttle window', () => {

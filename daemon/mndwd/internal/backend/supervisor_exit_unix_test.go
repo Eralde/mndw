@@ -112,12 +112,22 @@ func TestStartFailureRecordsExitStatusOnlyWhenBackendExitedBeforeReady(t *testin
 	}
 }
 
-func TestPendingStartExitRecordsWaitStatusInLastExit(t *testing.T) {
+func TestPendingStartExitAtRetryCutoffNotifiesFailure(t *testing.T) {
 	supervisor, _ := newAdmissionSupervisorForTest(t)
 	spec := enabledSpec("pending")
 	done := newProcessExit()
+	failureCount := 0
+	failurePlugin := ""
+	failureText := ""
+	supervisor.cfg.OnFailure = func(pluginID string, text string) {
+		failureCount++
+		failurePlugin = pluginID
+		failureText = text
+	}
 
-	seedRegisteredServiceForTest(supervisor, spec, RuntimeStatus{State: StateReady}, nil, done)
+	seedRegisteredServiceForTest(supervisor, spec, RuntimeStatus{
+		State: StateReady, ConsecutiveFailures: maxConsecutiveFailures - 1,
+	}, nil, done)
 
 	supervisor.mu.Lock()
 
@@ -139,11 +149,91 @@ func TestPendingStartExitRecordsWaitStatusInLastExit(t *testing.T) {
 
 	status := supervisor.Status(spec.PluginID)
 
+	if status.State != StateFailed {
+		t.Fatalf("state = %q, want %q", status.State, StateFailed)
+	}
+
 	if status.LastExit != "exit status 3" {
 		t.Fatalf("LastExit = %q, want %q", status.LastExit, "exit status 3")
 	}
 
 	if status.LastError != "" {
 		t.Fatalf("LastError = %q, want empty", status.LastError)
+	}
+
+	if failureCount != 1 || failurePlugin != spec.PluginID || failureText != "exit status 3" {
+		t.Fatalf("failure callback = (%d, %q, %q), want one terminal failure for %q", failureCount, failurePlugin, failureText, spec.PluginID)
+	}
+}
+
+func TestSupervisorNotifiesOnceEachTimePluginGivesUp(t *testing.T) {
+	supervisor, _ := newAdmissionSupervisorForTest(t)
+	var failures []struct {
+		plugin string
+		exit   string
+	}
+	supervisor.cfg.OnFailure = func(pluginID string, lastExit string) {
+		failures = append(failures, struct {
+			plugin string
+			exit   string
+		}{plugin: pluginID, exit: lastExit})
+	}
+	spec := enabledSpec("failed-service")
+	intermediate := newProcessExit()
+
+	seedRegisteredServiceForTest(supervisor, spec, RuntimeStatus{
+		State: StateReady, ConsecutiveFailures: maxConsecutiveFailures - 2,
+	}, nil, intermediate)
+
+	intermediate.err = exec.Command("sh", "-c", "exit 1").Run()
+
+	if intermediate.err == nil {
+		t.Fatal("helper command succeeded")
+	}
+
+	close(intermediate.done)
+	supervisor.observeExit(spec.PluginID, intermediate)
+
+	if len(failures) != 0 {
+		t.Fatalf("failure events before retry cutoff = %d, want 0", len(failures))
+	}
+
+	supervisor.mu.Lock()
+	supervisor.stopRetryTimerLocked(spec.PluginID)
+	supervisor.mu.Unlock()
+
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			plan := supervisor.planStart(spec, RuntimePaths{})
+
+			if plan.action != startProceed || plan.err != nil {
+				t.Fatalf("manual start plan = (%d, %v), want start", plan.action, plan.err)
+			}
+		}
+
+		done := newProcessExit()
+
+		seedRegisteredServiceForTest(supervisor, spec, RuntimeStatus{
+			State: StateReady, ConsecutiveFailures: maxConsecutiveFailures - 1 + attempt,
+		}, nil, done)
+
+		exitErr := exec.Command("sh", "-c", "exit 1").Run()
+
+		if exitErr == nil {
+			t.Fatal("helper command succeeded")
+		}
+
+		done.err = exitErr
+
+		close(done.done)
+		supervisor.observeExit(spec.PluginID, done)
+
+		if len(failures) != attempt+1 {
+			t.Fatalf("failure events after give-up %d = %d, want %d", attempt+1, len(failures), attempt+1)
+		}
+
+		if failures[attempt].plugin != spec.PluginID || failures[attempt].exit != "exit status 1" {
+			t.Fatalf("failure event %d = %+v, want plugin and final exit", attempt+1, failures[attempt])
+		}
 	}
 }

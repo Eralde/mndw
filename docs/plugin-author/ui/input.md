@@ -60,7 +60,10 @@ Before 0.5 these were `mndwinput`/`mndwchange`; see the
 [upgrade guide](/guides/upgrading-to-0-5#native-input-and-change-events).
 
 Validation delegates to the platform: `type`, `required`, `min`, `max`, `step`, and `maxlength` configure the native
-input, and the host mirrors its validity and validation message through `ElementInternals`.
+input, and the host mirrors its validity and validation message through `ElementInternals`. An empty `required` input
+is announced as invalid only after the person changed it or left it, or the form was checked; a value that is wrong
+for another reason, such as a number the page set out of range, is announced at once. See
+[required fields](/ui/field#required).
 
 The host keeps its attributes while forwarding the resolved accessible name, description, and invalid state into the
 shadow input. Name resolution uses `aria-labelledby`, then `aria-label`, then associated label text; descriptions map

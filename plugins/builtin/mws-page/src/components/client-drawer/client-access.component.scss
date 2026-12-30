@@ -1,0 +1,28 @@
+:host {
+  display: block;
+}
+
+.client-access {
+  display: grid;
+  gap: var(--mndw-space-3);
+  min-width: 0;
+  padding-top: var(--mndw-space-3);
+  border-top: 1px solid var(--mndw-border);
+}
+
+h5 {
+  margin: 0;
+  font: var(--mndw-type-heading-3);
+}
+
+.client-access__note {
+  margin: 0;
+  color: var(--mndw-text-subtle);
+}
+
+.client-access__group,
+.client-access__speed {
+  display: grid;
+  gap: var(--mndw-space-2);
+  min-width: 0;
+}

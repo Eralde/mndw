@@ -95,7 +95,7 @@ the host uses a responsive viewport, so there is no legacy tap delay to remove a
 
 - `.mndw-type-heading-1`, `-heading-2`, `-heading-3`, `-body`, `-caption`, `-micro` and `-metric` set one typography role as a `font` shorthand and nothing else. `.mndw-type-mono` and `.mndw-type-numeric` change the family or the figures. Pick the element for the outline, such as `<h3>`, and the class for the look. See [Typography](/ui/typography).
 - `.mndw-alert` supports `--danger`, `--success`, `--warning`, and `--info`; its title and body use `.mndw-alert__title` and `.mndw-alert__body`. Markup owns its role and live-region behavior. For a notice with details and actions and a managed live region, use [`<mndw-status-notice>`](/ui/status-notice).
-- `.mndw-badge` supports `--danger`, `--success`, `--warning`, and `--info`. For a state marker with text, use [`<mndw-status-dot>`](/ui/status-dot).
+- `.mndw-badge` supports `--danger`, `--success`, `--warning`, and `--info`; without a modifier it is a gray tint. No badge has a visible border: that marks what can be pressed. For a state marker with text, use [`<mndw-status-dot>`](/ui/status-dot).
 - `<mndw-progress>` renders a bar from `value` and `max`, or an indeterminate animated bar without a finite `value`; its `role="progressbar"` and `aria-value*` live on the element. For an operation announced as loading, use [`<mndw-spinner>`](/ui/spinner).
 - [`<mndw-empty-state>`](/ui/empty-state) owns its icon, heading, optional text, and action slot. It does not create a live region.
 - No shared card or toolbar utility classes are provided; use semantic HTML and your own layout CSS.

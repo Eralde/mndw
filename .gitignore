@@ -12,6 +12,8 @@ tooling/cli/host-dev/
 .svelte-kit/
 .eslintcache
 .cache/
+# left next to a plugin when the template check is killed
+.tsconfig.check-templates.*.json
 docs/plugin-author/.vitepress/cache/
 docs/plugin-author/.vitepress/dist/
 docs/plugin-author/api/

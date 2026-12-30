@@ -101,4 +101,33 @@ describe('sharedExternals framework dependencies', () => {
       rmSync(root, {recursive: true, force: true});
     }
   });
+
+  it.each([
+    ['static import', 'import {HttpClient} from "@angular/common/http";\nexport const client = HttpClient;\n'],
+    ['dynamic import', 'export const loadHttp = () => import("@angular/common/http");\n'],
+  ])('refuses an unmapped shared %s in dev with the same guidance as pack', async (_kind, source) => {
+    const root = mkdtempSync(join(tmpdir(), 'mndw-shared-subpath-'));
+
+    mkdirSync(join(root, 'src'));
+    writeFileSync(join(root, 'src/index.ts'), source);
+
+    const server = await createServer({
+      root,
+      configFile: false,
+      appType: 'custom',
+      optimizeDeps: {exclude: pluginDependencies('angular')},
+      plugins: [sharedExternals('angular', root)],
+      server: {middlewareMode: true},
+    });
+
+    try {
+      await expect(server.transformRequest('/src/index.ts')).rejects.toThrow(
+        'src/index.ts imports @angular/common/http: the host does not provide this entry, so the plugin will not load. '
+          + 'Use ctx.device.rci to talk to the device, or ctx.backend for everything else.',
+      );
+    } finally {
+      await server.close();
+      rmSync(root, {recursive: true, force: true});
+    }
+  });
 });

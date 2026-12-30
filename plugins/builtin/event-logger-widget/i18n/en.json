@@ -91,13 +91,16 @@
     "firmware": {"available": "Firmware update available: {version}"},
     "plugin": {
       "installed": "Plugin installed: {name} {version}",
+      "updated": "Plugin updated: {name} from {previous_version} to {version}",
       "removed": "Plugin removed: {name}",
       "approved": "Plugin approved: {name} {version}",
       "started": "Plugin started: {name}",
-      "stopped": "Plugin stopped: {name} ({reason})"
+      "stopped": "Plugin stopped: {name} ({reason})",
+      "failed": "Plugin stopped after repeated failures: {name} ({error})"
     },
     "daemon": {
       "started": "Daemon started: {version}",
+      "device_rebooted": "Device restarted: {version}",
       "stopping": "Daemon stopping: {reason}",
       "updated": "Daemon updated: {version}"
     },

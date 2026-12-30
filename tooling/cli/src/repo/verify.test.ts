@@ -244,6 +244,20 @@ describe('repository verify', () => {
   });
 });
 
+describe('repository index JSON members', () => {
+  test('refuses repeated members in a signed repository index', async () => {
+    const root = tempDirectory();
+    const indexText = indexBytes().toString('utf8');
+
+    const index = Buffer.from(indexText.replace('"serial":1', '"serial":1,"serial":2'));
+
+    writeRepository(root, index);
+
+    await expect(verifyRepository(root, join(FIXTURE_ROOT, 'test.pub')))
+      .rejects.toThrow('Repository index: "serial" is written twice');
+  });
+});
+
 describe('repository signature ordering', () => {
   test.each([
     {name: 'changed revocation list', mutate: (bytes: Buffer) =>

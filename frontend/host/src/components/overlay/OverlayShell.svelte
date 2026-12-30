@@ -144,6 +144,8 @@ const sizeStyle = $derived.by(() => {
 
 .mndw-overlay-dialog__title {
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font: var(--mndw-type-heading-2);
 }
 

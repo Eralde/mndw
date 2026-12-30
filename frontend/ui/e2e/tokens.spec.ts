@@ -12,6 +12,7 @@ test('resolves theme aliases against runtime palette overrides', async ({page}) 
       thumb: style.backgroundColor,
       shadowToken: style.getPropertyValue('--mndw-shadow-2'),
       thumbToken: style.getPropertyValue('--mndw-scrollbar-thumb'),
+      hoverToken: style.getPropertyValue('--mndw-scrollbar-thumb-hover'),
     };
   });
 
@@ -19,4 +20,5 @@ test('resolves theme aliases against runtime palette overrides', async ({page}) 
   expect(values.thumb).toMatch(/68, 85, 102/);
   expect(values.shadowToken).toMatch(/10(?:,|\s)+20(?:,|\s)+30/);
   expect(values.thumbToken).toMatch(/68(?:,|\s)+85(?:,|\s)+102/);
+  expect(values.hoverToken).toMatch(/9(?:,|\s)+8(?:,|\s)+7/);
 });

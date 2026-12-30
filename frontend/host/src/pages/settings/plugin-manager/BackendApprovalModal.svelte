@@ -5,6 +5,7 @@ import {getPluginListPresentation} from '../../../services/plugin-catalog.servic
 import {appState} from '../../../state/app.svelte.js';
 import CapabilityReview, {pluginOriginText} from './CapabilityReview.svelte';
 import PluginRiskWarning from './PluginRiskWarning.svelte';
+import {pluginHasBackend} from './plugin-backend.js';
 import UpdateChanges from './UpdateChanges.svelte';
 import {compareVersions} from './version-compare.js';
 
@@ -50,7 +51,13 @@ let originText = $derived(pluginOriginText(update?.entry ?? entry));
   {#if update === undefined}
     <p class="mndw-approval__declaration">
       <strong>{label}</strong>
-      {hostT('settings.backend-approval-declaration')}
+      {
+        hostT(
+          pluginHasBackend(entry)
+            ? 'settings.backend-approval-declaration'
+            : 'settings.plugin-approval-declaration',
+        )
+      }
     </p>
   {:else if declaration !== undefined}
     <p class="mndw-approval__declaration">

@@ -714,6 +714,30 @@ describe('runDev', () => {
     await dev;
   });
 
+  it('warns about a missing icon file and still starts the session', async () => {
+    const pluginDir = mkdtempSync(join(tmpdir(), 'mndw-dev-icon-'));
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const readManifest = (() => ({
+      manifest: {name: 'sample-page', icon: 'assets/icon.svg'},
+      path: join(pluginDir, 'manifest.json'),
+    })) as unknown as DevDeps['readManifest'];
+
+    try {
+      const h = harness({readManifest});
+      const {dev} = await startDev(h, pluginDir);
+
+      expect(warning).toHaveBeenCalledWith(expect.stringMatching(
+        /^\[mndw dev\] Icon "assets\/icon\.svg" \(the "icon" of manifest\.json\) is missing: .* The host shows the generic puzzle glyph until it is fixed\.$/u,
+      ));
+
+      h.getSignalHandler()?.();
+      await dev;
+    } finally {
+      warning.mockRestore();
+      rmSync(pluginDir, {recursive: true, force: true});
+    }
+  });
+
   it('names a backup created while the daemon reads saved settings', async () => {
     const pluginDir = mkdtempSync(join(tmpdir(), 'mndw-dev-unknown-state-'));
     const dataDir = join(pluginDir, '.dev-data');

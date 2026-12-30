@@ -36,6 +36,10 @@
       "types": "./src/dev-proxies.ts",
       "default": "./src/dev-proxies.ts"
     },
+    "./svg-icon-check": {
+      "types": "./src/svg-icon-check.ts",
+      "default": "./src/svg-icon-check.ts"
+    },
     "./content-security-policy": {
       "types": "./src/content-security-policy.ts",
       "default": "./src/content-security-policy.ts"

@@ -10,6 +10,7 @@ import type {
   PluginClients,
   PluginInterfaceSource,
   PluginMws,
+  PluginPolicies,
   PluginRciManager,
   PluginStorage,
   PluginTimers,
@@ -24,6 +25,7 @@ export const HOST_NAVIGATION = new InjectionToken<HostNavigation>('HOST_NAVIGATI
 export const OVERLAY = new InjectionToken<OverlayService>('OVERLAY');
 export const DEVICE_INFO = new InjectionToken<DeviceInfo>('DEVICE_INFO');
 export const DEVICE_CLIENTS = new InjectionToken<PluginClients>('DEVICE_CLIENTS');
+export const DEVICE_POLICIES = new InjectionToken<PluginPolicies | null>('DEVICE_POLICIES', {factory: () => null});
 export const DEVICE_INTERFACES = new InjectionToken<PluginInterfaceSource>('DEVICE_INTERFACES');
 export const DEVICE_MWS = new InjectionToken<PluginMws | undefined>('DEVICE_MWS');
 export const PLUGIN_TOASTS = new InjectionToken<PluginToasts>('PLUGIN_TOASTS');

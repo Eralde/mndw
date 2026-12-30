@@ -57,6 +57,8 @@
     "check": "tsc -p tsconfig.json --noEmit",
     "test:e2e": "playwright test",
     "test:e2e:geometry": "playwright test --config playwright.geometry.config.ts",
+    "generate-elements": "node --import tsx scripts/generate-elements.ts",
+    "check:elements": "node --import tsx scripts/generate-elements.ts --check",
     "generate-icons": "tsx scripts/generate-icons.ts",
     "check:icons": "tsx scripts/generate-icons.ts --check",
     "build": "pnpm run generate-icons && tsc -p tsconfig.build.json && node -e \"require('node:fs').copyFileSync('src/styles/kit.css', 'dist/styles.css'); require('node:fs').copyFileSync('src/icon/generated/sprite.svg', 'dist/icons.svg')\"",

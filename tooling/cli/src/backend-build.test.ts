@@ -136,6 +136,24 @@ describe('buildBackend', () => {
     });
   });
 
+  it('rejects repeated members in backend-artifact.json', () => {
+    const dir = pluginDirectory();
+    const outDir = join(dir, 'out');
+    const spawn = (): {status: number} => {
+      mkdirSync(outDir, {recursive: true});
+      writeFileSync(join(outDir, 'mndsd'), 'binary');
+      writeFileSync(
+        join(outDir, 'backend-artifact.json'),
+        '{"plugin":"demo","plugin":"other","target":"mipsel","binaries":[]}',
+      );
+
+      return {status: 0};
+    };
+
+    expect(() => buildBackend({pluginDir: dir, plugin: 'demo', target: 'mipsel', outDir, spawn}))
+      .toThrow('backend-artifact.json: "plugin" is written twice');
+  });
+
   it.each([
     {userAgent: 'npm/10.0.0 node/v22.0.0', command: 'npm'},
     {userAgent: 'yarn/4.0.0 node/v22.0.0', command: 'yarn'},

@@ -130,8 +130,9 @@ func NewWithLogger(store *state.Store, userDir, builtinDir string, logger *slog.
 // Resolve returns the named plugin, or false if no such plugin is installed. User
 // plugins come from state (their exact validated manifest bytes); builtins always
 // use their shipped manifest and use state only for the enabled flag. A stored user
-// manifest that no longer validates is treated as not found — a tampered state file
-// must not open a backend route. A name from a request path may contain separators
+// manifest that no longer validates is treated as not found: a manifest this mndwd refuses (a later release holds it to
+// a stricter rule, or the state file was edited) must not open a backend route. The management list still names such
+// a plugin, from its record, so it can be deleted. A name from a request path may contain separators
 // or dot-dot after percent-decoding; only a single path element can name a plugin.
 func (r *Registry) Resolve(name string) (*Plugin, bool) {
 	if !singlePathElement(name) {

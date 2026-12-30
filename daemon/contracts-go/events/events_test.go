@@ -28,8 +28,8 @@ func TestValidFixturesDecodeAsEvents(t *testing.T) {
 
 	sort.Strings(files)
 
-	if len(files) != 48 {
-		t.Fatalf("valid event fixture count = %d, want 48", len(files))
+	if len(files) != 50 {
+		t.Fatalf("valid event fixture count = %d, want 50", len(files))
 	}
 
 	seenTopics := make(map[Topic]bool, len(files))
@@ -60,6 +60,14 @@ func TestValidFixturesDecodeAsEvents(t *testing.T) {
 }
 
 func TestInvalidFixturesFailEnvelopeAndBoundChecks(t *testing.T) {
+	type eventRuleFixture struct {
+		topic        string
+		source       Source
+		payloadField string
+		payloadValue string
+		missingField string
+	}
+
 	fixtureRoot := filepath.Join("..", "..", "..", "contracts", "events", "fixtures", "invalid")
 	entries, err := os.ReadDir(fixtureRoot)
 	if err != nil {
@@ -81,6 +89,30 @@ func TestInvalidFixturesFailEnvelopeAndBoundChecks(t *testing.T) {
 		"wifi-client-move-missing-mac.json":     {topic: "wifi.client_move", field: "mac"},
 	}
 	seenMissingFields := make(map[string]bool, len(missingFields))
+	eventRuleFixtures := map[string]eventRuleFixture{
+		"wan-connected-log-source.json": {
+			topic: "wan.connected", source: SourceLog,
+		},
+		"wan-disconnected-log-source.json": {
+			topic: "wan.disconnected", source: SourceLog,
+		},
+		"net-ip-changed-log-source.json": {
+			topic: "net.ip_changed", source: SourceLog,
+		},
+		"mws-extender-connected-log-source.json": {
+			topic: "mws.extender_connected", source: SourceLog,
+		},
+		"mws-extender-disconnected-log-source.json": {
+			topic: "mws.extender_disconnected", source: SourceLog,
+		},
+		"plugin-stopped-unknown-reason.json": {
+			topic: "plugin.stopped", source: SourceInternal, payloadField: "reason", payloadValue: "crashed",
+		},
+		"plugin-stopped-failed-missing-error.json": {
+			topic: "plugin.stopped", source: SourceInternal, payloadField: "reason", payloadValue: "failed", missingField: "error",
+		},
+	}
+	seenEventRuleFixtures := make(map[string]bool, len(eventRuleFixtures))
 
 	for _, entry := range entries {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
@@ -154,6 +186,34 @@ func TestInvalidFixturesFailEnvelopeAndBoundChecks(t *testing.T) {
 			valid = false
 		}
 
+		if rule, ok := eventRuleFixtures[entry.Name()]; ok {
+			seenEventRuleFixtures[entry.Name()] = true
+
+			t.Run(entry.Name(), func(t *testing.T) {
+				if envelope.Topic != rule.topic || envelope.Source != string(rule.source) {
+					t.Fatalf("topic/source = %q/%q, want %q/%q", envelope.Topic, envelope.Source, rule.topic, rule.source)
+				}
+
+				var payload map[string]any
+
+				if err := json.Unmarshal(envelope.Payload, &payload); err != nil {
+					t.Fatal(err)
+				}
+
+				if rule.payloadField != "" && payload[rule.payloadField] != rule.payloadValue {
+					t.Fatalf("payload %s = %v, want %q", rule.payloadField, payload[rule.payloadField], rule.payloadValue)
+				}
+
+				if rule.missingField != "" {
+					if _, present := payload[rule.missingField]; present {
+						t.Fatalf("has field %q", rule.missingField)
+					}
+				}
+			})
+
+			valid = false
+		}
+
 		if entry.Name() == "port-link-up-numeric-port.json" {
 			if envelope.Topic != string(TopicPortLinkUp) {
 				t.Fatalf("invalid fixture %s topic = %q, want %q", entry.Name(), envelope.Topic, TopicPortLinkUp)
@@ -179,5 +239,9 @@ func TestInvalidFixturesFailEnvelopeAndBoundChecks(t *testing.T) {
 
 	if len(seenMissingFields) != len(missingFields) {
 		t.Fatalf("new-topic invalid fixtures = %d, want %d", len(seenMissingFields), len(missingFields))
+	}
+
+	if len(seenEventRuleFixtures) != len(eventRuleFixtures) {
+		t.Fatalf("invalid event-rule fixtures = %d, want %d", len(seenEventRuleFixtures), len(eventRuleFixtures))
 	}
 }

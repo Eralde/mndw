@@ -9,6 +9,14 @@
   border-top: 1px solid var(--mndw-border);
 }
 
+// Side by side with the other settings the group needs no rule above it.
+@container (min-width: 44rem) {
+  .client-limits {
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+
 .client-limit-group {
   display: grid;
   gap: var(--mndw-space-2);
@@ -17,6 +25,12 @@
 h5 {
   margin: 0;
   font: var(--mndw-type-heading-3);
+}
+
+.client-limit-heading {
+  display: flex;
+  gap: var(--mndw-space-2);
+  align-items: center;
 }
 
 .client-limits-hint,

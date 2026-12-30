@@ -348,6 +348,52 @@ func TestServiceSetTokenlessEnabledRejectsTokenMode(t *testing.T) {
 	}
 }
 
+func TestServiceNotifiesReadersBeforeDisablingPersistentRCI(t *testing.T) {
+	enabled := &testEnabledStore{enabled: true, set: true}
+	service := newTestService(t, ServiceConfig{
+		Store:          &testServiceStore{},
+		EnabledStore:   enabled,
+		AuthModeSource: testAuthModeSource{mode: AuthModeNone},
+	})
+	var reason string
+	var wasEnabled bool
+
+	service.SubscribeBeforeSessionDiscard(func(got string) {
+		reason = got
+		wasEnabled = service.Enabled()
+	})
+
+	if _, err := service.SetTokenlessEnabled(context.Background(), nil, false); err != nil {
+		t.Fatal(err)
+	}
+
+	if reason != "disabled" || !wasEnabled || service.Enabled() {
+		t.Fatalf("before-discard = (%q, enabled=%t), final enabled=%t", reason, wasEnabled, service.Enabled())
+	}
+}
+
+func TestServiceFailedTokenlessDisableNotifiesLifecycle(t *testing.T) {
+	enabled := &testEnabledStore{enabled: true, set: true, setErr: errors.New("state write failed")}
+	service := newTestService(t, ServiceConfig{
+		Store:          &testServiceStore{},
+		EnabledStore:   enabled,
+		AuthModeSource: testAuthModeSource{mode: AuthModeNone},
+	})
+	notifications := make(chan struct{}, 1)
+
+	service.SubscribeMutations(func() { notifications <- struct{}{} })
+
+	if _, err := service.SetTokenlessEnabled(context.Background(), nil, false); err == nil {
+		t.Fatal("tokenless disable succeeded while enabled-state store was configured to fail")
+	}
+
+	if !service.Enabled() || !enabled.enabled {
+		t.Fatal("failed tokenless disable changed the active feature state")
+	}
+
+	waitMutationNotification(t, notifications)
+}
+
 func TestServiceSetTokenlessEnabledRequiresValidProbe(t *testing.T) {
 	enabled := &testEnabledStore{}
 	service := newTestService(t, ServiceConfig{Store: &testServiceStore{}, EnabledStore: enabled, AuthModeSource: testAuthModeSource{mode: AuthModeNone}})
@@ -660,7 +706,7 @@ func TestServiceDeleteControllerTokenlessFlagWriteFailureRetry(t *testing.T) {
 
 	service := newTestService(t, ServiceConfig{Store: &testServiceStore{}, EnabledStore: enabled, AuthModeSource: testAuthModeSource{mode: AuthModeNone}, Manager: manager})
 	managerEpoch := manager.Epoch()
-	notifications := make(chan struct{}, 1)
+	notifications := make(chan struct{}, 2)
 
 	service.SubscribeMutations(func() { notifications <- struct{}{} })
 
@@ -674,6 +720,7 @@ func TestServiceDeleteControllerTokenlessFlagWriteFailureRetry(t *testing.T) {
 		t.Fatalf("retry delete err=%v present=%t managerEpoch=%d", err, service.SessionPresent(), manager.Epoch())
 	}
 
+	waitMutationNotification(t, notifications)
 	waitMutationNotification(t, notifications)
 }
 

@@ -47,7 +47,7 @@ const mwsExtenderPayload = () => {
 export const eventSchema = z.union([
   eventBranch(
     'wan.connected',
-    z.union([z.literal('hook'), z.literal('log')]),
+    'hook',
     stringPayload({
       interface: nonEmptyString,
       address: nonEmptyString,
@@ -57,12 +57,12 @@ export const eventSchema = z.union([
   ),
   eventBranch(
     'wan.disconnected',
-    z.union([z.literal('hook'), z.literal('log')]),
+    'hook',
     stringPayload({interface: nonEmptyString}),
   ),
   eventBranch(
     'net.ip_changed',
-    z.union([z.literal('hook'), z.literal('log')]),
+    'hook',
     z.object({
       interface: nonEmptyString,
       systemName: nonEmptyString,
@@ -120,8 +120,8 @@ export const eventSchema = z.union([
       from_node_name: nonEmptyString.optional(),
     }),
   ),
-  eventBranch('mws.extender_connected', z.union([z.literal('log'), z.literal('internal')]), mwsExtenderPayload()),
-  eventBranch('mws.extender_disconnected', z.union([z.literal('log'), z.literal('internal')]), mwsExtenderPayload()),
+  eventBranch('mws.extender_connected', 'internal', mwsExtenderPayload()),
+  eventBranch('mws.extender_disconnected', 'internal', mwsExtenderPayload()),
   eventBranch(
     'mws.session_up',
     'internal',
@@ -257,6 +257,7 @@ export const eventSchema = z.union([
     stringPayload({
       name: nonEmptyString,
       version: nonEmptyString,
+      previous_version: nonEmptyString.optional(),
     }),
   ),
   eventBranch('plugin.removed', 'internal', stringPayload({name: nonEmptyString})),
@@ -274,15 +275,22 @@ export const eventSchema = z.union([
     'internal',
     z.object({
       name: nonEmptyString,
-      reason: nonEmptyString,
-    }).strict(),
+      reason: z.enum(['reconciled', 'removed', 'disabled', 'restarted', 'updated', 'shutdown', 'failed']),
+      error: nonEmptyString.describe('what ended the last try').optional(),
+    }).strict()
+      .superRefine((payload, context) => {
+        if (payload.reason === 'failed' && payload.error === undefined) {
+          context.addIssue({code: 'custom', message: 'failed plugin stops require an error'});
+        }
+      }),
   ),
   eventBranch(
     'daemon.started',
     'internal',
     z.object({
       version: nonEmptyString,
-      uptime_ms: nonNegativeInteger,
+      device_uptime_ms: nonNegativeInteger.optional(),
+      device_rebooted: z.boolean().optional(),
     }).strict(),
   ),
   eventBranch('daemon.stopping', 'internal', stringPayload({reason: nonEmptyString})),
@@ -337,5 +345,20 @@ export function createEventSchemaDocument(schema: z.ZodTypeAny = eventSchema): R
     title: 'mndw unified event',
     description: 'Generated from frontend/sdk/src/event-schema.ts — do not edit by hand.',
     ...jsonSchema,
+    allOf: [
+      {
+        if: {
+          properties: {
+            topic: {const: 'plugin.stopped'},
+            payload: {
+              properties: {reason: {const: 'failed'}},
+              required: ['reason'],
+            },
+          },
+          required: ['topic', 'payload'],
+        },
+        then: {properties: {payload: {required: ['error']}}},
+      },
+    ],
   };
 }

@@ -2,24 +2,55 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
+	"io"
 	"log/slog"
-	"sort"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
 	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 	rci "mndw.local/rci"
+	"mndwd/internal/backend"
 	"mndwd/internal/events"
 	"mndwd/internal/eventsocket"
+	"mndwd/internal/mwsevents"
 	"mndwd/internal/rcisession"
+	"mndwd/internal/rcisession/coordinator"
+	"mndwd/internal/rcisession/enumeration"
+	"mndwd/internal/rcisession/sessionmanager"
 	"mndwd/internal/registry"
 	"mndwd/internal/selfupdate"
-	"mndwd/internal/state"
+	telemetrysystem "mndwd/internal/telemetry/system"
 )
 
 type selfUpdateStatusReader interface {
 	Status() (selfupdate.Status, error)
+}
+
+func publishBackendLifecycleEvent(publisher *events.InternalPublisher, event backend.LifecycleEvent) {
+	if publisher == nil {
+		return
+	}
+
+	if event.State == backend.LifecycleStarted {
+		_ = publisher.PublishPluginStarted(contractEvents.PluginStartedPayload{Name: event.Plugin})
+
+		return
+	}
+
+	var lastExit *string
+
+	if event.Error != "" {
+		lastExit = &event.Error
+	}
+
+	_ = publisher.PublishPluginStopped(contractEvents.PluginStoppedPayload{
+		Name: event.Plugin, Reason: string(event.Reason), Error: lastExit,
+	})
 }
 
 // eventLifecycle owns the daemon's event producers and lifecycle announcements.
@@ -31,12 +62,20 @@ type eventLifecycle struct {
 	ingest             events.Publisher
 	selfUpdate         selfUpdateStatusReader
 	selfUpdateStateDir string
+	dataDir            string
+	deviceBootID       func() (string, error)
 	rciClient          *rci.Client
 	session            *rcisession.Service
-	reg                *registry.Registry
-	store              *state.Store
 	logger             *slog.Logger
-	startedAt          time.Time
+	startSession       func(func(coordinator.EnumerationResult))
+	requestEnumeration func()
+	snapshotMembers    func(uint64) []enumeration.Member
+	mws                *mwsevents.Runtime
+	mwsMu              sync.RWMutex
+	controllerDone     chan struct{}
+	unsubscribeSession func()
+	unsubscribeMutate  func()
+	unsubscribeDiscard func()
 
 	cancel  context.CancelFunc
 	started bool
@@ -90,52 +129,6 @@ func (s *pluginEventSockets) Close() {
 	s.reconciler.Close()
 }
 
-func publishActivePluginEvents(reg *registry.Registry, store *state.Store, publisher *events.InternalPublisher, logger *slog.Logger) {
-	if reg == nil || store == nil || publisher == nil {
-		return
-	}
-
-	snapshot := store.Snapshot()
-	names := make([]string, 0, len(snapshot.Plugins))
-
-	for name, plugin := range snapshot.Plugins {
-		if plugin != nil && plugin.Approval == state.ApprovalApproved && plugin.Enabled && !plugin.RemovalPending {
-			names = append(names, name)
-		}
-	}
-
-	sort.Strings(names)
-
-	for _, name := range names {
-		plugin, ok := reg.Resolve(name)
-
-		if !ok || plugin.Manifest == nil {
-			continue
-		}
-
-		if err := publisher.PublishPluginInstalled(contractEvents.PluginInstalledPayload{Name: name, Version: plugin.Manifest.Version}); err != nil {
-			logger.Warn("plugin.installed publish failed", "plugin", name, "error", err)
-		}
-	}
-
-	builtins, err := reg.ListBuiltins()
-	if err != nil {
-		logger.Warn("builtin plugin discovery failed", "error", err)
-
-		return
-	}
-
-	for _, plugin := range builtins {
-		if _, reserved := snapshot.Plugins[plugin.Name]; reserved || plugin.Manifest == nil {
-			continue
-		}
-
-		if err := publisher.PublishPluginInstalled(contractEvents.PluginInstalledPayload{Name: plugin.Name, Version: plugin.Manifest.Version}); err != nil {
-			logger.Warn("plugin.installed publish failed", "plugin", plugin.Name, "error", err)
-		}
-	}
-}
-
 // Start launches the producers under a child of ctx and announces
 // daemon.started. A second call is a no-op.
 func (l *eventLifecycle) Start(ctx context.Context) error {
@@ -166,14 +159,69 @@ func (l *eventLifecycle) Start(ctx context.Context) error {
 
 		parser.SetPortLabelReader(portLabels)
 
-		pollTicker := time.NewTicker(events.LogReadInterval)
-		wake := make(chan struct{}, 1)
-		unsubscribe := l.session.SubscribeMutations(func() {
+		l.mws = mwsevents.NewRuntime(mwsevents.RuntimeConfig{
+			Do:         l.session.Do,
+			Publisher:  l.ingest,
+			Normalizer: l.normalizer,
+			Logger:     l.logger,
+			RequestEnumeration: func() {
+				if l.requestEnumeration != nil {
+					l.requestEnumeration()
+				}
+			},
+			SessionSnapshot: func() []mwsevents.SessionSignal {
+				return l.snapshotLiveSessions()
+			},
+			MembersSnapshot: func(epoch uint64) []mwsevents.Member {
+				if l.snapshotMembers == nil {
+					return nil
+				}
+
+				members := l.snapshotMembers(epoch)
+
+				if members == nil {
+					return nil
+				}
+
+				return trackerMembers(members)
+			},
+			OnClientHealth: func(status string, _ time.Time) {
+				parser.SetWiFiClientExtractorEnabled(status != mwsevents.ClientLogHealthy)
+			},
+		})
+
+		l.mws.Start(eventCtx)
+
+		controllerWake := make(chan bool, 1)
+		logWake := make(chan struct{}, 1)
+		l.unsubscribeSession = l.session.SubscribeSessionTransitions(func(transition rcisession.SessionTransition) {
+			l.submitSession(mwsevents.SessionSignal{
+				Epoch: l.session.ControllerEpoch(),
+				CID:   transition.CID, MAC: transition.MAC, Name: transition.Name,
+				From: string(transition.From), To: string(transition.To), Reason: transition.Reason, At: transition.At,
+			})
+		})
+		l.unsubscribeDiscard = l.session.SubscribeBeforeSessionDiscard(func(reason string) {
+			l.prepareMWSDiscard(reason)
+		})
+		l.unsubscribeMutate = l.session.SubscribeMutations(func() {
 			select {
-			case wake <- struct{}{}:
+			case controllerWake <- true:
 			default:
 			}
 		})
+
+		l.syncController(false)
+
+		l.controllerDone = make(chan struct{})
+
+		go func() {
+			defer close(l.controllerDone)
+
+			l.watchController(eventCtx, controllerWake, logWake)
+		}()
+
+		pollTicker := time.NewTicker(events.LogReadInterval)
 
 		poller := events.NewLogPoller(events.LogPollerConfig{
 			Source:         events.NewRCILogProcess(l.session.Do),
@@ -181,14 +229,21 @@ func (l *eventLifecycle) Start(ctx context.Context) error {
 			Publisher:      l.ingest,
 			Ticker:         pollTicker.C,
 			StopTicker:     pollTicker.Stop,
-			Wake:           wake,
+			Wake:           logWake,
 			SessionPresent: sessionPresentFunc(l.session),
 			OnSessionAvailable: func(ctx context.Context) {
+				location := events.QueryDeviceTimezone(ctx, l.rciClient)
+
 				parser.ResetPendingPorts()
-
+				parser.SetLocation(location)
 				portLabels.Reset()
-
-				parser.SetLocation(events.QueryDeviceTimezone(ctx, l.rciClient))
+				l.controllerLogReady(location, portLabels)
+			},
+			OnBackhaul: func(line events.BackhaulLine) {
+				l.submitBackhaul(mwsevents.BackhaulSignal{
+					Epoch: l.session.ControllerEpoch(), MAC: line.MAC, Connected: line.Connected,
+					Iface: line.Iface, Band: line.Band, At: line.At,
+				})
 			},
 			Logger: l.logger,
 		})
@@ -198,25 +253,181 @@ func (l *eventLifecycle) Start(ctx context.Context) error {
 		go func() {
 			defer close(l.logPollerDone)
 
-			defer unsubscribe()
-
 			poller.Run(eventCtx)
 		}()
+
+		if l.startSession != nil {
+			l.startSession(func(result coordinator.EnumerationResult) {
+				members := trackerMembers(result.Members)
+				signal := mwsevents.MembersSignal{Epoch: result.Epoch, At: result.At, Members: members, Skipped: result.Skipped, Err: result.Err}
+
+				l.submitMembers(signal)
+			})
+		}
 	}
 
 	storage := events.NewStorageMonitor("/opt", nil, l.internal, l.logger)
 
 	go storage.Run(eventCtx)
 
-	publishActivePluginEvents(l.reg, l.store, l.internal, l.logger)
-
 	_ = l.internal.PublishDaemonStarted(contractEvents.DaemonStartedPayload{
-		Version:  version,
-		UptimeMs: time.Since(l.startedAt).Milliseconds(),
+		Version:        version,
+		DeviceUptimeMs: readDeviceUptimeMs(),
+		DeviceRebooted: l.readDeviceRebooted(),
 	})
 	l.started = true
 
 	return nil
+}
+
+func (l *eventLifecycle) readDeviceRebooted() *bool {
+	readBootID := l.deviceBootID
+
+	if readBootID == nil {
+		readBootID = readDeviceBootID
+	}
+
+	bootID, err := readBootID()
+	if err != nil {
+		return nil
+	}
+
+	return persistAndCompareDeviceBootID(l.dataDir, bootID)
+}
+
+func readDeviceBootID() (string, error) {
+	clock, err := telemetrysystem.NewOSClock()
+	if err != nil {
+		return "", err
+	}
+
+	bootID := clock.BootID()
+
+	return hex.EncodeToString(bootID[:]), nil
+}
+
+func persistAndCompareDeviceBootID(dataDir string, currentID string) *bool {
+	return persistAndCompareDeviceBootIDWithWriter(dataDir, currentID, writeDeviceBootID)
+}
+
+func persistAndCompareDeviceBootIDWithWriter(dataDir string, currentID string, write func(path string, value string) error) *bool {
+	if dataDir == "" || !validDeviceBootID(currentID) {
+		return nil
+	}
+
+	path := filepath.Join(dataDir, "device-boot-id")
+	previous, readErr := os.ReadFile(path)
+	previousID := strings.TrimSpace(string(previous))
+	known := readErr == nil && validDeviceBootID(previousID)
+
+	if known && previousID == currentID {
+		rebooted := false
+
+		return &rebooted
+	}
+
+	if err := write(path, currentID); err != nil || !known {
+		return nil
+	}
+
+	rebooted := true
+
+	return &rebooted
+}
+
+func validDeviceBootID(value string) bool {
+	decoded, err := hex.DecodeString(value)
+
+	return err == nil && len(decoded) == 16 && value == strings.ToLower(value)
+}
+
+func writeDeviceBootID(path string, value string) error {
+	dir := filepath.Dir(path)
+
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+
+	file, err := os.CreateTemp(dir, ".device-boot-id-*")
+	if err != nil {
+		return err
+	}
+
+	tempPath := file.Name()
+
+	defer func() {
+		_ = os.Remove(tempPath)
+	}()
+
+	if err := file.Chmod(0o600); err != nil {
+		_ = file.Close()
+
+		return err
+	}
+
+	if _, err := io.WriteString(file, value+"\n"); err != nil {
+		_ = file.Close()
+
+		return err
+	}
+
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+
+		return err
+	}
+
+	if err := file.Close(); err != nil {
+		return err
+	}
+
+	return os.Rename(tempPath, path)
+}
+
+func readDeviceUptimeMs() *int64 {
+	clock, err := telemetrysystem.NewOSClock()
+	if err != nil {
+		return nil
+	}
+
+	return optionalDeviceUptimeMs(func() (int64, error) {
+		reading, readErr := clock.Read()
+
+		return reading.BootMs, readErr
+	})
+}
+
+func optionalDeviceUptimeMs(read func() (int64, error)) *int64 {
+	uptimeMs, err := read()
+	if err != nil || uptimeMs < 0 {
+		return nil
+	}
+
+	return &uptimeMs
+}
+
+func (l *eventLifecycle) submitSession(signal mwsevents.SessionSignal) bool {
+	l.mwsMu.RLock()
+
+	defer l.mwsMu.RUnlock()
+
+	if l.mws == nil {
+		return false
+	}
+
+	return l.mws.Session(signal)
+}
+
+func (l *eventLifecycle) submitMembers(signal mwsevents.MembersSignal) bool {
+	l.mwsMu.RLock()
+
+	defer l.mwsMu.RUnlock()
+
+	if l.mws == nil {
+		return false
+	}
+
+	return l.mws.Members(signal)
 }
 
 // sessionPresentFunc returns nil when no session exists, avoiding a method value on a nil *Service.
@@ -226,6 +437,115 @@ func sessionPresentFunc(session *rcisession.Service) func() bool {
 	}
 
 	return session.SessionPresent
+}
+
+func (l *eventLifecycle) watchController(ctx context.Context, controllerWake chan bool, logWake chan struct{}) {
+	ticker := time.NewTicker(time.Second)
+
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case mutation := <-controllerWake:
+			if l.syncController(mutation) {
+				select {
+				case logWake <- struct{}{}:
+				default:
+				}
+			}
+		case <-ticker.C:
+			if l.syncController(false) {
+				select {
+				case logWake <- struct{}{}:
+				default:
+				}
+			}
+		}
+	}
+}
+
+func (l *eventLifecycle) syncController(mutation bool) bool {
+	controller := l.session.CaptureController()
+
+	return l.updateMWSController(mwsevents.ControllerState{
+		Active: controller.Active, FeaturesOn: l.session.Enabled(), MWSAllowed: l.session.ControllerOnlyAllowed(),
+		Epoch: controller.Epoch, Mutation: mutation,
+	})
+}
+
+func (l *eventLifecycle) updateMWSController(state mwsevents.ControllerState) bool {
+	l.mwsMu.RLock()
+
+	defer l.mwsMu.RUnlock()
+
+	return l.mws != nil && l.mws.UpdateController(state)
+}
+
+func (l *eventLifecycle) controllerLogReady(location *time.Location, labels *events.PortLabelReader) {
+	l.mwsMu.RLock()
+
+	defer l.mwsMu.RUnlock()
+
+	if l.mws != nil {
+		l.mws.ControllerLogReady(location, labels)
+	}
+}
+
+func (l *eventLifecycle) submitBackhaul(signal mwsevents.BackhaulSignal) bool {
+	l.mwsMu.RLock()
+
+	defer l.mwsMu.RUnlock()
+
+	if l.mws == nil {
+		return false
+	}
+
+	return l.mws.Backhaul(signal)
+}
+
+func (l *eventLifecycle) snapshotLiveSessions() []mwsevents.SessionSignal {
+	if l.session == nil || l.session.SessionManager() == nil {
+		return nil
+	}
+
+	epoch := l.session.ControllerEpoch()
+	liveSessions := make([]mwsevents.SessionSignal, 0)
+
+	for _, member := range l.session.SessionManager().Snapshot().Members {
+		if member.State == sessionmanager.StateLive {
+			liveSessions = append(liveSessions, mwsevents.SessionSignal{
+				Epoch: epoch, CID: member.Identity, MAC: member.MAC, Name: member.Name,
+				From: string(sessionmanager.StateOffline), To: string(sessionmanager.StateLive), At: time.Now(),
+			})
+		}
+	}
+
+	return liveSessions
+}
+
+func (l *eventLifecycle) prepareMWSDiscard(reason string) {
+	l.mwsMu.RLock()
+
+	defer l.mwsMu.RUnlock()
+
+	if l.mws != nil {
+		l.mws.PrepareSessionDiscard(reason)
+	}
+}
+
+func trackerMembers(members []enumeration.Member) []mwsevents.Member {
+	result := make([]mwsevents.Member, 0, len(members))
+
+	for _, member := range members {
+		result = append(result, mwsevents.Member{
+			CID: member.Identity, MAC: member.MAC, Name: member.Name, IP: member.IP, Link: member.LinkType,
+			HasBackhaul: member.HasBackhaul, SystemUptime: member.SystemUptime, HasUptime: member.HasSystemUptime,
+		})
+	}
+
+	return result
 }
 
 // Stop announces daemon.stopping and cancels the producers. It does nothing
@@ -244,13 +564,48 @@ func (l *eventLifecycle) Stop(reason string) {
 
 // Close cancels the producers. It is safe without Start and safe to call twice.
 func (l *eventLifecycle) Close() {
+	if l.unsubscribeSession != nil {
+		l.unsubscribeSession()
+
+		l.unsubscribeSession = nil
+	}
+
+	if l.unsubscribeMutate != nil {
+		l.unsubscribeMutate()
+
+		l.unsubscribeMutate = nil
+	}
+
+	if l.unsubscribeDiscard != nil {
+		l.unsubscribeDiscard()
+
+		l.unsubscribeDiscard = nil
+	}
+
 	if l.cancel != nil {
 		l.cancel()
 
 		l.cancel = nil
 	}
 
+	if l.controllerDone != nil {
+		<-l.controllerDone
+
+		l.controllerDone = nil
+	}
+
 	l.waitForLogPoller()
+
+	l.mwsMu.Lock()
+
+	mws := l.mws
+	l.mws = nil
+
+	l.mwsMu.Unlock()
+
+	if mws != nil {
+		mws.Close()
+	}
 }
 
 func (l *eventLifecycle) waitForLogPoller() {

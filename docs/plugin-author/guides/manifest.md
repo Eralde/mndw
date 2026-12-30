@@ -40,12 +40,91 @@ most 12 columns, `h` is a positive row count, and optional `minW`/`minH` cannot 
 `description` is optional plain text from 1 to 160 characters, written in the manifest's default language.
 When the manifest declares catalogs, `manifest.label`, `manifest.description` and `manifest.removalNote` are
 reserved catalog keys for their localized versions. The manifest values remain fallbacks when a catalog has not
-loaded or omits any of these keys. The manifest no longer accepts an `icon` field.
+loaded or omits any of these keys. The optional [`icon`](#icon) names an SVG file that the host draws before the plugin's
+name.
 
 The `entry` points to the packaged module. For source development, the CLI resolves the source entry
 from the plugin package (normally `src/index.ts`) and emits the manifest entry during packing. Page `route` is a
 single segment; `/`, `/login`, `/packages`, `/packages/services`, and `/settings` are reserved host routes and are
 rejected by SDK validation and host routing.
+
+## Icon
+
+`icon` is optional. It is a relative path to an SVG file in the plugin, and the host draws it before the plugin's name in
+the sidebar, in the **Add widget** list and in the menu editor. A widget and a page both accept it. Without `icon`, the
+host draws a puzzle piece.
+
+```json
+{
+  "manifestVersion": 1,
+  "name": "hello-widget",
+  "version": "0.1.0",
+  "type": "widget",
+  "label": "Hello Widget",
+  "icon": "assets/icon.svg",
+  "entry": "index.js",
+  "size": { "w": 4, "h": 3 }
+}
+```
+
+The path follows the rules of `entry`: no absolute path, `..`, backslash or empty segment. It must end with `.svg` and
+must not point into `backend/`. `mndw pack` and `mndw zip` copy the file to the same path in the package, so the file
+may sit anywhere in the plugin folder, for example `assets/icon.svg`, with two exceptions: no name that starts with a
+dot (`mndw zip` leaves those out, so the archive would have no icon) and nothing in `dist/` (`mndw pack` replaces that
+folder with the build).
+
+The host draws the icon as a mask, in the color of the text around it. Only the shape counts: `fill` and `stroke`
+colors in the file are ignored, so the icon follows the light and dark themes and the high-contrast mode. Draw it as a
+single-color glyph on a square canvas, for example `viewBox="0 0 24 24"`. A complete file that is accepted:
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+  stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="12" cy="12" r="9" />
+  <path d="M12 7v5l3 2" />
+</svg>
+```
+
+An icon file must follow these rules. mndwd runs the same check when it installs or updates a plugin and refuses an
+archive whose icon breaks one:
+
+- At most 8192 bytes of UTF-8 text, at most 32 levels of nesting and at most 512 elements.
+- A root `<svg>` element in the `http://www.w3.org/2000/svg` namespace with a `viewBox` of four numbers and a
+  positive width and height.
+- Only paths and shapes: `g`, `defs`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `clipPath`,
+  `mask`, `linearGradient`, `radialGradient`, `stop`, `title` and `desc`. No `style`, `script`, `use`, `image`,
+  `foreignObject` or `text` (convert text to outlines).
+- Only these attributes, besides `xmlns`: `id`, `viewBox`, `version`, `width`, `height`, `preserveAspectRatio`, `d`,
+  `x`, `y`, `x1`, `x2`, `y1`, `y2`, `cx`, `cy`, `r`, `rx`, `ry`, `fx`, `fy`, `points`, `transform`, `fill`, `fill-rule`,
+  `fill-opacity`, `stroke`, `stroke-width`, `stroke-linecap`, `stroke-linejoin`, `stroke-miterlimit`,
+  `stroke-dasharray`, `stroke-dashoffset`, `stroke-opacity`, `opacity`, `offset`, `stop-color`, `stop-opacity`,
+  `gradientUnits`, `gradientTransform`, `spreadMethod`, `clipPathUnits`, `maskUnits`, `maskContentUnits`, `clip-path`,
+  `clip-rule`, `mask` and `href` (its value must start with `#`). Any other attribute is refused. Editors often add
+  these: `style`, `class`, `data-name`, `role`, `aria-label`, `focusable`, `filter`, `enable-background`, attributes of
+  other namespaces such as `inkscape:` and `sodipodi:`, and event attributes such as `onclick`.
+- No DOCTYPE, no comment or CDATA inside `title` or `desc`, and no processing instruction other than an
+  `<?xml version="1.0"?>` line at the start.
+- References stay inside the file: `url(#id)` is fine; a link to another file, `javascript:`, `@import` and `var()` are
+  not.
+
+If your editor adds what the list refuses, export the file this way, then run `mndw validate`:
+
+- **Figma:** export the layer as SVG, without effects (shadows, blur) and without an alpha mask.
+- **Inkscape:** Save As, "Plain SVG". Then replace each `style` attribute by plain attributes, for example
+  `style="fill:none;stroke:#000000"` by `fill="none" stroke="#000000"`.
+- **Illustrator:** Export As, SVG, with "Presentation Attributes" as the styling. Then remove the `data-name`
+  attributes.
+
+`mndw validate`, `mndw pack` and `mndw zip` stop with a sentence that names the file and says what to change when
+the file is missing or breaks a rule. When `mndw dev` starts it prints the same sentence as a warning and keeps
+running; the host then draws the puzzle piece.
+
+The host asks for the file once for each plugin version. In `mndw dev`, reload the page to see a changed icon file.
+
+mndw 0.8 and older refuse a manifest with `icon` (`icon was removed in 0.3`), and the plugin repository marks such a
+version as needing a newer mndw. Use `icon` with mndw 0.9 or newer: raise `@mndw/sdk` to `^0.9.0` first. `mndw validate`
+and `mndw pack` warn when the project still builds with an older SDK, and `mndw repo entry` refuses an archive built
+that way.
 
 ## Removal note
 

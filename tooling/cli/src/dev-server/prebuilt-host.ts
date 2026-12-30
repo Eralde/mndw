@@ -39,6 +39,27 @@ function sendStaticFile(path: string, response: import('node:http').ServerRespon
   createReadStream(path).pipe(response);
 }
 
+/**
+ * The page's icons sit next to index.html in the host build. Vite looks for them in the plugin root, finds nothing
+ * and the tab gets no icon. A file of the plugin at the same path still wins.
+ */
+function sendHostRootFile(
+  pathname: string,
+  hostPath: string,
+  pluginPath: string,
+  response: import('node:http').ServerResponse,
+): boolean {
+  const isRootFile = pathname !== '/index.html' && !pathname.slice(1).includes('/');
+
+  if (!isRootFile || !existingFile(hostPath) || existingFile(pluginPath)) {
+    return false;
+  }
+
+  sendStaticFile(hostPath, response);
+
+  return true;
+}
+
 function sendNotFound(response: import('node:http').ServerResponse): void {
   response.statusCode = 404;
 
@@ -119,7 +140,9 @@ function serveHostRequest(
   const pluginPath = resolve(pluginRoot, `.${pathname}`);
 
   if (existingFile(hostPath) || existingFile(pluginPath)) {
-    next();
+    if (!sendHostRootFile(pathname, hostPath, pluginPath, response)) {
+      next();
+    }
 
     return;
   }

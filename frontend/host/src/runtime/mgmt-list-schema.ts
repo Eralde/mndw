@@ -247,6 +247,34 @@ export const pluginListEntrySchema = z.discriminatedUnion('type', [widgetListEnt
 
 export const mgmtListSchema = z.object({plugins: z.array(pluginListEntrySchema)});
 
+/** The words the daemon uses to say why it refuses a stored manifest; `enums.json` pins them to the daemon. */
+export const refusedReasonWords = ['unsupported-version', 'invalid'] as const;
+
+/**
+ * An installed plugin whose stored manifest this mndwd refuses. It is not a list entry: nothing in it comes from the
+ * refused manifest, only from the daemon's record of the install (so `version` and `label` are absent in an old
+ * record), and the only thing to do with it is delete it. Kept out of `mgmtListSchema` so that a problem here never
+ * stops the plugins from loading.
+ */
+const refusedPluginSchema = z.object({
+  name: z.string(),
+  version: z.string().optional(),
+  label: z.string().optional(),
+  // Plain strings: the page uses neither, apart from telling a plugin that was never approved from the rest, and a
+  // word it does not know must not cost the person the whole plugin list.
+  source: z.string(),
+  approval: z.string(),
+  installedAt: z.string().optional(),
+  reason: z.object({
+    /** One of `refusedReasonWords`; any string is accepted, so a word this host does not know reads as `invalid`. */
+    code: z.string(),
+    /** The daemon's English sentence for the author, bounded in length. */
+    detail: z.string().optional(),
+  }),
+});
+
+const mgmtRefusedSchema = z.object({refused: z.array(z.unknown()).optional()});
+
 /** Daemon wire-shape descriptor; the SDK `BackendDescriptor` is host-assembled input. */
 export type PluginBackendDescriptor = z.infer<typeof backendDescriptorSchema>;
 export type PluginActivationBlocker = z.infer<typeof activationBlockerSchema>;
@@ -259,6 +287,7 @@ export type PluginStagedEntry = z.infer<typeof stagedEntrySchema>;
 export type WidgetListEntry = z.infer<typeof widgetListEntrySchema>;
 export type PageListEntry = z.infer<typeof pageListEntrySchema>;
 export type PluginListEntry = z.infer<typeof pluginListEntrySchema>;
+export type RefusedPlugin = z.infer<typeof refusedPluginSchema>;
 
 /** Wire enums pinned against `contracts/mgmt/fixtures/enums.json`. */
 export const mgmtWireEnumSchemas = {
@@ -272,6 +301,31 @@ export const mgmtWireEnumSchemas = {
 
 /** The single runtime decoder for the `GET /api/mgmt/list` wire payload. */
 export const decodeMgmtList = (json: unknown): PluginListEntry[] => mgmtListSchema.parse(json).plugins;
+
+/**
+ * The installed plugins the daemon refuses, from the same `GET /api/mgmt/list` payload; none when the key is absent.
+ * A part or an item that does not decode is left out: the plugins in the same answer are fine and must still load and
+ * list, and one odd record must not hide the others.
+ */
+export const decodeMgmtRefused = (json: unknown): RefusedPlugin[] => {
+  const decoded = mgmtRefusedSchema.safeParse(json);
+
+  if (!decoded.success) {
+    return [];
+  }
+
+  const items: RefusedPlugin[] = [];
+
+  for (const item of decoded.data.refused ?? []) {
+    const plugin = refusedPluginSchema.safeParse(item);
+
+    if (plugin.success) {
+      items.push(plugin.data);
+    }
+  }
+
+  return items;
+};
 
 /** The single runtime decoder for list-shaped management mutation responses. */
 export const decodeMgmtListEntry = (json: unknown): PluginListEntry => pluginListEntrySchema.parse(json);

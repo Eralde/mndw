@@ -49,6 +49,10 @@ with the package manager that invoked it. With pnpm 11 or later, the plugin fold
 that lets pnpm run the install scripts of `esbuild` and `@parcel/watcher`; a plugin inside a pnpm workspace that lists
 it uses that workspace's file instead.
 
+A Svelte plugin is compiled with the `svelte` package in its own `node_modules`, so keep `svelte` in its
+`devDependencies` (the starter does). Svelte 5.29 or newer is needed; Svelte 6 is not supported yet. `mndw dev` also
+needs `@sveltejs/vite-plugin-svelte` in the plugin when its Svelte is not the one the CLI brings.
+
 The starter shows backend controls only when you pass `--backend`; without a backend it renders the plugin title and
 device name, and its test does not mention the backend client. The generated `package.json` is named
 `mndw-plugin-<name>`, so a third-party plugin does not take the project's own npm scope. It defines four scripts:

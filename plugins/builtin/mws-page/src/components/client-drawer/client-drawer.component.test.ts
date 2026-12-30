@@ -13,11 +13,16 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {MNDW_FIELD_TAG, MNDW_SELECT_TAG, MndwField, MndwSelect} from '@mndw/ui';
 import type {ClientDetails} from '../../client-details-source';
 import type {MwsClient, MwsNode} from '../../domain/mws/mws.types';
+import {of} from 'rxjs';
+import {MwsApiService, type SystemSettings} from '../../api/mws-api.service';
+import {accessOptionsFor, accessSettingsOf} from '../../test-support/client-access-test-support';
 import {ClientZonesStore} from '../../services/client-zones.store';
 import {MwsDataService} from '../../services/mws-data.service';
 import {DEVICE_CLIENTS, DEVICE_INTERFACES, OVERLAY, PLUGIN_TOASTS, TRANSLATOR} from '../../tokens';
 import template from './client-drawer.component.html?raw';
 import styles from './client-drawer.component.scss?raw';
+import accessTemplate from './client-access.component.html?raw';
+import accessStyles from './client-access.component.scss?raw';
 import limitsTemplate from './client-limits.component.html?raw';
 import limitsStyles from './client-limits.component.scss?raw';
 import {ClientDrawerComponent} from './client-drawer.component';
@@ -44,6 +49,7 @@ type Fixture = Awaited<ReturnType<typeof render>>;
 
 let testI18n: TestI18n;
 let context: TestPluginContext;
+let controllerCid: string | null = null;
 let settingsAnswer: () => ClientSettings | Promise<ClientSettings>;
 let applyAnswer: (changes: readonly ClientChange[]) => ClientApplyResult | Promise<ClientApplyResult>;
 let validateAnswer: (changes: readonly ClientChange[]) => readonly ClientIssue[];
@@ -54,6 +60,7 @@ let remember: ReturnType<typeof vi.fn>;
 let refreshZones: ReturnType<typeof vi.fn>;
 let confirm: ReturnType<typeof vi.fn>;
 let roots: ReturnType<typeof signal<MwsNode[]>>;
+let systemSettings: SystemSettings;
 
 function deferred<T>(): {promise: Promise<T>; resolve: (value: T) => void; reject: (error: unknown) => void} {
   let resolve: (value: T) => void = () => undefined;
@@ -241,6 +248,7 @@ describe('ClientDrawerComponent', () => {
     TestBed.resetTestingModule();
 
     settingsAnswer = () => settingsOf();
+    controllerCid = null;
     applyAnswer = () => written();
     validateAnswer = () => [];
     applyCalls = [];
@@ -250,6 +258,13 @@ describe('ClientDrawerComponent', () => {
     refreshZones = vi.fn();
     confirm = vi.fn(() => Promise.resolve(true));
     roots = signal<MwsNode[]>([]);
+    systemSettings = {
+      backhaulEnabled: false,
+      autoApShutdownEnabled: false,
+      autoUpdateEnabled: false,
+      autoUpdateSchedule: null,
+      schedules: {},
+    };
     testI18n = createTestI18n(enCatalog);
     context = createTestPluginContext({
       device: {
@@ -262,6 +277,7 @@ describe('ClientDrawerComponent', () => {
               return applyAnswer(changes);
             },
             validate: (_mac, changes) => validateAnswer(changes),
+            accessOptions: accessOptionsFor,
           },
         },
       },
@@ -271,6 +287,8 @@ describe('ClientDrawerComponent', () => {
       const sources: Record<string, string> = {
         'client-drawer.component.html': template,
         'client-drawer.component.scss': styles,
+        'client-access.component.html': accessTemplate,
+        'client-access.component.scss': accessStyles,
         'client-limits.component.html': limitsTemplate,
         'client-limits.component.scss': limitsStyles,
       };
@@ -285,13 +303,38 @@ describe('ClientDrawerComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ClientDrawerComponent],
       providers: [
-        {provide: TRANSLATOR, useValue: testI18n},
-        {provide: OVERLAY, useValue: {confirm}},
-        {provide: DEVICE_CLIENTS, useValue: {...context.clients?.source, save}},
-        {provide: DEVICE_INTERFACES, useValue: context.context.device.interfaces},
-        {provide: PLUGIN_TOASTS, useValue: context.context.toast},
-        {provide: ClientZonesStore, useValue: {remember, refresh: refreshZones}},
-        {provide: MwsDataService, useValue: {refreshNow, roots}},
+        {
+          provide: TRANSLATOR,
+          useValue: testI18n,
+        },
+        {
+          provide: OVERLAY,
+          useValue: {confirm},
+        },
+        {
+          provide: DEVICE_CLIENTS,
+          useValue: {...context.clients?.source, save},
+        },
+        {
+          provide: DEVICE_INTERFACES,
+          useValue: context.context.device.interfaces,
+        },
+        {
+          provide: MwsApiService,
+          useValue: {showSystemSettings: () => of(systemSettings)},
+        },
+        {
+          provide: PLUGIN_TOASTS,
+          useValue: context.context.toast,
+        },
+        {
+          provide: ClientZonesStore,
+          useValue: {remember, refresh: refreshZones, zones: () => ({entries: new Map(), controllerCid})},
+        },
+        {
+          provide: MwsDataService,
+          useValue: {refreshNow, roots},
+        },
       ],
     }).compileComponents();
   });
@@ -492,7 +535,7 @@ describe('ClientDrawerComponent', () => {
       await clickSave(fixture);
 
       expect(applyCalls).toEqual([]);
-      expect(element(fixture, '[data-action="save-settings"]')?.getAttribute('aria-disabled')).toBe('true');
+      expect(element(fixture, '[data-action="save-settings"]')).toBeNull();
 
       setInput(fixture, 'name', 'Typed');
       setInput(fixture, 'static-ip', '192.168.1.5');
@@ -501,6 +544,7 @@ describe('ClientDrawerComponent', () => {
 
       expect(element(fixture, '[data-field="name"]')?.value).toBe('Phone Anna');
       expect(element(fixture, '[data-field="static-ip"]')?.value).toBe('192.168.1.100');
+      expect(element(fixture, '[data-action="cancel-settings"]')).toBeNull();
     });
 
     it('takes the rules from validate() and ties each issue to its field', async () => {
@@ -578,6 +622,7 @@ describe('ClientDrawerComponent', () => {
 
       fixture.detectChanges();
       await fixture.componentInstance.saveSettings();
+      await settle(fixture);
 
       expect(applyCalls).toHaveLength(1);
       expect(element(fixture, '[data-field="name"]')?.hasAttribute('readonly')).toBe(true);
@@ -631,7 +676,7 @@ describe('ClientDrawerComponent', () => {
       await clickSave(fixture);
 
       expect(element(fixture, '[data-field="name"]')?.value).toBe('New');
-      expect(element(fixture, '[data-action="save-settings"]')?.getAttribute('aria-disabled')).toBe('true');
+      expect(element(fixture, '[data-action="save-settings"]')).toBeNull();
     });
 
     it('lets the map and the table behind read again after a refused save', async () => {
@@ -702,6 +747,72 @@ describe('ClientDrawerComponent', () => {
 
       expect(confirm.mock.calls[0]?.[0]).toMatchObject({title: 'Save the Wi-Fi limits?'});
       expect(applyCalls).toEqual([]);
+    });
+
+    it('names the controller, marks it as the current node and asks before leaving it, under any address the host lists it', async () => {
+      settingsAnswer = () =>
+        settingsOf({
+          wifi: wifiOf({
+            availableNodes: [{cid: CONTROLLER_CID, mac: '02:7d:4a:91:c3:00'}, {cid: EXTENDER_CID, mac: EXTENDER_MAC}],
+          }),
+        });
+
+      controllerCid = CONTROLLER_CID;
+
+      const fixture = await render(
+        true,
+        {},
+        {
+          id: 'controller',
+          cid: null,
+          isController: true,
+          mac: '02:7d:4a:91:c3:01',
+          name: 'Controller',
+        },
+      );
+      const row = element(fixture, `[data-node-cid="${CONTROLLER_CID}"]`);
+
+      expect(row?.textContent).toContain('Controller');
+      expect(row?.textContent).not.toContain('02:7d:4a:91:c3:00');
+      expect(row?.textContent).not.toContain('offline');
+      expect(row?.querySelector('[data-chip="current"]')).not.toBeNull();
+
+      setNode(fixture, CONTROLLER_CID, false);
+      confirm.mockResolvedValueOnce(false);
+      await clickSave(fixture);
+
+      expect(confirm.mock.calls[0]?.[0]).toMatchObject({title: 'Save the Wi-Fi limits?'});
+    });
+
+    it('puts the explanation of the nodes in a (?) beside the heading, with its own words', async () => {
+      const fixture = await render();
+      const heading = element(fixture, '.client-limit-heading');
+      const help = heading?.querySelector('mndw-help') as (HTMLElement & {text: string; label: string}) | null;
+
+      expect(heading?.querySelector('h5')?.textContent).toBe('Wi-Fi System nodes open for connection');
+      expect(help?.text).toContain('By default, clients are able to roam between all the Wi-Fi System');
+      expect(help?.label).toBe('Wi-Fi System nodes open for connection');
+      expect(text(fixture)).not.toContain('By default, clients are able to roam');
+    });
+
+    it('offers "Allow all nodes" only while a node is not ticked, and gives the focus to the first node', async () => {
+      const fixture = await render();
+      const link = (): HTMLElement | null => element(fixture, '[data-action="allow-all-nodes"]');
+
+      expect(link()).toBeNull();
+
+      setNode(fixture, EXTENDER_CID, false);
+
+      expect(link()).not.toBeNull();
+
+      link()?.focus();
+      link()?.click();
+      await settle(fixture);
+
+      expect(link()).toBeNull();
+      expect(element(fixture, `[data-node-cid="${CONTROLLER_CID}"]`)).toHaveProperty('checked', true);
+      expect(element(fixture, `[data-node-cid="${EXTENDER_CID}"]`)).toHaveProperty('checked', true);
+      expect(document.activeElement).toBe(element(fixture, `[data-node-cid="${CONTROLLER_CID}"]`));
     });
 
     it('does not ask for a wired client or for a node that is not the current one', async () => {
@@ -880,10 +991,12 @@ describe('ClientDrawerComponent', () => {
         'Wi-Fi bands open for connection',
       );
       expect(groups).toHaveLength(2);
-      expect(groups.every((group) =>
-        group.getAttribute('aria-labelledby') === group.querySelector('h5')?.id
-        && group.getAttribute('aria-describedby') === group.querySelector('.client-limits-hint')?.id
-      )).toBe(true);
+      expect(groups.every((group) => group.getAttribute('aria-labelledby') === group.querySelector('h5')?.id)).toBe(
+        true,
+      );
+      // The nodes' explanation is in the (?) beside the heading; the bands keep theirs under them.
+      expect(groups[0]?.getAttribute('aria-describedby')).toBeNull();
+      expect(groups[1]?.getAttribute('aria-describedby')).toBe(groups[1]?.querySelector('.client-limits-hint')?.id);
     });
 
     it('shows a saved limit in the table at once', async () => {
@@ -1139,12 +1252,9 @@ describe('ClientDrawerComponent', () => {
 
         expect(element(fixture, '[data-save-success]')).not.toBeNull();
         expect(element(fixture, '[data-save-error]')).toBeNull();
-        expect(element(fixture, '[data-action="save-settings"]')?.getAttribute('aria-disabled')).toBe('true');
+        expect(element(fixture, '[data-action="save-settings"]')).toBeNull();
         expect(element(fixture, `[data-node-cid="${CONTROLLER_CID}"]`)).toHaveProperty('checked', false);
         expect(remember).toHaveBeenCalledWith(MAC, [EXTENDER_CID]);
-
-        (element(fixture, '[data-action="cancel-settings"]') as HTMLElement).click();
-
         expect(element(fixture, '[data-field="name"]')?.value).toBe('TV');
       });
 
@@ -1395,7 +1505,7 @@ describe('ClientDrawerComponent', () => {
       expect(refreshZones).not.toHaveBeenCalled();
     });
 
-    it('gives the focus to Save when Save again worked and its button is gone', async () => {
+    it('gives the focus to the note "Settings saved." when Save again worked and its button is gone', async () => {
       applyAnswer = () => {
         throw failure(
           'NOT_SAVED',
@@ -1411,7 +1521,38 @@ describe('ClientDrawerComponent', () => {
       await settle(fixture);
 
       expect(element(fixture, '[data-action="save-again"]')).toBeNull();
-      expect(document.activeElement).toBe(element(fixture, '[data-action="save-settings"]'));
+      expect(element(fixture, '[data-action="save-settings"]')).toBeNull();
+      expect(document.activeElement).toBe(element(fixture, '[data-save-success]'));
+    });
+
+    it('gives the focus to the note "Settings saved." when Save was pressed and the buttons are gone', async () => {
+      applyAnswer = () => written(settingsOf({name: 'Phone Home'}));
+
+      const fixture = await render();
+
+      setInput(fixture, 'name', 'Phone Home');
+      (element(fixture, '[data-action="save-settings"]') as HTMLElement).focus();
+      await clickSave(fixture);
+      await settle(fixture);
+
+      expect(element(fixture, '[data-action="save-settings"]')).toBeNull();
+      expect(element(fixture, '[data-save-success]')?.textContent).toContain('Settings saved.');
+      expect(element(fixture, '[data-save-success]')?.getAttribute('tabindex')).toBe('-1');
+      expect(document.activeElement).toBe(element(fixture, '[data-save-success]'));
+    });
+
+    it('leaves the focus in a field when a save from the keyboard worked', async () => {
+      applyAnswer = () => written(settingsOf({name: 'Phone Home'}));
+
+      const fixture = await render();
+
+      setInput(fixture, 'name', 'Phone Home');
+      (element(fixture, '[data-field="name"]') as HTMLElement).focus();
+      await clickSave(fixture);
+      await settle(fixture);
+
+      expect(element(fixture, '[data-save-success]')).not.toBeNull();
+      expect(document.activeElement).not.toBe(element(fixture, '[data-save-success]'));
     });
 
     it('leaves the focus of another field alone when Save again worked', async () => {
@@ -1435,7 +1576,7 @@ describe('ClientDrawerComponent', () => {
       expect(document.activeElement).toBe(field);
     });
 
-    it('does not move the focus to Save when it was nowhere while Save again worked', async () => {
+    it('does not move the focus when it was nowhere while Save again worked', async () => {
       applyAnswer = () => {
         throw failure(
           'NOT_SAVED',
@@ -1450,7 +1591,7 @@ describe('ClientDrawerComponent', () => {
       await clickSaveAgain(fixture);
       await settle(fixture);
 
-      expect(document.activeElement).not.toBe(element(fixture, '[data-action="save-settings"]'));
+      expect(document.activeElement).not.toBe(element(fixture, '[data-save-success]'));
     });
 
     it('offers Save again after a missing answer when nothing is left to change', async () => {
@@ -1518,6 +1659,12 @@ describe('ClientDrawerComponent', () => {
 
       setInput(fixture, 'name', 'Phone Home');
 
+      const priority = element(fixture, '[data-field="priority"]') as HTMLElement & {value: string};
+
+      priority.value = '2';
+
+      priority.dispatchEvent(new Event('change', {bubbles: true}));
+
       const saving = fixture.componentInstance.saveSettings();
 
       await settle();
@@ -1538,13 +1685,17 @@ describe('ClientDrawerComponent', () => {
       expect(element(fixture, '[data-save-not-saved]')).toBeNull();
       expect(element(fixture, '[data-field="name"]')?.value).toBe('Tablet 2');
       expect(element(fixture, '[data-field="static-ip"]')?.value).toBe('192.168.1.77');
+      expect(element(fixture, '[data-field="priority"]')?.value).toBe('');
       expect(context.toastCalls.at(-1)).toMatchObject({type: 'warning'});
 
       applyAnswer = () => written(settingsOf({mac: OTHER_MAC, name: 'Tablet 2'}));
 
       await clickSave(fixture);
 
-      expect(applyCalls).toEqual([[{kind: 'name', name: 'Phone Home'}], [{kind: 'name', name: 'Tablet 2'}]]);
+      expect(applyCalls).toEqual([
+        [{kind: 'name', name: 'Phone Home'}, {kind: 'priority', priority: 2}],
+        [{kind: 'name', name: 'Tablet 2'}],
+      ]);
     });
 
     it('also says in the toast that a part refused is not saved', async () => {
@@ -1615,6 +1766,557 @@ describe('ClientDrawerComponent', () => {
       await second;
 
       expect(context.toastCalls.at(-1)).toMatchObject({type: 'warning'});
+    });
+  });
+
+  describe('access and speed', () => {
+    const withAccess = (overrides: Partial<ClientSettings> = {}): ClientSettings =>
+      settingsOf({...accessSettingsOf(), mac: MAC, name: 'Phone Anna', fixedIp: '192.168.1.100',
+        wifi: settingsOf().wifi, lanNetworks: settingsOf().lanNetworks, ...overrides});
+
+    async function pick(fixture: Fixture, field: string, value: string): Promise<void> {
+      const select = element(fixture, `[data-field="${field}"]`) as HTMLElement & {value: string};
+
+      select.value = value;
+
+      select.dispatchEvent(new Event('change', {bubbles: true}));
+      await settle(fixture);
+    }
+
+    async function tickBox(fixture: Fixture, field: string, checked: boolean): Promise<void> {
+      const box = element(fixture, `[data-field="${field}"]`) as unknown as HTMLElement & {checked: boolean};
+
+      box.checked = checked;
+
+      box.dispatchEvent(new Event('change', {bubbles: true}));
+      await settle(fixture);
+    }
+
+    beforeEach(() => {
+      settingsAnswer = () => withAccess();
+    });
+
+    afterEach(() => {
+      Reflect.deleteProperty(document, 'activeElement');
+      vi.restoreAllMocks();
+    });
+
+    it('stands between the fixed address and the Wi-Fi limits', async () => {
+      const fixture = await render();
+      const order = [
+        ...fixture.nativeElement.querySelectorAll('[data-field="static-ip"], mws-client-access, mws-client-limits'),
+      ]
+        .map((node: HTMLElement) => node.tagName.toLowerCase());
+
+      expect(order).toEqual(['mndw-input', 'mws-client-access', 'mws-client-limits']);
+    });
+
+    it('shows no section on a host that has no client priorities', async () => {
+      TestBed.overrideProvider(DEVICE_CLIENTS, {useValue: {...context.clients?.source, save, priorities: undefined}});
+
+      const fixture = await render();
+
+      expect(fixture.nativeElement.querySelector('mws-client-access')).toBeNull();
+      expect(fixture.nativeElement.querySelector('mws-client-limits')).not.toBeNull();
+    });
+
+    it('saves every part in one apply, in the order of the fields', async () => {
+      const fixture = await render();
+
+      setInput(fixture, 'name', 'Phone Home');
+      setInput(fixture, 'static-ip', '192.168.1.5');
+      await pick(fixture, 'access', 'deny');
+      await pick(fixture, 'priority', '2');
+      await tickBox(fixture, 'speed-limit', true);
+      setInput(fixture, 'speed-download', '8');
+      setNode(fixture, EXTENDER_CID, false);
+      await clickSave(fixture);
+
+      expect(applyCalls).toHaveLength(1);
+      expect(applyCalls[0]?.map(({kind}) => kind)).toEqual([
+        'name',
+        'fixed-ip',
+        'access',
+        'priority',
+        'speed-limit',
+        'wifi-nodes',
+      ]);
+    });
+
+    it('keeps Save off, and says why under the field, while a rate cannot be written', async () => {
+      const fixture = await render();
+
+      await tickBox(fixture, 'speed-limit', true);
+      setInput(fixture, 'speed-download', 'abc');
+      await clickSave(fixture);
+
+      expect(applyCalls).toEqual([]);
+      expect(element(fixture, '[data-action="save-settings"]')?.getAttribute('aria-disabled')).toBe('true');
+      expect((element(fixture, '[data-field="speed-download"]')?.closest('mndw-field') as MndwField | null)?.error)
+        .toBe('Enter a speed from 0.064 to 2500 Mbit/s.');
+    });
+
+    it('opens the section when a name is typed for a client without one, and writes the name first', async () => {
+      settingsAnswer = () => withAccess({name: null, access: null, priority: null, speedLimit: null, fixedIp: null});
+
+      const fixture = await render();
+
+      expect(element(fixture, '[data-client-access="unregistered"]')).not.toBeNull();
+
+      setInput(fixture, 'name', 'Phone Home');
+      await pick(fixture, 'priority', '2');
+      await clickSave(fixture);
+
+      expect(element(fixture, '[data-client-access="unregistered"]')).toBeNull();
+      expect(applyCalls[0]).toEqual([{kind: 'name', name: 'Phone Home'}, {kind: 'priority', priority: 2}]);
+    });
+
+    it.each([
+      {
+        name: 'the name is gone and the release of its address is refused',
+        settings: () => withAccess({name: null, access: null}),
+        edit: (fixture: Fixture) => setInput(fixture, 'name', ''),
+      },
+      {
+        name: 'the address is gone although its release is the one change refused',
+        settings: () => withAccess({fixedIp: null}),
+        edit: (fixture: Fixture) => setInput(fixture, 'static-ip', ''),
+      },
+    ])('says that a part was saved when $name', async ({settings, edit}) => {
+      applyAnswer = () => {
+        throw failure('REFUSED', {settings: settings(), failures: [{change: 0, message: 'refused'}]});
+      };
+
+      const fixture = await render();
+
+      edit(fixture);
+      await clickSave(fixture);
+
+      expect(element(fixture, '[data-save-error]')?.textContent).toBe('Some settings could not be saved. refused');
+    });
+
+    it.each([
+      {
+        name: 'a priority is picked',
+        edit: (fixture: Fixture) => pick(fixture, 'priority', '3'),
+      },
+      {
+        name: 'an access is picked',
+        edit: (fixture: Fixture) => pick(fixture, 'access', 'deny'),
+      },
+      {
+        name: 'the speed box is ticked',
+        edit: (fixture: Fixture) => tickBox(fixture, 'speed-limit', true),
+      },
+      {
+        name: 'a rate is typed',
+        stored: {speedLimit: {kind: 'limited', downloadKbps: 10000, uploadKbps: 10000, schedule: null}},
+        edit: (fixture: Fixture) => setInput(fixture, 'speed-download', '8'),
+      },
+      {
+        name: 'a node is ticked off',
+        edit: (fixture: Fixture) => setNode(fixture, CONTROLLER_CID, false),
+      },
+      {
+        name: 'a band is picked',
+        edit: (fixture: Fixture) => setBand(fixture, 'Bridge0', '5'),
+      },
+      {
+        name: 'all nodes are allowed',
+        edit: (fixture: Fixture) => {
+          (element(fixture, '[data-action="allow-all-nodes"]') as HTMLElement).click();
+        },
+      },
+    ] as {name: string; stored?: Partial<ClientSettings>; edit: (fixture: Fixture) => unknown}[])(
+      'drops the message of the last save when $name',
+      async ({edit, stored}) => {
+        settingsAnswer = () => withAccess({wifi: wifiOf({bands: [{segment: 'Bridge0', choice: 'both'}]}), ...stored});
+        applyAnswer = () => {
+          throw failure(
+            'REFUSED',
+            {settings: settingsAnswer() as ClientSettings, failures: [{change: 0, message: 'no'}]},
+          );
+        };
+
+        const fixture = await render();
+
+        setNode(fixture, EXTENDER_CID, false);
+        await clickSave(fixture);
+
+        expect(element(fixture, '[data-save-error]')).not.toBeNull();
+
+        await edit(fixture);
+        await settle(fixture);
+
+        expect(element(fixture, '[data-save-error]')).toBeNull();
+      },
+    );
+
+    it.each([
+      {
+        name: 'a name typed for a client without one is refused while a client with a name is open',
+        first: () => withAccess({name: null, fixedIp: null}),
+        refusedWith: () => withAccess({name: null, fixedIp: null}),
+        edit: (fixture: Fixture) => setInput(fixture, 'name', 'Phone Home'),
+        second: () => settingsOf({mac: OTHER_MAC, name: 'Tablet', fixedIp: '192.168.1.77'}),
+        toast: 'Could not save client settings.',
+      },
+      {
+        name: 'a name removed is refused in its address while a client without a name is open',
+        first: () => withAccess(),
+        refusedWith: () => withAccess({name: null}),
+        edit: (fixture: Fixture) => setInput(fixture, 'name', ''),
+        second: () => settingsOf({mac: OTHER_MAC, name: null, fixedIp: null}),
+        toast: 'Some settings could not be saved.',
+      },
+    ])(
+      'judges "a part was saved" by the client that was saved: $name',
+      async ({first, refusedWith, edit, second, toast}) => {
+        const slow = deferred<ClientApplyResult>();
+
+        settingsAnswer = first;
+        applyAnswer = () => slow.promise;
+
+        const fixture = await render();
+
+        edit(fixture);
+
+        const saving = fixture.componentInstance.saveSettings();
+
+        await settle();
+
+        settingsAnswer = second;
+
+        fixture.componentRef.setInput('details', makeDetails(true, {mac: OTHER_MAC, name: 'Tablet'}));
+        await settle(fixture);
+        await settle(fixture);
+        slow.reject(failure('REFUSED', {settings: refusedWith(), failures: [{change: 0, message: ''}]}));
+        await saving;
+        await settle(fixture);
+
+        expect(context.toastCalls.at(-1)).toMatchObject({type: 'error', message: expect.stringContaining(toast)});
+      },
+    );
+
+    it('takes the values of the device after a full save', async () => {
+      applyAnswer = () => written(withAccess({priority: 3}));
+
+      const fixture = await render();
+
+      await pick(fixture, 'priority', '2');
+      await clickSave(fixture);
+
+      expect(element(fixture, '[data-field="priority"]')?.value).toBe('3');
+    });
+
+    it.each([['name'], ['static-ip']])(
+      'saves on Enter in the %s field while Save is on, and not before',
+      async (field) => {
+        const fixture = await render();
+        const press = async (): Promise<void> => {
+          const key = new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true});
+
+          element(fixture, `[data-field="${field}"]`)?.dispatchEvent(key);
+          await settle(fixture);
+        };
+
+        await press();
+
+        expect(applyCalls).toEqual([]);
+
+        setInput(fixture, field, field === 'name' ? 'Phone Home' : '192.168.1.5');
+        await press();
+
+        expect(applyCalls).toHaveLength(1);
+      },
+    );
+
+    it('keeps what was typed after a refusal in part and lets the rest follow the device', async () => {
+      applyAnswer = () => {
+        throw failure(
+          'REFUSED',
+          {settings: withAccess({priority: 4, access: {kind: 'deny'}}), failures: [{change: 0, message: 'no'}]},
+        );
+      };
+
+      const fixture = await render();
+
+      await tickBox(fixture, 'speed-limit', true);
+      setInput(fixture, 'speed-download', '8');
+      await clickSave(fixture);
+
+      expect(element(fixture, '[data-field="speed-download"]')?.value).toBe('8');
+      expect(element(fixture, '[data-field="priority"]')?.value).toBe('4');
+      expect(element(fixture, '[data-field="access"]')?.value).toBe('deny');
+    });
+
+    it('does not touch what is typed when the map behind the drawer refreshes', async () => {
+      const fixture = await render();
+
+      await pick(fixture, 'priority', '2');
+      await tickBox(fixture, 'speed-limit', true);
+      setInput(fixture, 'speed-download', '8');
+
+      const refreshed = makeDetails(true, {uptime: 1500});
+
+      fixture.componentRef.setInput('details', refreshed);
+      await settle(fixture);
+
+      expect(element(fixture, '[data-field="priority"]')?.value).toBe('2');
+      expect(element(fixture, '[data-field="speed-download"]')?.value).toBe('8');
+      expect(context.clients?.settingsCalls).toEqual([MAC]);
+    });
+
+    it('names each part once, and leaves out a field it has no name for, in that message', async () => {
+      applyAnswer = () =>
+        written(
+          withAccess({priority: 2}),
+          [
+            {change: 0, fields: ['access', 'access', 'download-rate' as never]},
+            {change: 1, fields: ['priority', 'access']},
+          ],
+        );
+
+      const fixture = await render();
+
+      await pick(fixture, 'priority', '2');
+      await clickSave(fixture);
+
+      expect(element(fixture, '[data-save-warning]')?.textContent).toBe(
+        'The device accepted the changes but does not show them yet: Internet access, Traffic priority.',
+      );
+    });
+
+    it('puts every part back on Cancel', async () => {
+      const fixture = await render();
+
+      await pick(fixture, 'priority', '2');
+      await tickBox(fixture, 'speed-limit', true);
+      element(fixture, '[data-action="cancel-settings"]')?.click();
+      await settle(fixture);
+
+      expect(element(fixture, '[data-field="priority"]')?.value).toBe('6');
+      expect(element(fixture, '[data-field="speed-download"]')).toBeNull();
+    });
+
+    it('keeps the messages and the buttons together in one footer, the messages above the buttons', async () => {
+      applyAnswer = () => {
+        throw failure('REFUSED', {settings: withAccess(), failures: [{change: 0, message: 'no'}]});
+      };
+
+      const fixture = await render();
+
+      setInput(fixture, 'name', 'Phone Home');
+      await clickSave(fixture);
+
+      const footer = element(fixture, '.settings-footer');
+      const kinds = [...(footer?.children ?? [])].map((child) => child.getAttribute('role') ?? child.className);
+
+      expect(kinds).toEqual(['alert', 'settings-actions']);
+      expect(footer?.querySelector('[data-action="save-settings"]')).not.toBeNull();
+      // Outside the settings section, so that it can stay at the lower edge while the identity part scrolls.
+      expect(footer?.parentElement?.classList.contains('drawer')).toBe(true);
+    });
+
+    it('shows Cancel and Save only while there is a change, also a change made and taken back', async () => {
+      const fixture = await render();
+      const buttons = (): number => fixture.nativeElement.querySelectorAll('.settings-actions mndw-button').length;
+
+      expect(buttons()).toBe(0);
+
+      setInput(fixture, 'name', 'Phone Home');
+
+      expect(buttons()).toBe(2);
+
+      setInput(fixture, 'name', 'Phone Anna');
+
+      expect(buttons()).toBe(0);
+
+      await pick(fixture, 'priority', '2');
+
+      expect(buttons()).toBe(2);
+
+      await pick(fixture, 'priority', '6');
+
+      expect(buttons()).toBe(0);
+
+      setNode(fixture, EXTENDER_CID, false);
+
+      expect(buttons()).toBe(2);
+
+      setNode(fixture, EXTENDER_CID, true);
+
+      expect(buttons()).toBe(0);
+    });
+
+    it.each([
+      {
+        name: 'a part was refused',
+        fail: () => failure('REFUSED', {settings: withAccess(), failures: [{change: 0, message: 'no'}]}),
+      },
+      {
+        name: 'the device did not save',
+        fail: () =>
+          failure(
+            'NOT_SAVED',
+            {settings: withAccess({name: 'Phone Home'}), failures: [{change: 'save', message: 'no'}]},
+          ),
+      },
+      {name: 'there was no answer', fail: () => failure('NO_ANSWER', {settings: withAccess({name: 'Phone Home'})})},
+    ])('keeps Cancel and Save while a message needs them: $name', async ({fail}) => {
+      applyAnswer = () => {
+        throw fail();
+      };
+
+      const fixture = await render();
+
+      setInput(fixture, 'name', 'Phone Home');
+      await clickSave(fixture);
+
+      expect(element(fixture, '[data-save-error], [data-save-not-saved]')).not.toBeNull();
+      expect(element(fixture, '[data-action="save-settings"]')).not.toBeNull();
+      expect(element(fixture, '[data-action="cancel-settings"]')).not.toBeNull();
+    });
+
+    it('keeps Cancel and Save while the device does not show the values yet', async () => {
+      applyAnswer = () => written(withAccess({priority: 2}), [{change: 0, fields: ['priority']}]);
+
+      const fixture = await render();
+
+      await pick(fixture, 'priority', '2');
+      await clickSave(fixture);
+
+      expect(element(fixture, '[data-save-warning]')).not.toBeNull();
+      expect(element(fixture, '[data-action="save-settings"]')).not.toBeNull();
+    });
+
+    it('moves the control in use clear of the footer that appears under it, and nothing else', async () => {
+      const rects = new Map<Element, DOMRect>();
+      const rect = (top: number, bottom: number): DOMRect => ({top, bottom, left: 0, right: 100} as DOMRect);
+
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
+        return rects.get(this) ?? (this.classList.contains('settings-footer') ? rect(700, 780) : rect(0, 0));
+      });
+
+      const fixture = await render();
+      const scrollBy = vi.fn();
+
+      fixture.nativeElement.style.overflowY = 'auto';
+      fixture.nativeElement.scrollBy = scrollBy;
+
+      const name = element(fixture, '[data-field="name"]') as HTMLElement;
+
+      rects.set(name, rect(660, 740));
+      Object.defineProperty(document, 'activeElement', {get: () => name, configurable: true});
+      setInput(fixture, 'name', 'Phone Home');
+      await settle(fixture);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(scrollBy).toHaveBeenCalledWith({top: 48});
+
+      scrollBy.mockClear();
+      rects.set(name, rect(300, 340));
+      setInput(fixture, 'name', 'Phone Anna');
+      setInput(fixture, 'name', 'Phone Home');
+      await settle(fixture);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(scrollBy).not.toHaveBeenCalled();
+    });
+
+    describe('a footer that grows with a message', () => {
+      let rects: Map<Element, DOMRect>;
+      let grown: (() => void)[];
+      let scrollBy: ReturnType<typeof vi.fn>;
+
+      const rect = (top: number, bottom: number): DOMRect => ({top, bottom, left: 0, right: 100} as DOMRect);
+      const focusOn = (target: Element): void => {
+        Object.defineProperty(document, 'activeElement', {get: () => target, configurable: true});
+      };
+      const refuseAfterEdit = async (): Promise<Fixture> => {
+        applyAnswer = () => {
+          throw failure('REFUSED', {settings: withAccess(), failures: [{change: 0, message: 'no'}]});
+        };
+
+        const fixture = await render();
+
+        fixture.nativeElement.style.overflowY = 'auto';
+        fixture.nativeElement.scrollBy = scrollBy;
+
+        setInput(fixture, 'name', 'Phone Home');
+        await clickSave(fixture);
+
+        expect(element(fixture, '[data-save-error]')).not.toBeNull();
+
+        return fixture;
+      };
+
+      beforeEach(() => {
+        rects = new Map();
+        grown = [];
+        scrollBy = vi.fn();
+
+        vi.stubGlobal(
+          'ResizeObserver',
+          class {
+            private readonly callback: () => void;
+
+            public constructor(callback: () => void) {
+              this.callback = callback;
+            }
+
+            public observe(target: Element): void {
+              if (target.classList.contains('settings-footer')) {
+                grown.push(this.callback);
+              }
+            }
+
+            public disconnect(): void {}
+          },
+        );
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
+          return rects.get(this) ?? (this.classList.contains('settings-footer') ? rect(700, 780) : rect(0, 0));
+        });
+      });
+
+      afterEach(() => {
+        vi.unstubAllGlobals();
+      });
+
+      it('moves the control in use clear of it', async () => {
+        const fixture = await refuseAfterEdit();
+        const field = element(fixture, '[data-field="static-ip"]') as HTMLElement;
+
+        scrollBy.mockClear();
+        rects.set(field, rect(660, 740));
+        focusOn(field);
+        grown.forEach((listener) => listener());
+        await new Promise((resolve) => setTimeout(resolve, 50));
+
+        expect(scrollBy).toHaveBeenCalledExactlyOnceWith({top: 48});
+      });
+
+      it('moves nothing while a button of the footer has the focus', async () => {
+        const fixture = await refuseAfterEdit();
+        const saveButton = element(fixture, '[data-action="save-settings"]') as HTMLElement;
+
+        scrollBy.mockClear();
+        rects.set(saveButton, rect(730, 770));
+        focusOn(saveButton);
+        grown.forEach((listener) => listener());
+        await new Promise((resolve) => setTimeout(resolve, 50));
+
+        expect(scrollBy).not.toHaveBeenCalled();
+      });
+    });
+
+    it('has no footer while the settings are read or could not be read', async () => {
+      settingsAnswer = () => Promise.reject(new Error('offline'));
+
+      const fixture = await render();
+
+      expect(element(fixture, '[data-action="retry-settings"]')).not.toBeNull();
+      expect(element(fixture, '.settings-footer')).toBeNull();
     });
   });
 

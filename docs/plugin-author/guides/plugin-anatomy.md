@@ -49,8 +49,9 @@ The SDK reference documents the complete [`PluginContext`](/api/sdk#plugincontex
 ## A plugin's path
 
 Edit the source and manifest, run `mndw pack` to build frontend assets and stage runtime files in `dist/`, then run
-`mndw zip` to create the upload archive. Upload the ZIP through the dashboard's plugin management flow. A plugin with
-a backend requires approval before it can run; a plugin without one installs directly. The [validation and packaging
+`mndw zip` to create the upload archive. Upload the ZIP through the dashboard's plugin management flow. A new plugin
+waits for the person's confirmation before it runs, with or without a backend; a backend adds its settings to what the
+person reviews. The [validation and packaging
 guide](/guides/validation-and-packaging) covers the archive, and [install mndw](/install) covers the dashboard setup.
 On the router, `mndwd` serves plugin files and runs or proxies the declared backend.
 

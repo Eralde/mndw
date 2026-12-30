@@ -50,6 +50,29 @@ func TestFixtureCorpusParity(t *testing.T) {
 	}
 }
 
+func TestRepeatedLabelFixtureIsOtherwiseValid(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "fixtures", "manifests", "invalid", "repeated-label.json"))
+	if err != nil {
+		t.Fatalf("read repeated-label fixture: %v", err)
+	}
+
+	withoutDuplicate := strings.Replace(
+		string(data),
+		`"label": "Repeated label",
+  "label": "Repeated label",`,
+		`"label": "Repeated label",`,
+		1,
+	)
+
+	if withoutDuplicate == string(data) {
+		t.Fatal("repeated-label fixture did not contain the expected repeated member")
+	}
+
+	if _, err := Validate([]byte(withoutDuplicate)); err != nil {
+		t.Fatalf("fixture without its repeated label is invalid: %v", err)
+	}
+}
+
 func TestPageFrameFixturesPreserveBooleanAndDefault(t *testing.T) {
 	tests := []struct {
 		fixture string
@@ -433,6 +456,60 @@ func TestValidateRejectsUnknownManifestFields(t *testing.T) {
 				t.Fatalf("Validate() error = %v, want %q", err, test.want)
 			}
 		})
+	}
+}
+
+func TestValidateRejectsRepeatedAndWrongCaseRouteFields(t *testing.T) {
+	tests := []struct {
+		name    string
+		data    string
+		wantErr string
+	}{
+		{
+			name:    "repeated nested backend field",
+			data:    `{"manifestVersion":1,"name":"repeat-key","version":"1.0.0","type":"page","label":"Repeat","entry":"index.js","route":"/repeat","backend":{"kind":"service","kind":"exec","routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}}`,
+			wantErr: `manifest.json: "kind" is written twice at backend`,
+		},
+		{
+			name:    "single route field with wrong case",
+			data:    `{"manifestVersion":1,"name":"wrong-case","version":"1.0.0","type":"page","label":"Wrong case","entry":"index.js","route":"/wrong-case","backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"state","transport":"http","Method":"GET","path":"state"}]}}`,
+			wantErr: `manifest.json: "Method" uses the wrong case at backend.routes.0; use "method"`,
+		},
+		{
+			name:    "long s folds to known field",
+			data:    `{"manifestVersion":1,"name":"wrong-case","version":"1.0.0","type":"page","label":"Wrong case","entry":"index.js","route":"/wrong-case","backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"state","transport":"http","method":"GET","path":"state","acceſs":"public"}]}}`,
+			wantErr: `manifest.json: "acceſs" uses the wrong case at backend.routes.0; use "access"`,
+		},
+		{
+			name: "Kelvin sign remains an unknown route field",
+			data: `{"manifestVersion":1,"name":"unknown-route-key","version":"1.0.0","type":"page","label":"Unknown route key","entry":"index.js","route":"/unknown-route-key","backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"state","transport":"http","method":"GET","path":"state","pathK":"ignored"}]}}`,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := Validate([]byte(test.data))
+
+			if test.wantErr == "" {
+				if err != nil {
+					t.Fatalf("Validate() error = %v, want valid route with ignored unknown field", err)
+				}
+
+				return
+			}
+
+			if err == nil || !strings.Contains(err.Error(), test.wantErr) {
+				t.Fatalf("Validate() error = %v, want it to contain %q", err, test.wantErr)
+			}
+		})
+	}
+}
+
+func TestValidateNamesManifestFileForRepeatedRootKey(t *testing.T) {
+	_, err := Validate([]byte(`{"backend":{},"backend":{}}`))
+
+	if err == nil || !strings.Contains(err.Error(), `manifest.json: "backend" is written twice`) {
+		t.Fatalf("Validate() error = %v; want a manifest.json repeated-key message", err)
 	}
 }
 

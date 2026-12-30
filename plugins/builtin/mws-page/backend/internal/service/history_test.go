@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -10,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"mndw.local/rcisock"
 	"mws-page/internal/config"
 	"mws-page/internal/parenthistory"
 	"mws-page/internal/persistent"
@@ -195,5 +198,82 @@ func TestServiceRunFlushesHistoryOnStop(t *testing.T) {
 	service.Run(context.Background())
 	if _, err := os.Stat(filepath.Join(dir, "parent-history.json")); err != nil {
 		t.Fatalf("stop flush did not write parent history: %v", err)
+	}
+}
+
+func TestParentHistoryIsOkThroughTheRealClientWhoseTargetListHasNoController(t *testing.T) {
+	client := persistent.New(persistent.Config{
+		PluginID:     "mws-page",
+		PollInterval: time.Hour,
+		Dial: func(context.Context) (net.Conn, error) {
+			clientConn, serverConn := net.Pipe()
+
+			go serveHistorySocket(serverConn)
+
+			return clientConn, nil
+		},
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+
+	defer cancel()
+
+	go client.Run(ctx)
+
+	deadline := time.Now().Add(time.Second)
+
+	for !client.HasTarget("cid-1") {
+		if time.Now().After(deadline) {
+			t.Fatal("the target list did not arrive")
+		}
+
+		time.Sleep(2 * time.Millisecond)
+	}
+
+	history := parenthistory.New()
+	service := New(config.Config{}, WithSource(client), WithHistory(history))
+
+	if err := service.pollParentHistory(ctx, controllerRequester{writer: client}); err != nil {
+		t.Fatalf("pollParentHistory: %v", err)
+	}
+
+	if snapshot := history.Snapshot(); snapshot.State != "ok" || len(snapshot.Nodes) != 1 {
+		t.Fatalf("history snapshot = %#v", snapshot)
+	}
+}
+
+// serveHistorySocket answers like the daemon's session socket: the target list holds one extender, a request to the
+// controller gets the member list.
+func serveHistorySocket(connection net.Conn) {
+	defer connection.Close()
+
+	reader := rcisock.NewReader[rcisock.RequestFrame](connection, 64<<10)
+
+	if _, err := reader.Next(); err != nil {
+		return
+	}
+
+	if err := rcisock.WriteFrame(connection, rcisock.ResponseFrame{Hello: &rcisock.ServerHello{Proto: rcisock.ProtocolVersion, OK: true}}); err != nil {
+		return
+	}
+
+	for {
+		frame, err := reader.Next()
+		if err != nil {
+			return
+		}
+
+		id := frame.ID
+		response := rcisock.ResponseFrame{ID: &id, Status: 200, Body: json.RawMessage(`{}`)}
+
+		switch {
+		case frame.Op == "targets":
+			response.Targets = []rcisock.Target{{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:ff"}}
+		case frame.Target == "controller":
+			response.Body = json.RawMessage(`{"show":{"mws":{"member":[{"mac":"02:7d:4a:91:c3:21","backhaul":{"bridge":"8000.02:7d:4a:91:c3:10","root":"8000.02:7d:4a:91:c3:10","ap":"WifiMaster1/Backhaul0","rssi":-35,"txrate":1201,"uptime":300}}]}}}`)
+		}
+
+		if rcisock.WriteFrame(connection, response) != nil {
+			return
+		}
 	}
 }

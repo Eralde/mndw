@@ -159,8 +159,8 @@ describe('backendReceivesEvents', () => {
     [
       ['a service with no runtime', entry('service'), true],
       ['a native standalone service', entry('service', 'native-standalone'), true],
-      ['a hosted native service', entry('service', 'native-guest'), false],
-      ['an embedded Lua service', entry('service', 'embedded-lua'), false],
+      ['a hosted native service', entry('service', 'native-guest'), true],
+      ['an embedded Lua service', entry('service', 'embedded-lua'), true],
       ['an exec backend', entry('exec'), false],
       ['no backend', {backend: {routes: {}}}, false],
     ] as const,

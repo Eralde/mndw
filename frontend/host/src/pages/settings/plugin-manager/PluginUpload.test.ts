@@ -528,6 +528,32 @@ describe('PluginUpload', () => {
     void unmount(component);
   });
 
+  it('says nothing of an install while a plugin without a backend waits for the person, and after the dialog is dismissed', async () => {
+    const onInstalled = vi.fn();
+    const onUploaded = vi.fn();
+    let dismiss: (decision: undefined) => void = () => {};
+    const openApproval = vi.fn(() => new Promise<undefined>((resolve) => (dismiss = resolve)));
+    const uploadFile = vi.fn().mockResolvedValue({status: 'pending', entry} satisfies UploadResult);
+    const {component, target} = mountUpload({uploadFile, onInstalled, onUploaded, openApproval});
+
+    await drop(target, new File(['plugin'], 'plugin.zip', {type: 'application/zip'}));
+    await vi.waitFor(() => expect(openApproval).toHaveBeenCalledOnce());
+
+    expect(onInstalled).not.toHaveBeenCalled();
+    expect(onUploaded).not.toHaveBeenCalled();
+    expect(toast.toasts).toEqual([]);
+    expect(target.querySelector('.mndw-upload__success')).toBeNull();
+
+    dismiss(undefined);
+    await vi.waitFor(() => expect(target.querySelector('.mndw-upload__status')).toBeNull());
+
+    expect(onInstalled).not.toHaveBeenCalled();
+    expect(onUploaded).not.toHaveBeenCalled();
+    expect(toast.toasts).toEqual([]);
+
+    void unmount(component);
+  });
+
   it('aborts a pending approval on teardown without calling manager callbacks', async () => {
     const onApprove = vi.fn();
     const onDismiss = vi.fn();

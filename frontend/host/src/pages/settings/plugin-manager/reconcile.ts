@@ -58,6 +58,23 @@ export function expectedStateReached(op: LifecycleOp, name: string, list: Plugin
   }
 }
 
+async function pollUntil(
+  reached: () => Promise<boolean>,
+  options: {polls: number; intervalMs: number},
+): Promise<ReconcileOutcome> {
+  for (let attempt = 0; attempt < options.polls; attempt += 1) {
+    if (await reached()) {
+      return 'ok';
+    }
+
+    if (attempt + 1 < options.polls && options.intervalMs > 0) {
+      await new Promise<void>((resolve) => window.setTimeout(resolve, options.intervalMs));
+    }
+  }
+
+  return 'notice-finishing';
+}
+
 export async function reconcile(
   op: LifecycleOp,
   name: string,
@@ -68,17 +85,17 @@ export async function reconcile(
     return 'outcome-unknown';
   }
 
-  for (let attempt = 0; attempt < options.polls; attempt += 1) {
-    const list = await listPlugins();
+  return await pollUntil(async () => expectedStateReached(op, name, await listPlugins()), options);
+}
 
-    if (expectedStateReached(op, name, list)) {
-      return 'ok';
-    }
-
-    if (attempt + 1 < options.polls && options.intervalMs > 0) {
-      await new Promise<void>((resolve) => window.setTimeout(resolve, options.intervalMs));
-    }
-  }
-
-  return 'notice-finishing';
+/**
+ * A refused plugin has no list entry, so `reconcile` would call its delete done before it ran. Its delete is settled
+ * when the refused list no longer names it.
+ */
+export async function reconcileRefusedDelete(
+  name: string,
+  listRefused: () => Promise<readonly {name: string}[]>,
+  options: {polls: number; intervalMs: number},
+): Promise<ReconcileOutcome> {
+  return await pollUntil(async () => !(await listRefused()).some((item) => item.name === name), options);
 }

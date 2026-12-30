@@ -2,6 +2,7 @@ import {LitElement, type PropertyDeclarations, type PropertyValues, type Templat
 import {type MndwLabelSource, dispatchLabelChange} from '../field/field.js';
 import {dispatchNativeCommit} from '../forms/native-events.js';
 import {FormAssociatedController} from '../forms/form-associated.js';
+import {InvalidAnnouncement} from '../forms/invalid-announcement.js';
 import {getMndwUiText} from '../i18n.js';
 import {LocaleController} from '../locale-controller.js';
 import {type MndwControlSize, controlSize, focusRing, hostTypography} from '../styles/base.js';
@@ -107,6 +108,14 @@ export class MndwSegmented extends LitElement {
       onReset: () => this.resetForm(),
       onStateRestore: (state) => this.restoreFormState(state),
       onDisabledChange: () => {
+        this.requestUpdate();
+      },
+    },
+  );
+  private readonly touched = new InvalidAnnouncement(
+    this,
+    {
+      requestUpdate: () => {
         this.requestUpdate();
       },
     },
@@ -222,13 +231,13 @@ export class MndwSegmented extends LitElement {
 
   private syncHost(selected: MndwSegment | null): void {
     const effectiveDisabled = this.formState.effectiveDisabled;
-    const invalid = this.invalid || (this.required && !selected);
+    const invalid = this.touched.authored
+      ?? (this.invalid || (this.required && !selected && this.touched.isTouched));
 
     this.setAttribute('role', 'radiogroup');
     this.setAttribute('aria-orientation', 'horizontal');
     this.setAttribute('aria-disabled', String(effectiveDisabled));
     this.setAttribute('aria-required', String(this.required));
-    this.setAttribute('aria-invalid', String(invalid));
     this.syncAccessibleLabel();
 
     const internals = this.formState.internals;
@@ -370,6 +379,8 @@ export class MndwSegmented extends LitElement {
 
   private resetForm(): void {
     this.value = this.getAttribute('value') ?? '';
+
+    this.touched.reset();
   }
 
   private restoreFormState(state: string | File | FormData | null): void {

@@ -133,8 +133,8 @@ examples live in the [mndw-examples repository](https://github.com/Eralde/mndw-e
 archives are on its [release page](https://github.com/Eralde/mndw-examples/releases). The UI can
 reject an archive whose filename ends in a target suffix when
 `show.version.arch` identifies a different target; other filenames retain
-normal upload behavior. Backend uploads require approval before activation;
-no-backend examples install directly.
+normal upload behavior. Every new upload, with or without a backend, waits for approval; a backend is activated
+only after it.
 
 Publishing an IPK/feed entry does not provision a device architecture. The
 configured opkg architecture list and Entware feed must include the matching
@@ -296,7 +296,7 @@ The daemon is the security boundary for executable plugin capabilities. In
 production:
 
 - management requires a valid router session;
-- uploaded backend plugins are staged before approval;
+- an uploaded plugin, with or without a backend, is staged before approval and nothing of it is served until then;
 - HTTP/WebSocket route access is gated by approval and enabled state;
 - public route access is explicit and visible during review;
 - request size, execution time, and concurrency are bounded;

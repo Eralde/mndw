@@ -53,7 +53,10 @@ Pages declare a single-segment route such as `/traffic`. `/`, `/login`, and
 `/settings` are reserved; the host also reserves `/packages`. A manifest may
 include an optional 1–160 character `description` in its default language. It may also include an optional 1–400
 character `removalNote`, shown in the delete dialog. Catalogs can localize these texts with the reserved
-`manifest.label`, `manifest.description` and `manifest.removalNote` keys. The manifest no longer has an `icon` field.
+`manifest.label`, `manifest.description` and `manifest.removalNote` keys. An optional `icon` is a relative path to an
+SVG file (at most 8192 bytes, outside `backend/`) that the host draws in the color of the text before the plugin's name;
+mndwd refuses to install an archive whose icon is missing or not a safe SVG. mndw 0.8 and older refuse a manifest with
+`icon`.
 
 Backend paths are relative strings. The daemon composes them into:
 
@@ -151,7 +154,8 @@ The host creates and removes UI instances. The daemon owns approval, route
 availability, backend process lifecycle, and access control. An approved shell
 backend runs with the daemon's privileges, so approval is the trust boundary.
 
-Uploaded backend plugins remain staged and non-executable until approval.
+Uploaded plugins, with or without a backend, remain staged until approval: nothing of them is served or loaded, and a
+backend stays non-executable.
 After approval, the daemon installs declared packages, validates and stages
 commands, starts compatible foreground services, and records the change in
 state. Command execution and service processes run with daemon/device

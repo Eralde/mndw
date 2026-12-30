@@ -138,6 +138,7 @@ func TestWriteSetPowerDefaultsPersistAndRejectsInvalidInput(t *testing.T) {
 		{Operation: `wifi.set-power`, NodeID: `cid-1`, Params: []byte(`{"interface":"WifiMaster2","power":50}`)},
 		{Operation: `wifi.set-power`, NodeID: `cid-1`, Params: []byte(`{"interface":"WifiMaster0","power":101}`)},
 		{Operation: `wifi.set-power`, NodeID: `cid-1`, Params: []byte(`{"interface":"WifiMaster0","power":1,"extra":true}`)},
+		{Operation: `wifi.set-power`, NodeID: `controller`, Params: []byte(`{"interface":"WifiMaster0","power":50}`)},
 	} {
 		_, err := service.Write(context.Background(), request)
 		if err == nil {
@@ -149,6 +150,10 @@ func TestWriteSetPowerDefaultsPersistAndRejectsInvalidInput(t *testing.T) {
 		if !errors.As(err, &operationErr) || operationErr.Status() != 400 {
 			t.Fatalf(`Write(%#v) error = %v`, request, err)
 		}
+	}
+
+	if len(source.requests) != 1 {
+		t.Fatalf(`a refused write sent %d requests in all, want only the first`, len(source.requests))
 	}
 }
 

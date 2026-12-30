@@ -20,6 +20,7 @@ const (
 	LifecycleReasonRestarted  LifecycleReason = "restarted"
 	LifecycleReasonUpdated    LifecycleReason = "updated"
 	LifecycleReasonShutdown   LifecycleReason = "shutdown"
+	LifecycleReasonFailed     LifecycleReason = "failed"
 )
 
 type BlockerReason string

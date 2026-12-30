@@ -3,6 +3,7 @@ import {openHostModal} from '../../../services/overlay/host-overlay.js';
 import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
 import type {HostServices} from '../../../host-services.js';
 import BackendApprovalModal from './BackendApprovalModal.svelte';
+import {pluginHasBackend} from './plugin-backend.js';
 import {compareVersions} from './version-compare.js';
 
 function modalTitle(services: Pick<HostServices, 'locale'>, entry: PluginListEntry): string {
@@ -10,7 +11,10 @@ function modalTitle(services: Pick<HostServices, 'locale'>, entry: PluginListEnt
   const update = entry.pendingUpdate;
 
   if (update === undefined) {
-    return services.locale.hostT('settings.backend-approval-title', {label});
+    return services.locale.hostT(
+      pluginHasBackend(entry) ? 'settings.backend-approval-title' : 'settings.plugin-approval-title',
+      {label},
+    );
   }
 
   const values = {label, from: entry.version, to: update.version};

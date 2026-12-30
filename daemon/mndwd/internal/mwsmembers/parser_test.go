@@ -60,18 +60,19 @@ func TestParseMembersMapsWiFiAndWiredBackhaul(t *testing.T) {
 		index    int
 		parent   string
 		linkType string
+		has      bool
 	}{
-		{name: "Wi-Fi", index: 0, parent: "02:7d:4a:91:c3:10", linkType: "wifi"},
-		{name: "wired", index: 1, parent: "02:7d:4a:91:c3:21", linkType: "wired"},
-		{name: "wired by speed", index: 3, parent: "02:7d:4a:91:c3:21", linkType: "wired"},
+		{name: "Wi-Fi", index: 0, parent: "02:7d:4a:91:c3:10", linkType: "wifi", has: true},
+		{name: "wired", index: 1, parent: "02:7d:4a:91:c3:21", linkType: "wired", has: true},
+		{name: "wired by speed", index: 3, parent: "02:7d:4a:91:c3:21", linkType: "wired", has: true},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			member := members[test.index]
 
-			if member.Parent != test.parent || member.LinkType != test.linkType {
-				t.Fatalf("Parent = %q, LinkType = %q; want %q, %q", member.Parent, member.LinkType, test.parent, test.linkType)
+			if member.Parent != test.parent || member.LinkType != test.linkType || member.HasBackhaul != test.has {
+				t.Fatalf("Parent = %q, LinkType = %q, HasBackhaul = %v; want %q, %q, %v", member.Parent, member.LinkType, member.HasBackhaul, test.parent, test.linkType, test.has)
 			}
 		})
 	}
@@ -80,8 +81,21 @@ func TestParseMembersMapsWiFiAndWiredBackhaul(t *testing.T) {
 func TestParseMembersKeepsOfflineMemberWithoutBackhaul(t *testing.T) {
 	member := parseMemberFieldsFixture(t)[4]
 
-	if member.Online || member.Parent != "" || member.LinkType != "" {
+	if member.Online || member.Parent != "" || member.LinkType != "" || member.HasBackhaul {
 		t.Fatalf("offline member = %#v; want no online state or backhaul", member)
+	}
+}
+
+func TestParseMembersKeepsBackhaulPresenceWithoutKnownLink(t *testing.T) {
+	members, _, err := ParseMembers([]byte(`[{"cid":"node-1","mac":"02:00:00:00:00:01","ip":"192.0.2.1","backhaul":{"uplink":"","cost":0},"system":{"uptime":""}}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	member := members[0]
+
+	if !member.Online || !member.HasBackhaul || member.LinkType != "" || member.HasSystemUptime {
+		t.Fatalf("member = %#v; want listed with unknown backhaul and uptime", member)
 	}
 }
 

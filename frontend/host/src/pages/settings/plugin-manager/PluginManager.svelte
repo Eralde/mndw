@@ -1,9 +1,10 @@
 <script lang="ts">
-import {onDestroy, onMount} from 'svelte';
+import {onDestroy, onMount, untrack} from 'svelte';
 import {SvelteMap} from 'svelte/reactivity';
 
 import {appState} from '../../../state/app.svelte.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
+import type {RefusedPlugin} from '../../../runtime/mgmt-list-schema.js';
 import {syncPlugins} from '../../../runtime/plugin-loader.js';
 import {getPluginListRevision, getPluginListSnapshot} from '../../../runtime/plugin-load-state.svelte.js';
 import {getHostServices} from '../../../host-services-context.js';
@@ -28,10 +29,17 @@ import InstalledPluginList from './InstalledPluginList.svelte';
 import PendingApprovals from './PendingApprovals.svelte';
 import PluginRiskWarning from './PluginRiskWarning.svelte';
 import PluginUpload from './PluginUpload.svelte';
+import RefusedPlugins from './RefusedPlugins.svelte';
 import UpdateAllDialog from './UpdateAllDialog.svelte';
 import {declaresHistory} from './plugin-row-model.js';
 import {backendStatusStateLabel} from './runtime-state-label.js';
-import {type LifecycleOp, type PluginRowState, expectedStateReached, reconcile} from './reconcile.js';
+import {
+  type LifecycleOp,
+  type PluginRowState,
+  expectedStateReached,
+  reconcile,
+  reconcileRefusedDelete,
+} from './reconcile.js';
 import {
   type UpdateAllApproval,
   type UpdateAllDeps,
@@ -70,6 +78,8 @@ function cleanupNeedsWarning(status: DeleteCleanupStatus): boolean {
 }
 
 let plugins = $state<PluginListEntry[]>([]);
+// Installed plugins the daemon refuses: they have no list entry and can only be deleted.
+let refused = $state<RefusedPlugin[]>([]);
 let runtimeLimits = $state<RuntimeLimits | null>(null);
 let runtimeError = $state('');
 let loading = $state(true);
@@ -115,6 +125,10 @@ let installed = $derived.by(() => {
 // A first install waiting for approval, or an installed plugin whose staged update waits for the operator.
 let pending = $derived.by(() => {
   return plugins.filter((plugin) => plugin.approval === 'pending' || plugin.pendingUpdate !== undefined);
+});
+// The catalog row of a plugin in this set does not say "Installed": the plugin has not been approved, so it does not run.
+let waitingForApproval = $derived.by(() => {
+  return new Set(plugins.filter((plugin) => plugin.approval === 'pending').map((plugin) => plugin.name));
 });
 
 interface BackendRow {
@@ -204,8 +218,11 @@ function hasRuntimeVersionMismatch(list: PluginListEntry[]): boolean {
 
 function clearSatisfiedNotices(list: PluginListEntry[]): void {
   for (const [name, row] of rowStates) {
+    // A refused plugin never has a list entry, so "gone from the list" proves nothing about its delete.
+    const stillRefused = row.operation?.kind === 'delete' && refused.some((item) => item.name === name);
+
     if (
-      row.state === 'notice-finishing' && row.operation !== undefined
+      row.state === 'notice-finishing' && row.operation !== undefined && !stillRefused
       && expectedStateReached(row.operation, name, list)
     ) {
       rowStates.delete(name);
@@ -228,23 +245,85 @@ $effect(() => {
   loadError = '';
   refreshError = '';
 
+  // A name that came back healthy is no longer refused, at once: its row must not offer to delete the new plugin.
+  // The shared list does not carry the refused part, so while there is one it is read again: a plugin deleted in
+  // another tab leaves the section. A read that this list cut short still delivers its refused part (acceptRefused).
+  untrack(() => {
+    const listedNames = new Set(snapshot.map((entry) => entry.name));
+
+    setRefused(refused.filter((item) => !listedNames.has(item.name)));
+
+    if (refused.length > 0) {
+      void reloadRefused();
+    }
+  });
+
   clearSatisfiedNotices(plugins);
 
-  reloadPrompt = reloadPrompt || hasRuntimeVersionMismatch(plugins);
+  if (hasRuntimeVersionMismatch(plugins)) {
+    // This page shows its own prompt; the host-wide hint would be a second one for the same build.
+    untrack(() => services.runtimeEvents.markReloadPrompted(plugins));
+
+    reloadPrompt = true;
+  }
 });
+
+// Each read of the list takes a number; only the newest read may set the refused part. The shared list from another
+// tab does not take one, so a read it cut short still delivers the refused part, and a read newer than it wins.
+let refusedRequest = 0;
+
+/** Takes the refused part as the daemon last said it; a delete confirmation of a name that left it is closed. */
+function setRefused(next: RefusedPlugin[]): void {
+  const left = refused.filter((item) => !next.some((kept) => kept.name === item.name)).map((item) => item.name);
+
+  refused = next;
+
+  if (confirmingName !== null && left.includes(confirmingName)) {
+    cancelDeleteConfirm();
+  }
+}
+
+/** The refused part of a finished read, against the plugins the page holds now: a name in both is the healthy one. */
+function acceptRefused(token: number, listed: RefusedPlugin[]): void {
+  if (token !== refusedRequest) {
+    return;
+  }
+
+  const names = new Set(plugins.map((entry) => entry.name));
+
+  setRefused(listed.filter((item) => !names.has(item.name)));
+  clearSatisfiedNotices(plugins);
+}
+
+async function reloadRefused(): Promise<void> {
+  const token = ++refusedRequest;
+
+  try {
+    const listed = await client.listPluginsWithRefused();
+
+    acceptRefused(token, listed.refused);
+  } catch {
+    // The page keeps what it had; the next read of the list says more.
+  }
+}
 
 async function load(): Promise<void> {
   const request = ++latestRequest;
+  const refusedToken = ++refusedRequest;
   loading = true;
   loadError = '';
 
   try {
-    const listed = await client.listPlugins();
+    const {plugins: listed, refused: listedRefused} = await client.listPluginsWithRefused();
     if (request === latestRequest) {
       plugins = listed;
       reloadPrompt = reloadPrompt || hasRuntimeVersionMismatch(listed);
       refreshError = '';
+    }
 
+    acceptRefused(refusedToken, listedRefused);
+
+    if (request === latestRequest) {
       clearSatisfiedNotices(listed);
     }
   } catch (caught) {
@@ -261,12 +340,19 @@ async function load(): Promise<void> {
 /** `reloadCatalog: false` is for a caller that has just read the stored catalog itself. */
 async function refresh(options: {reloadCatalog?: boolean} = {}): Promise<boolean> {
   const request = ++latestRequest;
+  const refusedToken = ++refusedRequest;
   let reloadRequired = false;
 
   try {
-    const listed = await client.listPlugins();
+    const {plugins: listed, refused: listedRefused} = await client.listPluginsWithRefused();
+
     if (request === latestRequest) {
       plugins = listed;
+    }
+
+    acceptRefused(refusedToken, listedRefused);
+
+    if (request === latestRequest) {
       loadError = '';
       refreshError = '';
       loading = false;
@@ -277,11 +363,7 @@ async function refresh(options: {reloadCatalog?: boolean} = {}): Promise<boolean
         void catalog?.reload();
       }
 
-      const sync = syncPlugins(listed);
-
-      services.router.refresh(services.registry);
-
-      reloadRequired = await sync;
+      reloadRequired = await syncPlugins(listed);
 
       if (reloadRequired) {
         services.runtimeEvents.markReloadPrompted(listed);
@@ -289,8 +371,6 @@ async function refresh(options: {reloadCatalog?: boolean} = {}): Promise<boolean
 
       reloadPrompt = reloadPrompt || reloadRequired
         || hasRuntimeVersionMismatch(listed);
-
-      services.router.refresh(services.registry);
     }
   } catch (caught) {
     if (request === latestRequest) {
@@ -363,12 +443,18 @@ async function mutate(
       );
 
       try {
-        const result = await reconcile(
-          operation,
-          name,
-          () => client.listPlugins(),
-          RECONCILE_OPTIONS,
-        );
+        const result = operation.kind === 'delete' && refused.some((item) => item.name === name)
+          ? await reconcileRefusedDelete(
+            name,
+            async () => (await client.listPluginsWithRefused()).refused,
+            RECONCILE_OPTIONS,
+          )
+          : await reconcile(
+            operation,
+            name,
+            () => client.listPlugins(),
+            RECONCILE_OPTIONS,
+          );
 
         if (result === 'ok') {
           rowStates.delete(name);
@@ -713,6 +799,36 @@ function cancelDeleteConfirm(): void {
   deletePackagesLoadingName = null;
 }
 
+// The refused row was drawn from an older read. Just before the request goes out the daemon is asked again, so a name
+// that came back healthy meanwhile (another tab installed a good version) is never deleted from a stale row. What
+// stays open is the time between this read and the request, and a second tab acting inside it.
+async function removeRefused(name: string, deleteData: boolean): Promise<void> {
+  let fresh: Awaited<ReturnType<MgmtClient['listPluginsWithRefused']>>;
+
+  try {
+    fresh = await client.listPluginsWithRefused();
+  } catch (caught) {
+    rowStates.set(name, {state: 'error', message: formatError(caught), operation: {kind: 'delete'}});
+
+    confirmingName = null;
+
+    return;
+  }
+
+  latestRequest += 1;
+  plugins = fresh.plugins;
+
+  acceptRefused(++refusedRequest, fresh.refused);
+
+  if (!refused.some((item) => item.name === name)) {
+    cancelDeleteConfirm();
+
+    return;
+  }
+
+  await remove(name, deleteData, false, [], true);
+}
+
 // The daemon deletes the plugin even when its data folder cannot be removed; the 200 answer then
 // says the data stayed. The row is gone by then, so the warning lives at page level.
 async function remove(
@@ -733,7 +849,7 @@ async function remove(
   deletePackagesNotice = '';
   deletePackagesNoticeTone = 'success';
   const removed = plugins.find((plugin) => plugin.name === name);
-  const label = removed?.label ?? name;
+  const label = removed?.label ?? refused.find((plugin) => plugin.name === name)?.label ?? name;
   const clearStorageIfRemoved = (): void => {
     if (deleteData && !browserStorageCleared) {
       clearPluginStorage(name);
@@ -885,6 +1001,7 @@ onMount(() => {
       busy={uploadBusy || updateAllOpen}
       onInstall={installFromCatalog}
       onChecked={() => void refresh({reloadCatalog: false})}
+      waiting={waitingForApproval}
     />
 
     {#if loading}
@@ -1055,6 +1172,19 @@ onMount(() => {
           {rowStateFor}
           onApprove={approve}
           onDeny={deny}
+          onRequestConfirm={(name) => (confirmingName = name)}
+          onCancelConfirm={() => (confirmingName = null)}
+          onRefresh={() => void refresh()}
+          onKeepNotice={keepNotice}
+        />
+      {/if}
+
+      {#if refused.length > 0}
+        <RefusedPlugins
+          items={refused}
+          {confirmingName}
+          {rowStateFor}
+          onDelete={(name, deleteData) => void removeRefused(name, deleteData)}
           onRequestConfirm={(name) => (confirmingName = name)}
           onCancelConfirm={() => (confirmingName = null)}
           onRefresh={() => void refresh()}

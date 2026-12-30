@@ -53,19 +53,23 @@ export function externalImportProblem(
   const provided = sharedSpecifiers.filter((entry) => packageNameOf(entry) === packageNameOf(specifier));
   const advice = specifier === STYLESHEET
     ? 'Remove the import; the host already loads it.'
+    : specifier === '@angular/common/http' || specifier.startsWith('@angular/common/http/')
+    ? 'Use ctx.device.rci to talk to the device, or ctx.backend for everything else.'
     : `The host provides only ${provided.join(' and ')} of this package: import from there, or do without it.`;
 
   const dynamic = kind === 'dynamic-import';
   const verb = dynamic ? 'dynamically imports' : 'imports';
+  const sharedSubpath = provided.length > 0;
+  const severity = dynamic && !sharedSubpath ? 'warning' : 'error';
   const failure = dynamic ? 'the import fails when it runs' : 'the plugin will not load';
 
   return issue(
-    dynamic ? 'warning' : 'error',
+    severity,
     `${origin} ${verb} ${specifier}: the host does not provide this entry, so ${failure}. ${advice}`,
   );
 }
 
-// Checks written external imports; throws on static unmapped imports and returns warning lines.
+// Checks written external imports; throws on unmapped shared entries and returns remaining warnings.
 export function checkExternalImports(metafile: Metafile, options: ExternalImportOptions): string[] {
   const pluginDir = realpathSync(resolve(options.pluginDir));
   const cacheDir = options.angularCacheDir === undefined ? undefined : realpathSync(resolve(options.angularCacheDir));

@@ -14,6 +14,7 @@ import {validateRemoveCommandSource} from './remove-command.js';
 import {validatePluginCss} from './css-scope-validator.js';
 import {readManifest} from './manifest.js';
 import {buildPluginStyles, packPlugin} from './pack.js';
+import {iconSdkWarnings, readPluginIcon} from './plugin-icon.js';
 import {resolvePluginDir} from './paths.js';
 import {runBuildBackendCommand} from './backend-build-run.js';
 import {runTestBackend} from './test-backend.js';
@@ -193,7 +194,12 @@ export function createProgram(): Command {
         },
       );
 
-      for (const warning of [...result.warnings, ...removeWarnings, ...catalogWarnings]) {
+      // A missing or refused icon is an error here, as it is in `pack`: the device would refuse the archive.
+      readPluginIcon(resolvePluginDir(pluginDir), result.manifest);
+
+      const iconWarnings = iconSdkWarnings(resolvePluginDir(pluginDir), result.manifest);
+
+      for (const warning of [...result.warnings, ...removeWarnings, ...catalogWarnings, ...iconWarnings]) {
         process.stdout.write(`Warning: ${warning}\n`);
       }
 
@@ -203,7 +209,14 @@ export function createProgram(): Command {
         process.stdout.write(`Warning: ${warning}\n`);
       }
 
-      for (const warning of [...styles.importWarnings, ...styles.scriptWarnings]) {
+      for (
+        const warning of [
+          ...styles.compilerWarnings,
+          ...styles.importWarnings,
+          ...styles.workerWarnings,
+          ...styles.scriptWarnings,
+        ]
+      ) {
         process.stdout.write(`Warning: ${warning}\n`);
       }
 

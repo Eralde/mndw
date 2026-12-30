@@ -20,7 +20,7 @@ A blocked action does not run. The browser writes a message to the console and t
 | `<script>…</script>` with code inside, added to the page | Inline script is refused unless it is one of mndw's own two. | Put the code in the plugin bundle. |
 | A script from a `blob:` or `data:` address | Only scripts from the dashboard's own address are allowed. | Put the code in the plugin bundle. |
 | `import 'https://cdn.example.com/lib.js'`, `<script src="https://…">` | Scripts from other sites are refused, also when a script loads them later. | Install the package and bundle it into the plugin. |
-| A worker from another site | Workers may start from the dashboard's own address or from a `blob:` address. | Bundle the worker with the plugin. |
+| A worker from another site or a `data:` address | Workers may start from the dashboard's own address or from a `blob:` address. | Bundle the worker with the plugin. |
 | `<base href>` | `<base>` is refused, so a plugin cannot change where the page's relative addresses go. | Write full paths. |
 | `<object>`, `<embed>` | Plug-ins are refused. | Use `<img>`, `<video>` or `<audio>`. |
 | `<form action="https://other.example">` | A form may only send to the dashboard's own address. | Send the data with `fetch()`. |
@@ -147,6 +147,21 @@ button?.addEventListener('click', () => {
 ```
 
 Remove the listener when the plugin is destroyed, or pass an `AbortSignal` to `addEventListener` and abort it then.
+
+### Workers
+
+A packed worker loads under the policy. `mndw pack` writes the worker file beside the plugin and starts it from the
+dashboard's own address, which `worker-src 'self'` allows for `Worker` and `SharedWorker`. Every packed worker is an
+ES module bundle: a module worker starts it, while a classic worker starts it only if the code is valid classic script
+(no `export const …`, `import.meta` or top-level `await`). Code inside the worker is under the same policy as the page,
+so `eval`, `new Function` and scripts from other sites fail there too.
+
+A worker from another site or a `data:` address does not load. A `blob:` worker loads when the plugin creates the blob
+itself. A worker started by another worker is not packed: `mndw pack` warns and only the outer worker is in the
+archive. `mndw pack` also warns when it cannot read the worker address (for example `new Worker(url)` or
+`new URL(name, import.meta.url)`) and leaves the worker file out of the archive: its plain file address then answers
+404 on the device. Write the literal address as
+`new Worker(new URL('./worker.ts', import.meta.url), {type: 'module'})` so it is packed.
 
 ### A script from a CDN
 

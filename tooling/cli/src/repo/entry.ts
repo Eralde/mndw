@@ -2,16 +2,20 @@ import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 
 import {
+  DuplicateJsonKeyError,
   ManifestValidationError,
   type PluginManifestOutput,
   type RepositoryIndex,
   compatibilityLevelOf,
+  parseJsonDocument,
   validateManifest,
 } from '@mndw/sdk-internal';
+import {checkSvgIcon} from '@mndw/sdk-internal/svg-icon-check';
 
 import {CliError, errorMessage} from '../errors.js';
 import {PRODUCT_TARGETS, type ProductTarget} from '../go-target.js';
 import {type FlatCatalog, flattenCatalog} from '../i18n-validator.js';
+import {iconRefusalSentence, levelHasIcon} from '../plugin-icon.js';
 import {parseLock} from '../lock.js';
 import {type PackedPluginArtifact, parsePackedPluginArtifact} from '../packed-plugin-artifact.js';
 import {backendCommandPaths} from '../zip.js';
@@ -58,8 +62,12 @@ function sha256(data: Uint8Array): string {
 
 function parseJsonBytes(bytes: Uint8Array, source: string, subject: string): unknown {
   try {
-    return JSON.parse(Buffer.from(bytes).toString('utf8')) as unknown;
+    return parseJsonDocument(Buffer.from(bytes).toString('utf8'), `${source}: ${subject}`);
   } catch (error) {
+    if (error instanceof DuplicateJsonKeyError) {
+      throw new CliError(error.message);
+    }
+
     throw new CliError(`${source}: ${subject} is not valid JSON: ${errorMessage(error)}`);
   }
 }
@@ -333,9 +341,47 @@ function checkBackendCommands(
   }
 }
 
+/**
+ * The icon is a field of mndw 0.9: a device with 0.8 or older refuses the whole manifest, and would show "Needs mndw 0.8
+ * or newer" to a user who has 0.8. The file must be in the archive and pass the same check the device runs.
+ */
+function checkIcon(archive: ArchiveFile, manifest: PluginManifestOutput, mndw: string): void {
+  const icon = manifest.icon;
+
+  if (icon === undefined) {
+    return;
+  }
+
+  if (!levelHasIcon(mndw)) {
+    throw new CliError(
+      `Archive ${archive.label}: manifest.json names an icon (${JSON.stringify(icon)}), but the archive was built `
+        + `with @mndw/sdk for mndw ${mndw}, and mndw 0.8 and older refuse a manifest with "icon". `
+        + 'Raise @mndw/sdk to 0.9 in the plugin, build the archive again, then run this command again.',
+    );
+  }
+
+  const bytes = archive.entries.get(icon);
+
+  if (bytes === undefined) {
+    throw new CliError(
+      `Archive ${archive.label} is missing the icon file ${JSON.stringify(icon)} that manifest.json names. `
+        + 'Build the archive again with `mndw zip`.',
+    );
+  }
+
+  const check = checkSvgIcon(bytes);
+
+  if (!check.accepted) {
+    throw new CliError(`Archive ${archive.label}: ${iconRefusalSentence(icon, check.reason)}`);
+  }
+}
+
 function inspectArchive(archive: ArchiveFile): InspectedArchive {
   const {raw, manifest} = readManifest(archive);
   const mndw = readMndwLevel(archive);
+
+  checkIcon(archive, manifest, mndw);
+
   const artifact = readArtifact(archive);
 
   if (artifact.plugin !== manifest.name) {

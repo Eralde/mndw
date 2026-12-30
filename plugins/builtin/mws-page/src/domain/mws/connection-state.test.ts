@@ -1,7 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {
   type ConnectionStateInput,
-  REBOOT_SETTLE_MS,
   REBOOT_WAIT_LIMIT_MS,
   RECONNECT_LABEL_MS,
   deriveConnectionState,
@@ -16,6 +15,7 @@ function input(overrides: Partial<ConnectionStateInput> = {}): ConnectionStateIn
     sessionLive: true,
     extraFeaturesActive: true,
     rebootAcceptedAt: null,
+    rebootOver: false,
     sessionlessSince: null,
     ...overrides,
   };
@@ -29,20 +29,19 @@ describe('deriveConnectionState', () => {
   describe('rebooting', () => {
     it('starts at the accepted reboot, also while the old session still looks live', () => {
       expect(deriveConnectionState(input({rebootAcceptedAt: NOW, sessionLive: true}), NOW)).toBe('rebooting');
-      expect(deriveConnectionState(input({rebootAcceptedAt: NOW - REBOOT_SETTLE_MS + 1, sessionLive: true}), NOW))
-        .toBe('rebooting');
+      expect(deriveConnectionState(input({rebootAcceptedAt: NOW - 90_000, sessionLive: true}), NOW)).toBe('rebooting');
     });
 
     it('lasts while the node is offline or has no live session', () => {
-      const rebootAcceptedAt = NOW - 2 * REBOOT_SETTLE_MS;
+      const rebootAcceptedAt = NOW - 120_000;
 
       expect(deriveConnectionState(input({rebootAcceptedAt, isOnline: false, sessionLive: false}), NOW))
         .toBe('rebooting');
       expect(deriveConnectionState(input({rebootAcceptedAt, sessionLive: undefined}), NOW)).toBe('rebooting');
     });
 
-    it('ends when the session is live again after the settle time', () => {
-      expect(deriveConnectionState(input({rebootAcceptedAt: NOW - REBOOT_SETTLE_MS, sessionLive: true}), NOW))
+    it('ends when the page saw the node restart', () => {
+      expect(deriveConnectionState(input({rebootAcceptedAt: NOW - 30_000, rebootOver: true, sessionLive: false}), NOW))
         .toBeUndefined();
     });
 

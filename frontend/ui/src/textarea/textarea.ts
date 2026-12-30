@@ -296,6 +296,8 @@ export class MndwTextarea extends LitElement {
 
   private resetForm(): void {
     this.value = this.getAttribute('value') ?? '';
+
+    this.announcement.reset();
   }
 
   private restoreFormState(state: string | File | FormData | null): void {

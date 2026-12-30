@@ -23,6 +23,7 @@ export interface MndwPanelDismissDetail {
 
 export type MndwColumnMenuInitialFocus = 'first' | 'last';
 
+/** @internal */
 export class MndwColumnMenu extends LitElement {
   public static readonly properties: PropertyDeclarations = {
     columns: {type: Array, attribute: false},
@@ -274,6 +275,7 @@ export class MndwColumnMenu extends LitElement {
   }
 }
 
+/** @internal */
 declare global {
   // eslint-disable-next-line @typescript-eslint/naming-convention -- augmenting a DOM lib interface
   interface HTMLElementTagNameMap {

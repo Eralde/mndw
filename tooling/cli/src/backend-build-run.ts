@@ -1,6 +1,8 @@
 import {readFileSync} from 'node:fs';
 import {isAbsolute, join, resolve} from 'node:path';
 
+import {parseJsonDocument} from '@mndw/sdk-internal';
+
 import {buildCBackend} from './c-backend-build.js';
 import {CliError} from './errors.js';
 import {type GoBuildSpawn, buildGoBackend} from './go-backend-build.js';
@@ -44,7 +46,7 @@ function nonEmptyString(value: unknown): value is string {
 
 function readJson(path: string, label: string): unknown {
   try {
-    return JSON.parse(readFileSync(path, 'utf8'));
+    return parseJsonDocument(readFileSync(path, 'utf8'), label);
   } catch (error) {
     throw new CliError(`failed to read ${label} at ${path}: ${(error as Error).message}`);
   }

@@ -10,11 +10,12 @@ import {
 } from '@mndw/sdk';
 import type {MndwInput} from '@mndw/ui';
 import {type Subscription} from 'rxjs';
-import {computed, onBeforeUnmount, onMounted, ref, watchEffect} from 'vue';
+import {computed, onBeforeUnmount, onMounted, ref, watch, watchEffect} from 'vue';
 import {type ClientSettingsField, useClientSettings} from '../composables/use-client-settings.js';
 import type {ClientRecord} from '../services/clients.js';
 import {DASH} from './cell-views.js';
 import ClientAccessSection from './ClientAccessSection.vue';
+import {clearFooter, clearFooterOnFocus} from './clear-footer-on-focus.js';
 import {
   SPEED_DRAFT_KEYS,
   accessDraftOf,
@@ -187,6 +188,8 @@ isRegisteredDraft = () => (drafts.name ?? '').trim() !== '';
 
 const policiesSnapshot = ref<PolicySnapshot | null>(props.policies?.snapshot ?? null);
 let policiesSubscription: Subscription | null = null;
+const root = ref<HTMLElement | null>(null);
+const footer = ref<HTMLElement | null>(null);
 const accessSection = computed(() => supportsAccessSection(props.clients));
 const segmentId = computed<string | null>(() => {
   const snapshot = props.clients.snapshot;
@@ -268,6 +271,33 @@ onMounted(() => {
   });
 });
 
+// The footer lies over the fields that scroll under it: a field that takes the focus under it is scrolled clear, and so
+// is the field in use when the footer grows because a message appears.
+watch(footer, (bar, _previous, onCleanup) => {
+  const host = root.value;
+
+  if (bar === null || host === null) {
+    return;
+  }
+
+  onCleanup(clearFooterOnFocus(host, bar));
+
+  if (typeof ResizeObserver === 'undefined') {
+    return;
+  }
+
+  const observer = new ResizeObserver(() => {
+    const active = document.activeElement;
+
+    if (active instanceof HTMLElement && host.contains(active) && !bar.contains(active)) {
+      clearFooter(active, bar);
+    }
+  });
+
+  observer.observe(bar);
+  onCleanup(() => observer.disconnect());
+}, {flush: 'post'});
+
 onBeforeUnmount(() => {
   policiesSubscription?.unsubscribe();
   policiesSubscription = null;
@@ -334,7 +364,7 @@ function close(): void {
 </script>
 
 <template>
-  <div class="client-settings">
+  <div ref="root" class="client-settings">
     <header class="client-settings__header">
       <h3 class="client-settings__name" tabindex="-1" data-overlay-initial-focus>{{ props.client.displayName }}</h3>
       <p class="client-settings__identity">{{ props.client.mac }} · {{ headerIp }}</p>
@@ -397,7 +427,7 @@ function close(): void {
         />
       </div>
 
-      <div class="client-settings__footer">
+      <div ref="footer" class="client-settings__footer">
         <div
           v-if="result.kind === 'unconfirmed'"
           class="mndw-alert mndw-alert--warning"
@@ -454,7 +484,7 @@ function close(): void {
 .client-settings {
   /* The host's .mndw-overlay-dialog__body pads 1rem and exposes no custom property for it; --mndw-space-4 is the
      same step. The footer reaches over that padding to the dialog's lower edge and both sides. */
-  --_client-settings-body-padding: var(--mndw-space-4);
+  --client-settings-body-padding: var(--mndw-space-4);
 
   display: flex;
   flex-direction: column;
@@ -501,14 +531,6 @@ function close(): void {
   gap: var(--mndw-space-3);
 }
 
-.client-settings__fields mndw-field,
-.client-settings__fields mndw-input,
-.client-settings__fields mndw-select,
-.client-settings__fields mndw-checkbox,
-.client-settings__fields button {
-  scroll-margin-bottom: 8rem;
-}
-
 .client-settings mndw-button[aria-disabled='true'],
 .client-settings__link[aria-disabled='true'] {
   opacity: 0.5;
@@ -534,15 +556,15 @@ function close(): void {
 
 .client-settings__footer {
   position: sticky;
-  bottom: calc(-1 * var(--_client-settings-body-padding));
+  bottom: calc(-1 * var(--client-settings-body-padding));
   z-index: 1;
   display: flex;
   flex-direction: column;
   gap: var(--mndw-space-3);
-  margin-inline: calc(-1 * var(--_client-settings-body-padding));
+  margin-inline: calc(-1 * var(--client-settings-body-padding));
+  padding: var(--mndw-space-2) var(--client-settings-body-padding) var(--client-settings-body-padding);
   border-top: 1px solid var(--mndw-border);
   background: var(--mndw-surface);
-  padding: var(--mndw-space-2) var(--_client-settings-body-padding) var(--_client-settings-body-padding);
 }
 
 .client-settings__actions {

@@ -26,6 +26,7 @@ function createFixture(): {pluginDir: string; hostDir: string} {
   mkdirSync(join(hostDir, 'assets'), {recursive: true});
   mkdirSync(join(hostDir, 'shared'), {recursive: true});
   writeFileSync(join(pluginDir, 'assets/plugin-only.png'), 'plugin asset');
+  writeFileSync(join(pluginDir, 'assets/icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
   writeFileSync(join(hostDir, 'assets/a.js'), 'host asset');
   writeFileSync(join(hostDir, 'shared/mndw-ui@0.1.1.js'), 'shared asset');
   writeFileSync(join(hostDir, 'index.html'), '<html><body>prebuilt host</body></html>');
@@ -172,6 +173,40 @@ describe('prebuiltHost', () => {
 
       expect(hostAsset).toMatchObject({status: 200, body: 'host asset'});
       expect(pluginAsset).toMatchObject({status: 200, body: 'plugin asset'});
+      // The host asks for the icon with the revision in the query, at the plugin's own path.
+      expect(await requestRaw(url, '/assets/icon.svg?v=0.1.0')).toMatchObject({
+        status: 200,
+        body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+      });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('serves the host icons from the host root, with the plugin root winning a clash', async () => {
+    const {pluginDir, hostDir} = createFixture();
+
+    writeFileSync(join(hostDir, 'favicon.svg'), 'host icon');
+    writeFileSync(join(hostDir, 'apple-touch-icon.png'), 'host touch icon');
+    writeFileSync(join(pluginDir, 'apple-touch-icon.png'), 'plugin touch icon');
+
+    const server = await createServer({
+      root: pluginDir,
+      configFile: false,
+      appType: 'custom',
+      plugins: [prebuiltHost(hostDir)],
+      server: {host: '127.0.0.1', port: 32900},
+    });
+
+    try {
+      await server.listen();
+
+      const url = new URL(server.resolvedUrls?.local[0] ?? '');
+      const icon = await requestRaw(url, '/favicon.svg', {accept: 'image/avif,image/webp,*/*'});
+
+      expect(icon).toMatchObject({status: 200, body: 'host icon'});
+      expect(icon.headers['content-type']).toBe('image/svg+xml');
+      expect(await requestRaw(url, '/apple-touch-icon.png')).toMatchObject({body: 'plugin touch icon'});
     } finally {
       await server.close();
     }

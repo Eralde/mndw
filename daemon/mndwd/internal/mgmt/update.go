@@ -611,7 +611,11 @@ func (h *pluginsAPI) applyUpdate(candidate *updatePlan) *httpx.APIError {
 	}
 
 	h.events.publish("plugin.installed", func(publisher ManagementEventPublisher) error {
-		return publisher.PublishPluginInstalled(contractEvents.PluginInstalledPayload{Name: plan.name, Version: m.Version})
+		previousVersion := plan.previous.ActiveVersion
+
+		return publisher.PublishPluginInstalled(contractEvents.PluginInstalledPayload{
+			Name: plan.name, Version: m.Version, PreviousVersion: &previousVersion,
+		})
 	})
 
 	if changes.NeedsApproval {

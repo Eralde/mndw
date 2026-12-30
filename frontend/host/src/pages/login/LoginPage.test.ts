@@ -474,6 +474,17 @@ describe('LoginPage', () => {
     expect(login).toHaveBeenCalledTimes(3);
   });
 
+  it('names the page by one heading that holds the logo, not by blue text', () => {
+    render();
+
+    const headings = target.querySelectorAll('h1');
+    const logo = headings[0]?.querySelector('[role="img"]');
+
+    expect(headings).toHaveLength(1);
+    expect(logo?.getAttribute('aria-label')).toBe('mndw');
+    expect(headings[0]?.textContent?.trim()).toBe('');
+  });
+
   it('marks the Login button for extra spacing below the fields', () => {
     render();
 

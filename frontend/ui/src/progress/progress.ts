@@ -27,8 +27,10 @@ export class MndwProgress extends LitElement {
 
     [part='track'] {
       overflow: hidden;
-      height: var(--mndw-space-1);
-      border-radius: var(--mndw-radius-sm);
+      /* Twice the height of the scrollbar thumb, so the two do not look alike. The radius is half the height: the ends
+         are round, and the bar inside inherits it. */
+      height: var(--mndw-space-2);
+      border-radius: calc(var(--mndw-space-2) / 2);
       /* The border color keeps about 3:1 against surface, surface-raised and surface-hover in both themes (the
          non-text contrast minimum); surface-raised is almost the tile surface, so it left the empty part of the
          bar invisible, and a translucent mix of the border was too faint (about 1.5:1). */
@@ -57,6 +59,20 @@ export class MndwProgress extends LitElement {
 
       [part='bar'].indeterminate {
         animation-duration: 3s;
+      }
+    }
+
+    /* Forced colors repaint an author background with the page color, which would leave the bar and its track
+       invisible. The track is outlined in the person's text color and keeps their page color inside; a system color
+       such as Highlight is kept, so the bar needs nothing more. */
+    @media (forced-colors: active) {
+      [part='track'] {
+        box-sizing: border-box;
+        border: 1px solid CanvasText;
+      }
+
+      [part='bar'] {
+        background: Highlight;
       }
     }
 

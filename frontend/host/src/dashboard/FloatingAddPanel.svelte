@@ -3,6 +3,8 @@ import {scrollbar} from '@mndw/ui-svelte';
 import {appState} from '../state/app.svelte.js';
 import {hostT} from '../services/host-i18n.svelte.js';
 import {getHostServices} from '../host-services-context.js';
+import ItemIcon from '../components/item-icon/ItemIcon.svelte';
+import {pluginIconSource} from '../runtime/plugin-icons.js';
 import {getPluginManifestPresentation} from '../services/plugin-catalog.service.js';
 
 interface Props {
@@ -58,7 +60,13 @@ function getWidgetAccessibleName(label: string, description: string | undefined)
         aria-label={getWidgetAccessibleName(item.label, item.description)}
         onclick={() => addWidget(widget.entry.name)}
       >
-        <span class="mndw-floating-panel__label">{item.label}</span>
+        <span class="mndw-floating-panel__label">
+          <ItemIcon
+            id="plugin:{widget.entry.name}"
+            source={pluginIconSource(widget.entry)}
+          />
+          {item.label}
+        </span>
         {#if item.description}
           <span class="mndw-floating-panel__description">{item.description}</span>
         {/if}

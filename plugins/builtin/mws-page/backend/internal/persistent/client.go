@@ -7,19 +7,23 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"mndw.local/eventsock"
 	"mndw.local/rcisock"
 )
 
 const maxRecentTargetDiagnostics = 64
 const defaultSessionRetention = 3 * time.Minute
 const maxConsecutiveCallTimeouts = 3
+const minimumEventProbeInterval = 5 * time.Second
 
 var ErrNoSession = errors.New("persistent RCI session unavailable")
+var errPollTargetPaused = errors.New("persistent target poll paused")
 
 type Target struct {
 	Identity        string `json:"identity"`
@@ -56,6 +60,7 @@ type TelemetryPoll func(context.Context, Target, Requester) error
 
 type Config struct {
 	Path             string
+	EventSocket      string
 	PluginID         string
 	PollInterval     time.Duration
 	RetryDelay       time.Duration
@@ -66,6 +71,7 @@ type Config struct {
 	Dial             func(context.Context) (net.Conn, error)
 	TelemetryPoll    TelemetryPoll
 	Now              Clock
+	eventRunner      eventStreamRunner
 }
 
 type Client struct {
@@ -89,11 +95,35 @@ type sessionState struct {
 	powerReadAt time.Time
 }
 
+type pollingRequester struct {
+	requester Requester
+	store     *targetStore
+	identity  string
+}
+
+func (requester pollingRequester) Do(ctx context.Context, request Request) (Response, error) {
+	if requester.store.paused(requester.identity) {
+		return Response{}, errPollTargetPaused
+	}
+
+	response, err := requester.requester.Do(ctx, request)
+
+	if requester.store.paused(requester.identity) {
+		return Response{}, errPollTargetPaused
+	}
+
+	return response, err
+}
+
 func (state sessionState) visible() bool {
 	return state.live || state.misses >= 2
 }
 
 func New(config Config) *Client {
+	if config.EventSocket == "" {
+		config.EventSocket = os.Getenv("MNDW_EVENTS_SOCKET")
+	}
+
 	if config.Now == nil {
 		config.Now = WallClock
 	}
@@ -286,84 +316,335 @@ func (c *Client) updateTargets(targets []Target) error {
 func (c *Client) pollLoop(ctx context.Context, rpc *rcisock.Client) error {
 	pollCtx, cancel := context.WithCancel(ctx)
 	var workers sync.WaitGroup
+	eventUpdates := make(chan eventSignal, 256)
+	var eventCancel context.CancelFunc
+	var eventDone <-chan struct{}
+
+	if c.config.EventSocket != "" {
+		eventCtx, stopEventContext := context.WithCancel(pollCtx)
+		eventCancel = stopEventContext
+		done := make(chan struct{})
+		eventDone = done
+		runner := c.config.eventRunner
+
+		if runner == nil {
+			runner = runEventStream
+		}
+
+		callbacks := eventStreamCallbacks{
+			onEvent: func(event eventsock.Event) {
+				select {
+				case eventUpdates <- eventSignal{kind: eventSignalEvent, event: event}:
+				case <-eventCtx.Done():
+				}
+			},
+			onResync: func() {
+				select {
+				case eventUpdates <- eventSignal{kind: eventSignalResync}:
+				case <-eventCtx.Done():
+				}
+			},
+			onState: func(connected bool) {
+				if connected {
+					return
+				}
+
+				select {
+				case eventUpdates <- eventSignal{kind: eventSignalStopped}:
+				case <-eventCtx.Done():
+				}
+			},
+		}
+
+		go func() {
+			defer close(done)
+
+			defer callbacks.onState(false)
+
+			runner(eventCtx, c.config.EventSocket, callbacks)
+		}()
+	}
 
 	defer func() {
 		cancel()
+
+		if eventCancel != nil {
+			eventCancel()
+			<-eventDone
+		}
+
 		workers.Wait()
 	}()
 
 	var runningMu sync.Mutex
 	running := make(map[string]bool)
 	failures := make(chan error, 1)
+	workerFinished := make(chan struct{}, 1)
 	var rr roundRobin
 	var round []Target
+	eventTimer := time.NewTimer(time.Hour)
 
-	for {
-		if pollCtx.Err() != nil {
-			return pollCtx.Err()
+	eventTimer.Stop()
+
+	var eventTicks <-chan time.Time
+	pendingEventPolls := make(map[string]time.Time)
+	lastEventPoll := make(map[string]time.Time)
+	refreshTargetsPending := false
+
+	stopEventTimer := func() {
+		if !eventTimer.Stop() {
+			select {
+			case <-eventTimer.C:
+			default:
+			}
 		}
 
-		if rr.atRoundStart() {
-			frame, err := c.dispatch.callFrame(pollCtx, rpc, rcisock.RequestFrame{Op: "targets"})
-			if err != nil {
-				if pollCtx.Err() == nil {
-					c.recordError(DiagnosticError{Phase: "targets", Code: "TARGETS_REQUEST_FAILED", Message: "target enumeration request failed"})
+		eventTicks = nil
+	}
+
+	defer stopEventTimer()
+
+	startPoll := func(target Target) bool {
+		runningMu.Lock()
+
+		if running[target.Identity] || c.store.paused(target.Identity) {
+			runningMu.Unlock()
+
+			return false
+		}
+
+		running[target.Identity] = true
+
+		workers.Add(1)
+		runningMu.Unlock()
+
+		go func(target Target, slotAt time.Time) {
+			defer workers.Done()
+
+			defer func() {
+				runningMu.Lock()
+				delete(running, target.Identity)
+				runningMu.Unlock()
+
+				select {
+				case workerFinished <- struct{}{}:
+				default:
 				}
+			}()
 
-				return err
+			if err := c.pollTarget(pollCtx, rpc, target, slotAt); err != nil {
+				select {
+				case failures <- err:
+				default:
+				}
+			}
+		}(target, c.now())
+
+		return true
+	}
+
+	queueEventPoll := func(identity string) {
+		if _, ok := c.store.eventTarget(identity); !ok {
+			return
+		}
+
+		due := c.now()
+
+		if last := lastEventPoll[identity]; !last.IsZero() {
+			next := last.Add(minimumEventProbeInterval)
+
+			if next.After(due) {
+				due = next
+			}
+		}
+
+		if pending, ok := pendingEventPolls[identity]; !ok || due.Before(pending) {
+			pendingEventPolls[identity] = due
+		}
+	}
+
+	resetEventTimer := func() {
+		stopEventTimer()
+
+		var next time.Time
+
+		for identity, due := range pendingEventPolls {
+			runningMu.Lock()
+
+			isRunning := running[identity]
+
+			runningMu.Unlock()
+
+			if isRunning {
+				continue
 			}
 
-			if err := c.updateTargets(convertTargets(frame.Targets)); err != nil {
-				c.recordError(DiagnosticError{Phase: "targets", Code: "INVALID_TARGETS", Message: "target enumeration response invalid"})
+			if next.IsZero() || due.Before(next) {
+				next = due
+			}
+		}
 
-				return err
+		if next.IsZero() {
+			return
+		}
+
+		wait := next.Sub(c.now())
+
+		if wait < 0 {
+			wait = 0
+		}
+
+		eventTimer.Reset(wait)
+
+		eventTicks = eventTimer.C
+	}
+
+	dispatchEventPolls := func() {
+		identities := make([]string, 0, len(pendingEventPolls))
+
+		for identity := range pendingEventPolls {
+			identities = append(identities, identity)
+		}
+
+		sort.Strings(identities)
+
+		now := c.now()
+
+		for _, identity := range identities {
+			due := pendingEventPolls[identity]
+
+			if due.After(now) {
+				continue
 			}
 
-			c.recordTargets()
+			target, ok := c.store.eventTarget(identity)
 
-			round = c.store.identities()
+			if !ok {
+				delete(pendingEventPolls, identity)
+
+				continue
+			}
+
+			if startPoll(target) {
+				delete(pendingEventPolls, identity)
+
+				lastEventPoll[identity] = now
+			}
+		}
+
+		resetEventTimer()
+	}
+
+	refreshTargetList := func(updateRound, prioritizeNew bool) error {
+		before := c.store.targetIdentities()
+		frame, err := c.dispatch.callFrame(pollCtx, rpc, rcisock.RequestFrame{Op: "targets"})
+
+		if err != nil {
+			if pollCtx.Err() == nil {
+				c.recordError(DiagnosticError{Phase: "targets", Code: "TARGETS_REQUEST_FAILED", Message: "target enumeration request failed"})
+			}
+
+			return err
+		}
+
+		if err := c.updateTargets(convertTargets(frame.Targets)); err != nil {
+			c.recordError(DiagnosticError{Phase: "targets", Code: "INVALID_TARGETS", Message: "target enumeration response invalid"})
+
+			return err
+		}
+
+		c.recordTargets()
+
+		if prioritizeNew {
+			identities := c.store.targetIdentities()
+			added := make([]string, 0)
+
+			for identity := range identities {
+				if _, existed := before[identity]; !existed {
+					added = append(added, identity)
+				}
+			}
+
+			sort.Strings(added)
+
+			for _, identity := range added {
+				queueEventPoll(identity)
+			}
+		}
+
+		if updateRound {
+			round = c.store.roundTargets()
 
 			sort.Slice(round, func(left, right int) bool {
 				return round[left].Identity < round[right].Identity
 			})
 		}
 
+		return nil
+	}
+
+	handleSignal := func(signal eventSignal) {
+		switch signal.kind {
+		case eventSignalStopped:
+			c.store.resumeAll()
+
+			clear(pendingEventPolls)
+
+			refreshTargetsPending = false
+
+			stopEventTimer()
+		case eventSignalResync:
+			for _, identity := range c.store.resumeAll() {
+				queueEventPoll(identity)
+			}
+		case eventSignalEvent:
+			effect := applyMwsEvent(c.store, signal.event)
+
+			if effect.refresh {
+				refreshTargetsPending = true
+			}
+
+			for _, identity := range effect.identities {
+				queueEventPoll(identity)
+			}
+		}
+	}
+	drainSignals := func() {
+
+		for {
+			select {
+			case signal := <-eventUpdates:
+				handleSignal(signal)
+			default:
+				return
+			}
+		}
+	}
+
+	for {
+		if pollCtx.Err() != nil {
+			return pollCtx.Err()
+		}
+
+		drainSignals()
+
+		regularRoundStart := rr.atRoundStart()
+
+		if refreshTargetsPending || regularRoundStart {
+			prioritizeNew := refreshTargetsPending
+			refreshTargetsPending = false
+
+			if err := refreshTargetList(regularRoundStart, prioritizeNew); err != nil {
+				return err
+			}
+		}
+
+		dispatchEventPolls()
+
 		index, delay, ok := rr.next(len(round), c.pace.Interval())
-		slotAt := c.now()
 
 		if ok {
-			target := round[index]
-
-			runningMu.Lock()
-
-			alreadyRunning := running[target.Identity]
-
-			if !alreadyRunning {
-				running[target.Identity] = true
-
-				workers.Add(1)
-			}
-
-			runningMu.Unlock()
-
-			if !alreadyRunning {
-				go func() {
-					defer workers.Done()
-
-					defer func() {
-						runningMu.Lock()
-						delete(running, target.Identity)
-						runningMu.Unlock()
-					}()
-
-					if err := c.pollTarget(pollCtx, rpc, target, slotAt); err != nil {
-						select {
-						case failures <- err:
-						default:
-						}
-					}
-				}()
-			}
+			startPoll(round[index])
 		}
 
 		slotWait := newSlotWait(time.Now(), delay)
@@ -388,6 +669,28 @@ func (c *Client) pollLoop(ctx context.Context, rpc *rcisock.Client) error {
 				return err
 			case <-timer.C:
 				waiting = false
+			case signal := <-eventUpdates:
+				handleSignal(signal)
+				drainSignals()
+
+				if refreshTargetsPending {
+					timer.Stop()
+
+					prioritizeNew := refreshTargetsPending
+					refreshTargetsPending = false
+
+					if err := refreshTargetList(rr.atRoundStart(), prioritizeNew); err != nil {
+						return err
+					}
+
+					timer.Reset(slotWait.reschedule(time.Now(), slotFor(c.pace.Interval(), len(round))))
+				}
+
+				dispatchEventPolls()
+			case <-eventTicks:
+				dispatchEventPolls()
+			case <-workerFinished:
+				dispatchEventPolls()
 			case <-c.pace.Wake():
 				timer.Reset(slotWait.reschedule(time.Now(), slotFor(c.pace.Interval(), len(round))))
 			}
@@ -396,7 +699,20 @@ func (c *Client) pollLoop(ctx context.Context, rpc *rcisock.Client) error {
 }
 
 func (c *Client) pollTarget(ctx context.Context, rpc *rcisock.Client, target Target, slotAt time.Time) error {
-	response, err := c.dispatch.call(ctx, rpc, target.Identity, Request{Method: "GET", Path: "rci/show/version"})
+	if c.store.paused(target.Identity) {
+		return nil
+	}
+
+	requester := pollingRequester{
+		requester: rpcRequester{dispatch: c.dispatch, rpc: rpc, target: target.Identity},
+		store:     c.store,
+		identity:  target.Identity,
+	}
+	response, err := requester.Do(ctx, Request{Method: "GET", Path: "rci/show/version"})
+
+	if c.store.paused(target.Identity) {
+		return nil
+	}
 
 	if ctx.Err() != nil {
 		return nil
@@ -421,10 +737,12 @@ func (c *Client) pollTarget(ctx context.Context, rpc *rcisock.Client, target Tar
 		return nil
 	}
 
-	requester := rpcRequester{dispatch: c.dispatch, rpc: rpc, target: target.Identity}
-
 	if c.config.TelemetryPoll != nil {
 		err := c.config.TelemetryPoll(ctx, target, requester)
+
+		if c.store.paused(target.Identity) {
+			return nil
+		}
 
 		if ctx.Err() != nil {
 			return nil
@@ -452,6 +770,10 @@ func (c *Client) pollTarget(ctx context.Context, rpc *rcisock.Client, target Tar
 		return nil
 	}
 
+	if c.store.paused(target.Identity) {
+		return nil
+	}
+
 	if c.store.powerDue(target.Identity, slotAt, powerReadInterval) {
 		c.pollInterfacePower(ctx, requester, target, slotAt)
 	}
@@ -470,7 +792,17 @@ func (c *Client) RefreshPower(ctx context.Context, identity string) {
 		return
 	}
 
-	c.pollInterfacePower(ctx, sendRequester{dispatch: c.dispatch, target: identity}, Target{Identity: identity}, at)
+	if c.store.paused(identity) {
+		return
+	}
+
+	requester := pollingRequester{
+		requester: sendRequester{dispatch: c.dispatch, target: identity},
+		store:     c.store,
+		identity:  identity,
+	}
+
+	c.pollInterfacePower(ctx, requester, Target{Identity: identity}, at)
 }
 
 func isConnectionFailure(err error) bool {

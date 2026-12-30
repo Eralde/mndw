@@ -1,24 +1,25 @@
 import {readFileSync, readdirSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {describe, expect, it} from 'vitest';
+import {DuplicateJsonKeyError, parseJsonDocument} from './json-document.js';
 import {ManifestValidationError, validateManifest} from './manifest-validator.js';
 import {createManifestSchemaDocument} from './scripts/manifest-schema-document.js';
 
 const fixturesRoot = resolve(import.meta.dirname, '..', '..', 'sdk', 'fixtures', 'manifests');
 
-const loadFixtures = (kind: 'valid' | 'invalid'): Array<{name: string; data: unknown}> => {
+const loadFixtures = (kind: 'valid' | 'invalid'): Array<{name: string; text: string}> => {
   const directory = resolve(fixturesRoot, kind);
 
   return readdirSync(directory)
     .filter((file) => file.endsWith('.json'))
     .sort()
     .map((file) => {
-      return {name: file, data: JSON.parse(readFileSync(resolve(directory, file), 'utf8'))};
+      return {name: file, text: readFileSync(resolve(directory, file), 'utf8')};
     });
 };
 
 const loadFixture = (kind: 'valid' | 'invalid', name: string): unknown => {
-  return JSON.parse(readFileSync(resolve(fixturesRoot, kind, name), 'utf8'));
+  return parseJsonDocument(readFileSync(resolve(fixturesRoot, kind, name), 'utf8'), name);
 };
 
 const testPageWidgetFixtures = (): void => {
@@ -77,12 +78,35 @@ describe('manifest fixture corpus', () => {
     expect(invalidFixtures.length).toBeGreaterThanOrEqual(20);
   });
 
-  it.each(validFixtures)('accepts valid/$name', ({data}) => {
-    expect(() => validateManifest(data)).not.toThrow();
+  it.each(validFixtures)('accepts valid/$name', ({name, text}) => {
+    expect(() => validateManifest(parseJsonDocument(text, name))).not.toThrow();
   });
 
-  it.each(invalidFixtures)('rejects invalid/$name', ({data}) => {
+  it.each(invalidFixtures)('rejects invalid/$name', ({name, text}) => {
+    let data: unknown;
+
+    try {
+      data = parseJsonDocument(text, name);
+    } catch (error) {
+      expect(error).toBeInstanceOf(SyntaxError);
+
+      return;
+    }
+
     expect(() => validateManifest(data)).toThrow(ManifestValidationError);
+  });
+
+  it('rejects the repeated-label fixture only for its repeated key', () => {
+    const text = readFileSync(resolve(fixturesRoot, 'invalid', 'repeated-label.json'), 'utf8');
+
+    expect(() => parseJsonDocument(text, 'manifest.json')).toThrow(DuplicateJsonKeyError);
+
+    const singleLabel = text.replace(
+      '  "label": "Repeated label",\n  "label": "Repeated label",',
+      '  "label": "Repeated label",',
+    );
+
+    expect(() => validateManifest(parseJsonDocument(singleLabel, 'manifest.json'))).not.toThrow();
   });
 
   testPageWidgetFixtures();
@@ -656,5 +680,39 @@ describe('strict manifest fields', () => {
         expect(pageWidgetProperties.size).toMatchObject({type: 'object', additionalProperties: false});
       }
     }
+  });
+});
+
+describe('backend route key spelling', () => {
+  const routeManifest = (extra: Record<string, unknown> = {}) => ({
+    manifestVersion: 1,
+    name: 'route-key-spelling',
+    version: '1.0.0',
+    type: 'page',
+    label: 'Route key spelling',
+    entry: 'index.js',
+    route: '/route-key-spelling',
+    backend: {
+      kind: 'service',
+      protocolVersion: 1,
+      command: 'backend/server',
+      routes: [{id: 'status', transport: 'http', method: 'GET', path: 'status', ...extra}],
+    },
+  });
+
+  it('refuses a known route field with different case', () => {
+    expect(() => validateManifest(routeManifest({Access: 'public'})))
+      .toThrow('backend.routes.0.Access: uses the wrong case; use "access"');
+  });
+
+  it('matches Go simple folding for the long s', () => {
+    expect(() => validateManifest(routeManifest({'acceſs': 'public'})))
+      .toThrow('backend.routes.0.acceſs: uses the wrong case; use "access"');
+  });
+
+  it('keeps an unknown route field with the Kelvin sign ignored', () => {
+    const manifest = validateManifest(routeManifest({'pathK': 'ignored'}));
+
+    expect(manifest.backend?.routes[0]).not.toHaveProperty('pathK');
   });
 });

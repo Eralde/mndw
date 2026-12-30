@@ -820,31 +820,19 @@ func noCapabilityManifest(name string) string {
 func installCapabilityPlugin(t *testing.T, srv *httptest.Server, name string) {
 	t.Helper()
 
-	resp := upload(t, srv, makeZip(t, map[string]string{
+	uploadAndApprove(t, srv, makeZip(t, map[string]string{
 		"manifest.json": capabilityManifest(name),
 		"index.js":      "x",
-	}))
-
-	defer closeTestBody(t, resp.Body)
-
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("capability plugin upload status = %d", resp.StatusCode)
-	}
+	}), name)
 }
 
 func installNoCapabilityPlugin(t *testing.T, srv *httptest.Server, name string) {
 	t.Helper()
 
-	resp := upload(t, srv, makeZip(t, map[string]string{
+	uploadAndApprove(t, srv, makeZip(t, map[string]string{
 		"manifest.json": noCapabilityManifest(name),
 		"index.js":      "x",
-	}))
-
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("no-capability plugin upload status = %d", resp.StatusCode)
-	}
+	}), name)
 }
 
 func postCapability(t *testing.T, srv *httptest.Server, name, capability string, enabled bool) *http.Response {
@@ -1035,41 +1023,6 @@ const serviceBackendManifest = `{
   }
 }`
 
-func TestUploadNoBackendInstallsDirectly(t *testing.T) {
-	srv, cfg := newTestServer(t)
-
-	resp := upload(t, srv, makeZip(t, map[string]string{
-		"manifest.json": noBackendManifest,
-		"index.js":      "export function createInstance(){}",
-	}))
-
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("status = %d, want 201", resp.StatusCode)
-	}
-
-	entries := listPlugins(t, srv, "/api/mgmt/list")
-	e, ok := findEntry(entries, "hello")
-
-	if !ok {
-		t.Fatalf("hello not in list")
-	}
-
-	if e.Approval != state.ApprovalApproved || !e.Enabled {
-		t.Errorf("no-backend plugin should be approved+enabled, got approval=%s enabled=%v", e.Approval, e.Enabled)
-	}
-
-	// Files must have moved out of staging into user-plugins.
-	if _, err := os.Stat(filepath.Join(cfg.UserPluginsDir, "hello", "index.js")); err != nil {
-		t.Errorf("expected installed file in user-plugins: %v", err)
-	}
-
-	if _, err := os.Stat(filepath.Join(cfg.StagingDir, "hello")); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("staging should be empty after direct install")
-	}
-}
-
 func TestUploadBackendPendingThenApprove(t *testing.T) {
 	srv, cfg := newTestServer(t)
 
@@ -1196,9 +1149,9 @@ func TestDenyDoesNotReconcileCapability(t *testing.T) {
 func TestDeleteInstalledPlugin(t *testing.T) {
 	srv, cfg := newTestServer(t)
 
-	upload(t, srv, makeZip(t, map[string]string{
+	uploadAndApprove(t, srv, makeZip(t, map[string]string{
 		"manifest.json": noBackendManifest, "index.js": "x",
-	})).Body.Close()
+	}), "hello")
 
 	del := postName(t, srv, "/api/mgmt/delete", "hello")
 
@@ -1220,16 +1173,10 @@ func TestDeleteInstalledPlugin(t *testing.T) {
 func TestDeleteRemovesOnlyPluginBackups(t *testing.T) {
 	srv, cfg := newTestServer(t)
 
-	initial := upload(t, srv, makeZip(t, map[string]string{
+	uploadAndApprove(t, srv, makeZip(t, map[string]string{
 		"manifest.json": noBackendManifest,
 		"index.js":      "x",
-	}))
-
-	initial.Body.Close()
-
-	if initial.StatusCode != http.StatusCreated {
-		t.Fatalf("upload status = %d, want 201", initial.StatusCode)
-	}
+	}), "hello")
 
 	for _, name := range []string{
 		"hello.previous-1.0.0",
@@ -1277,16 +1224,10 @@ func TestDeleteSucceedsWhenBackupRemovalFails(t *testing.T) {
 	srv, store, handler, cfg := newLifecycleHarness(t, runtime, nil)
 	runtime.store = store
 
-	initial := upload(t, srv, makeZip(t, map[string]string{
+	uploadAndApprove(t, srv, makeZip(t, map[string]string{
 		"manifest.json": noBackendManifest,
 		"index.js":      "x",
-	}))
-
-	initial.Body.Close()
-
-	if initial.StatusCode != http.StatusCreated {
-		t.Fatalf("upload status = %d, want 201", initial.StatusCode)
-	}
+	}), "hello")
 
 	record, ok := store.Get("hello")
 
@@ -1356,9 +1297,9 @@ func TestDeleteSucceedsWhenBackupRemovalFails(t *testing.T) {
 func TestDeleteStalePluginRecordAfterFilesDisappear(t *testing.T) {
 	srv, cfg := newTestServer(t)
 
-	upload(t, srv, makeZip(t, map[string]string{
+	uploadAndApprove(t, srv, makeZip(t, map[string]string{
 		"manifest.json": noBackendManifest, "index.js": "x",
-	})).Body.Close()
+	}), "hello")
 
 	if err := os.RemoveAll(filepath.Join(cfg.UserPluginsDir, "hello")); err != nil {
 		t.Fatal(err)
@@ -1377,7 +1318,7 @@ func TestDeleteStalePluginRecordAfterFilesDisappear(t *testing.T) {
 	}
 }
 
-func TestRegistryInstallCarriesOriginForInstalledAndPendingPlugins(t *testing.T) {
+func TestRegistryInstallCarriesOriginForPluginsWithAndWithoutBackend(t *testing.T) {
 	keyID := "0123456789abcdef"
 	tests := []struct {
 		name   string
@@ -1385,12 +1326,12 @@ func TestRegistryInstallCarriesOriginForInstalledAndPendingPlugins(t *testing.T)
 		status int
 	}{
 		{
-			name:   "installed",
+			name:   "no backend",
 			files:  map[string]string{"manifest.json": noBackendManifest, "index.js": "x"},
-			status: http.StatusCreated,
+			status: http.StatusAccepted,
 		},
 		{
-			name: "pending approval",
+			name: "backend",
 			files: map[string]string{
 				"manifest.json":  serviceBackendManifest,
 				"index.js":       "x",
@@ -1738,9 +1679,9 @@ func TestApproveUnknownPlugin(t *testing.T) {
 func TestApproveNonPendingConflicts(t *testing.T) {
 	srv, _ := newTestServer(t)
 
-	upload(t, srv, makeZip(t, map[string]string{"manifest.json": noBackendManifest, "index.js": "x"})).Body.Close()
+	uploadAndApprove(t, srv, makeZip(t, map[string]string{"manifest.json": noBackendManifest, "index.js": "x"}), "hello")
 
-	// hello is approved (no backend); approving again is a conflict.
+	// hello is approved by now; approving again is a conflict.
 	resp := postName(t, srv, "/api/mgmt/approve", "hello")
 
 	defer resp.Body.Close()

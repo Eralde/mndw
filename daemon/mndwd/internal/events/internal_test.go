@@ -17,6 +17,14 @@ func stringPointer(value string) *string {
 	return &value
 }
 
+func int64Pointer(value int64) *int64 {
+	return &value
+}
+
+func boolPointer(value bool) *bool {
+	return &value
+}
+
 func TestInternalPublisherEmitsTypedPayloads(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -28,6 +36,15 @@ func TestInternalPublisherEmitsTypedPayloads(t *testing.T) {
 			name: "plugin installed", topic: contractEvents.TopicPluginInstalled, payload: `{"name":"demo","version":"1.2.3"}`,
 			publish: func(p *InternalPublisher) error {
 				return p.PublishPluginInstalled(contractEvents.PluginInstalledPayload{Name: "demo", Version: "1.2.3"})
+			},
+		},
+		{
+			name: "plugin updated", topic: contractEvents.TopicPluginInstalled,
+			payload: `{"name":"demo","version":"2.0.0","previous_version":"1.2.3"}`,
+			publish: func(p *InternalPublisher) error {
+				return p.PublishPluginInstalled(contractEvents.PluginInstalledPayload{
+					Name: "demo", Version: "2.0.0", PreviousVersion: stringPointer("1.2.3"),
+				})
 			},
 		},
 		{
@@ -55,9 +72,21 @@ func TestInternalPublisherEmitsTypedPayloads(t *testing.T) {
 			},
 		},
 		{
-			name: "daemon started", topic: contractEvents.TopicDaemonStarted, payload: `{"version":"2.0.0","uptime_ms":12}`,
+			name: "plugin stopped after failure", topic: contractEvents.TopicPluginStopped,
+			payload: `{"name":"demo","reason":"failed","error":"exit status 1"}`,
 			publish: func(p *InternalPublisher) error {
-				return p.PublishDaemonStarted(contractEvents.DaemonStartedPayload{Version: "2.0.0", UptimeMs: 12})
+				return p.PublishPluginStopped(contractEvents.PluginStoppedPayload{
+					Name: "demo", Reason: "failed", Error: stringPointer("exit status 1"),
+				})
+			},
+		},
+		{
+			name: "daemon started", topic: contractEvents.TopicDaemonStarted,
+			payload: `{"version":"2.0.0","device_uptime_ms":12,"device_rebooted":true}`,
+			publish: func(p *InternalPublisher) error {
+				return p.PublishDaemonStarted(contractEvents.DaemonStartedPayload{
+					Version: "2.0.0", DeviceUptimeMs: int64Pointer(12), DeviceRebooted: boolPointer(true),
+				})
 			},
 		},
 		{

@@ -1,7 +1,7 @@
 import {describe, expect, it, vi} from 'vitest';
 
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
-import {expectedStateReached, reconcile} from './reconcile.js';
+import {expectedStateReached, reconcile, reconcileRefusedDelete} from './reconcile.js';
 import {withPendingUpdate} from '../../../testing/plugin-update.js';
 
 const backend = {routes: {}};
@@ -21,6 +21,24 @@ function plugin(overrides: Partial<PluginListEntry> = {}): PluginListEntry {
     ...overrides,
   } as PluginListEntry;
 }
+
+describe('reconciling the delete of a refused plugin', () => {
+  it('is settled only when the refused list no longer names the plugin', async () => {
+    const listRefused = vi.fn()
+      .mockResolvedValueOnce([{name: 'old-widget'}])
+      .mockResolvedValueOnce([{name: 'other'}]);
+
+    await expect(reconcileRefusedDelete('old-widget', listRefused, {polls: 3, intervalMs: 0})).resolves.toBe('ok');
+    expect(listRefused).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves a finishing notice while the plugin is still refused', async () => {
+    const listRefused = vi.fn().mockResolvedValue([{name: 'old-widget'}]);
+
+    await expect(reconcileRefusedDelete('old-widget', listRefused, {polls: 2, intervalMs: 0}))
+      .resolves.toBe('notice-finishing');
+  });
+});
 
 describe('plugin lifecycle reconciliation', () => {
   it('recognizes an ambiguous delete once the entry is absent', async () => {

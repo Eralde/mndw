@@ -123,10 +123,14 @@
   border-top: var(--mndw-border-w) solid var(--mndw-border);
 }
 
+.node-summary-table th.node-summary-number,
+.node-summary-table td.node-summary-number {
+  text-align: right;
+}
+
 .node-summary-table td.node-summary-number {
   font: var(--mndw-type-body);
   font-family: var(--mndw-font-mono);
-  text-align: right;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }

@@ -185,7 +185,7 @@ export const MNDW_SCALE = {
   },
   "aliases": {
     "scrollbarTrack": "var(--mndw-surface)",
-    "scrollbarThumb": "var(--mndw-accent)",
+    "scrollbarThumb": "var(--mndw-border)",
     "scrollbarThumbHover": "var(--mndw-accent-hover)",
     "shadow1": "0 1px 2px var(--mndw-shadow-color)",
     "shadow2": "0 8px 24px var(--mndw-shadow-color)"

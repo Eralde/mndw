@@ -275,6 +275,42 @@ describe('buildVersionEntry catalog texts', () => {
   });
 });
 
+describe('buildVersionEntry with an icon', () => {
+  const ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24z"/></svg>';
+  const iconManifest = {...DEFAULT_MANIFEST, icon: 'assets/icon.svg'};
+  const iconArchive = (options: ArchiveOptions): Parameters<typeof buildVersionEntry>[0][number] => {
+    return archive('icon.zip', zipFiles(frontendFiles({manifest: iconManifest, ...options})));
+  };
+
+  it('is refused when the archive was built for mndw 0.8, and says to raise @mndw/sdk', () => {
+    const built = iconArchive({sdkVersion: '0.8.1', extra: {'assets/icon.svg': ICON_SVG}});
+
+    expect(() => buildVersionEntry([built])).toThrow(
+      /Archive icon\.zip: manifest\.json names an icon \("assets\/icon\.svg"\).*mndw 0\.8.*Raise @mndw\/sdk to 0\.9/u,
+    );
+  });
+
+  it.each(['0.9.0', '1.0.0'])('is accepted when the archive was built with @mndw/sdk %s', (sdkVersion) => {
+    const built = iconArchive({sdkVersion, extra: {'assets/icon.svg': ICON_SVG}});
+
+    expect(buildVersionEntry([built]).mndw).toBe(sdkVersion === '0.9.0' ? '0.9' : '1');
+  });
+
+  it('is refused when the archive lacks the icon file', () => {
+    expect(() => buildVersionEntry([iconArchive({sdkVersion: '0.9.0'})])).toThrow(
+      /missing the icon file "assets\/icon\.svg".*Build the archive again/u,
+    );
+  });
+
+  it('is refused when the icon file fails the check the device runs', () => {
+    const script = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><script/></svg>';
+
+    expect(() => buildVersionEntry([iconArchive({sdkVersion: '0.9.0', extra: {'assets/icon.svg': script}})])).toThrow(
+      /Icon "assets\/icon\.svg" \(the "icon" of manifest\.json\) has an element an icon cannot use/u,
+    );
+  });
+});
+
 describe('buildVersionEntry validation', () => {
   it('refuses archives with different plugin names or versions', () => {
     const first = archive('first.zip', zipFiles(frontendFiles()));
@@ -348,6 +384,50 @@ describe('buildVersionEntry validation', () => {
     expect(() => buildVersionEntry([archive('missing-catalog.zip', zipFiles(files))])).toThrow(
       /missing catalog i18n\/ru\.json for locale ru/,
     );
+  });
+});
+
+describe('buildVersionEntry repeated JSON members', () => {
+  it('refuses a repeated key in an archive manifest before building its entry', () => {
+    const files = frontendFiles();
+
+    files['manifest.json'] = JSON.stringify(DEFAULT_MANIFEST).replace(
+      '"name":"sample-widget"',
+      '"name":"sample-widget","name":"sample-widget"',
+    );
+
+    expect(() => buildVersionEntry([archive('duplicate-manifest.zip', zipFiles(files))]))
+      .toThrow('Archive duplicate-manifest.zip: manifest.json: "name" is written twice');
+  });
+
+  it('refuses repeated members in mndw-artifact.json', () => {
+    const files = frontendFiles();
+
+    files['mndw-artifact.json'] =
+      '{"schemaVersion":1,"schemaVersion":1,"plugin":"sample-widget","entry":"index.js","staticBackends":[]}';
+
+    expect(() => buildVersionEntry([archive('duplicate-artifact.zip', zipFiles(files))]))
+      .toThrow('Archive duplicate-artifact.zip: mndw-artifact.json: "schemaVersion" is written twice');
+  });
+
+  it('refuses a route field with the wrong case', () => {
+    const manifest = {
+      ...BACKEND_MANIFEST,
+      backend: {
+        ...(BACKEND_MANIFEST.backend as Record<string, unknown>),
+        routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state', Access: 'public'}],
+      },
+    };
+
+    expect(() =>
+      buildVersionEntry([archive(
+        'wrong-case-manifest.zip',
+        zipFiles(frontendFiles({manifest, extra: {'backend/sample-widget': '#!/bin/sh\nexit 0\n'}})),
+      )])
+    )
+      .toThrow(
+        'Archive wrong-case-manifest.zip: Invalid manifest for "sample-widget": backend.routes.0.Access: uses the wrong case; use "access"',
+      );
   });
 });
 

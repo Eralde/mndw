@@ -7,6 +7,7 @@ import type {MenuNavItem} from '../../../layout/menu/menu-store.svelte.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 import type {FocusTarget, MenuActions, RowControl} from './menu-actions.js';
 import {canMoveDown, canMoveUp, locateRow, moveTargets} from './menu-rows.js';
+import ItemIcon from '../../../components/item-icon/ItemIcon.svelte';
 import MenuIcon from './MenuIcon.svelte';
 
 interface Props {
@@ -181,6 +182,10 @@ function handleMoveTo(event: Event, id: string): void {
     {@render handle(row)}
     <div class="menu-row__main">
       {#if row.kind === 'item'}
+        <ItemIcon
+          id={row.id}
+          source={row.item.iconSource}
+        />
         <span class="menu-row__label">{row.item.label}</span>
         {#if !row.stored}
           <span class="menu-row__note">{hostT(`${T}entry-not-stored`)}</span>

@@ -9,6 +9,7 @@ import {hostT} from '../services/host-i18n.svelte.js';
 import {getHostServices} from '../host-services-context.js';
 import {HOST_PATHS} from '../router/host-routes.js';
 import {type MenuNavItem, getMenuNavItems} from './menu/menu-store.svelte.js';
+import ItemIcon from '../components/item-icon/ItemIcon.svelte';
 import MenuIcon from '../pages/settings/menu-editor/MenuIcon.svelte';
 import {type ResolvedGroup, type ResolvedItem, defaultMenuLayout, resolveMenu} from './menu/menu-layout.js';
 
@@ -137,6 +138,11 @@ $effect(() => {
       aria-current={isActive(row.item.route) ? 'page' : undefined}
       onclick={closeOnMobile}
     >
+      <ItemIcon
+        id={row.id}
+        source={row.item.iconSource}
+        active={!navInert}
+      />
       {row.item.label}
       {#if row.item.failed}
         <mndw-icon
@@ -215,6 +221,7 @@ $effect(() => {
       aria-current={isActive(HOST_PATHS.settings) ? 'page' : undefined}
       onclick={closeOnMobile}
     >
+      <ItemIcon id="host:settings" />
       {hostT('nav.settings')}
     </a>
   </div>
@@ -266,7 +273,6 @@ $effect(() => {
 .mndw-sidebar__warning {
   width: 1rem;
   height: 1rem;
-  margin-inline-start: 0.375rem;
   vertical-align: middle;
 }
 

@@ -21,16 +21,8 @@
           "const": "wan.connected"
         },
         "source": {
-          "anyOf": [
-            {
-              "type": "string",
-              "const": "hook"
-            },
-            {
-              "type": "string",
-              "const": "log"
-            }
-          ]
+          "type": "string",
+          "const": "hook"
         },
         "payload": {
           "type": "object",
@@ -87,16 +79,8 @@
           "const": "wan.disconnected"
         },
         "source": {
-          "anyOf": [
-            {
-              "type": "string",
-              "const": "hook"
-            },
-            {
-              "type": "string",
-              "const": "log"
-            }
-          ]
+          "type": "string",
+          "const": "hook"
         },
         "payload": {
           "type": "object",
@@ -138,16 +122,8 @@
           "const": "net.ip_changed"
         },
         "source": {
-          "anyOf": [
-            {
-              "type": "string",
-              "const": "hook"
-            },
-            {
-              "type": "string",
-              "const": "log"
-            }
-          ]
+          "type": "string",
+          "const": "hook"
         },
         "payload": {
           "type": "object",
@@ -510,16 +486,8 @@
           "const": "mws.extender_connected"
         },
         "source": {
-          "anyOf": [
-            {
-              "type": "string",
-              "const": "log"
-            },
-            {
-              "type": "string",
-              "const": "internal"
-            }
-          ]
+          "type": "string",
+          "const": "internal"
         },
         "payload": {
           "type": "object",
@@ -581,16 +549,8 @@
           "const": "mws.extender_disconnected"
         },
         "source": {
-          "anyOf": [
-            {
-              "type": "string",
-              "const": "log"
-            },
-            {
-              "type": "string",
-              "const": "internal"
-            }
-          ]
+          "type": "string",
+          "const": "internal"
         },
         "payload": {
           "type": "object",
@@ -1488,6 +1448,10 @@
             "version": {
               "type": "string",
               "minLength": 1
+            },
+            "previous_version": {
+              "type": "string",
+              "minLength": 1
             }
           },
           "required": [
@@ -1669,7 +1633,20 @@
             },
             "reason": {
               "type": "string",
-              "minLength": 1
+              "enum": [
+                "reconciled",
+                "removed",
+                "disabled",
+                "restarted",
+                "updated",
+                "shutdown",
+                "failed"
+              ]
+            },
+            "error": {
+              "type": "string",
+              "minLength": 1,
+              "description": "what ended the last try"
             }
           },
           "required": [
@@ -1715,15 +1692,17 @@
               "type": "string",
               "minLength": 1
             },
-            "uptime_ms": {
+            "device_uptime_ms": {
               "type": "integer",
               "minimum": 0,
               "maximum": 9007199254740991
+            },
+            "device_rebooted": {
+              "type": "boolean"
             }
           },
           "required": [
-            "version",
-            "uptime_ms"
+            "version"
           ],
           "additionalProperties": false
         }
@@ -1919,6 +1898,40 @@
         "payload"
       ],
       "additionalProperties": false
+    }
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "topic": {
+            "const": "plugin.stopped"
+          },
+          "payload": {
+            "properties": {
+              "reason": {
+                "const": "failed"
+              }
+            },
+            "required": [
+              "reason"
+            ]
+          }
+        },
+        "required": [
+          "topic",
+          "payload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "required": [
+              "error"
+            ]
+          }
+        }
+      }
     }
   ]
 }

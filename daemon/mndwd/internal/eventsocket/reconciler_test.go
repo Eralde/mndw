@@ -193,7 +193,7 @@ func TestReconcilerReopensSocketWhenGrantChanges(t *testing.T) {
 	}
 }
 
-func TestReconcilerOpensOnlyStandaloneEnabledServicesWithEventGrants(t *testing.T) {
+func TestReconcilerOpensEveryEnabledServiceKindWithEventGrants(t *testing.T) {
 	runtimeRoot := eventSocketTestDir(t)
 	reconciler := NewReconciler(runtimeRoot, events.NewBus(), nil)
 
@@ -201,19 +201,22 @@ func TestReconcilerOpensOnlyStandaloneEnabledServicesWithEventGrants(t *testing.
 
 	plugin := eventServicePlugin(t, "demo", []string{"events:wan"}, "", true)
 	disabled := eventServicePlugin(t, "disabled", []string{"events:wan"}, "", false)
-	hosted := eventServicePlugin(t, "hosted", []string{"events:wan"}, manifest.BackendRuntimeNativeGuest, true)
+	hostedLua := eventServicePlugin(t, "hosted-lua", []string{"events:wan"}, manifest.BackendRuntimeEmbeddedLua, true)
+	hostedGuest := eventServicePlugin(t, "hosted-guest", []string{"events:wan"}, manifest.BackendRuntimeNativeGuest, true)
 	withoutEvents := eventServicePlugin(t, "plain", []string{"exec:./probe"}, "", true)
 
-	reconciler.Reconcile([]*registry.Plugin{disabled, hosted, withoutEvents, plugin})
+	reconciler.Reconcile([]*registry.Plugin{disabled, hostedLua, hostedGuest, withoutEvents, plugin})
 
-	for _, skipped := range []*registry.Plugin{disabled, hosted, withoutEvents} {
+	for _, skipped := range []*registry.Plugin{disabled, withoutEvents} {
 		if _, err := os.Stat(eventSocketPath(runtimeRoot, skipped.Name)); !os.IsNotExist(err) {
 			t.Fatalf("socket opened for %q: %v", skipped.Name, err)
 		}
 	}
 
-	if _, err := os.Stat(eventSocketPath(runtimeRoot, plugin.Name)); err != nil {
-		t.Fatalf("socket missing for enabled standalone service with events grant: %v", err)
+	for _, opened := range []*registry.Plugin{plugin, hostedLua, hostedGuest} {
+		if _, err := os.Stat(eventSocketPath(runtimeRoot, opened.Name)); err != nil {
+			t.Fatalf("socket missing for enabled %q service with events grant: %v", opened.Name, err)
+		}
 	}
 }
 
@@ -504,18 +507,24 @@ func eventServicePlugin(t *testing.T, name string, capabilities []string, runtim
 	}
 
 	runtimeField := ""
+	command := "backend/server"
 
 	if runtime != "" {
 		runtimeField = fmt.Sprintf(",\"runtime\":%q", runtime)
 	}
 
+	if runtime == manifest.BackendRuntimeEmbeddedLua {
+		command = "backend/main.lua"
+	}
+
 	data := fmt.Sprintf(
-		`{"manifestVersion":1,"name":%q,"version":"1.0.0","type":"page","label":%q,"entry":"index.js","route":"/%s","capabilities":%s,"backend":{"kind":"service","protocolVersion":1%s,"command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`,
+		`{"manifestVersion":1,"name":%q,"version":"1.0.0","type":"page","label":%q,"entry":"index.js","route":"/%s","capabilities":%s,"backend":{"kind":"service","protocolVersion":1%s,"command":%q,"routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`,
 		name,
 		name,
 		name,
 		capabilityJSON,
 		runtimeField,
+		command,
 	)
 	parsed, err := manifest.Validate([]byte(data))
 	if err != nil {

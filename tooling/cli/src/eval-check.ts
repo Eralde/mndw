@@ -3,7 +3,7 @@ import {isAbsolute, join, relative, resolve, sep} from 'node:path';
 import type {Metafile} from 'esbuild';
 
 const REMOTE_ADDRESS = /^https?:\/\//;
-const SOURCE_FILE = /\.(?:[cm]?[jt]sx?|svelte|vue)$/;
+export const SOURCE_FILE = /\.(?:[cm]?[jt]sx?|svelte|vue)$/;
 
 // A `.` before `eval` is a method call on some object, not the global; bare `Function(...)` is not matched, so
 // lodash's `Function('return this')()` stays quiet. `(0, eval)()` and global-object `eval` calls are the global
@@ -63,7 +63,7 @@ export function fromAngularCache(pluginDir: string, cacheDir: string, path: stri
 }
 
 /** The input files esbuild kept code from; a bundled file that tree shaking dropped is not in the plugin. */
-function usedInputs(metafile: Metafile): Set<string> {
+export function usedInputs(metafile: Metafile): Set<string> {
   const used = new Set<string>();
 
   for (const output of Object.values(metafile.outputs)) {

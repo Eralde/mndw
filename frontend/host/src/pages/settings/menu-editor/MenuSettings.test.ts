@@ -324,7 +324,7 @@ describe('MenuSettings', () => {
 
   it('draws the icon of a group in its row and changes it from the dialog', async () => {
     const rowIcon = (): string | null | undefined =>
-      target.querySelector('[data-row-id="g-net"] .menu-row__main mndw-icon')?.getAttribute('name');
+      target.querySelector('[data-row-id="g-net"] .menu-row--group .menu-row__main mndw-icon')?.getAttribute('name');
 
     expect(rowIcon()).toBe('wifi');
 

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import {describe, expect, it} from 'vitest';
-import type {OverlayPlacement} from '@mndw/sdk';
+import type {OverlayLayerOptions, OverlayPlacement} from '@mndw/sdk';
 import {
   type AnchorRect,
   MOBILE_OVERLAY_MAX_WIDTH,
@@ -89,12 +89,12 @@ describe('shared positioning', () => {
     )).toBe(522);
   });
 
-  it('preserves overlay sizing resolution', () => {
+  it('resolves overlay sizing with the plugin\'s own limits kept', () => {
     expect(resolveSizing('modal', {kind: 'modal'})).toEqual({
       width: 'min(560px, calc(100vw - 32px))',
       height: undefined,
-      maxWidth: undefined,
-      maxHeight: 'calc(100vh - 32px)',
+      maxWidth: 'calc(100vw - 32px)',
+      maxHeight: 'calc(100dvh - 32px)',
     });
     expect(resolveSizing(
       'modal',
@@ -108,8 +108,64 @@ describe('shared positioning', () => {
     )).toEqual({
       width: '320px',
       height: '40vh',
-      maxWidth: '640px',
-      maxHeight: '80vh',
+      maxWidth: 'min(640px, calc(100vw - 32px))',
+      maxHeight: 'min(80vh, calc(100dvh - 32px))',
+    });
+  });
+
+  describe('a dialog is never larger than the viewport', () => {
+    it.each<[string, OverlayLayerOptions, ReturnType<typeof resolveSizing>]>([
+      [
+        'a drawer wider than the screen',
+        {kind: 'drawer', width: 960},
+        {width: '960px', height: '100%', maxWidth: '100vw', maxHeight: '100dvh'},
+      ],
+      [
+        'a drawer with a string width and its own limits',
+        {kind: 'drawer', width: '70rem', height: '3000px', maxWidth: 'calc(100vw - 4rem)', maxHeight: '90%'},
+        {width: '70rem', height: '3000px', maxWidth: 'min(calc(100vw - 4rem), 100vw)', maxHeight: 'min(90%, 100dvh)'},
+      ],
+      [
+        'a modal with a keyword limit',
+        {kind: 'modal', width: 'max-content', maxWidth: 'none', maxHeight: 'none'},
+        {width: 'max-content', height: undefined, maxWidth: 'calc(100vw - 32px)', maxHeight: 'calc(100dvh - 32px)'},
+      ],
+      [
+        'limits without a unit, which CSS rejects',
+        {kind: 'modal', width: 1400, maxWidth: '1400', maxHeight: '900'},
+        {width: '1400px', height: undefined, maxWidth: 'calc(100vw - 32px)', maxHeight: 'calc(100dvh - 32px)'},
+      ],
+      [
+        'limits in a length unit, also a zero length',
+        {kind: 'drawer', width: 100, maxWidth: '.5em', maxHeight: '0px'},
+        {width: '100px', height: '100%', maxWidth: 'min(.5em, 100vw)', maxHeight: 'min(0px, 100dvh)'},
+      ],
+      [
+        'a zero without a unit, which min() does not take',
+        {kind: 'drawer', width: 100, maxHeight: '0'},
+        {width: '100px', height: '100%', maxWidth: '100vw', maxHeight: '100dvh'},
+      ],
+      [
+        'a decimal percentage',
+        {kind: 'drawer', width: 100, maxWidth: '12.5%', maxHeight: '+10rem'},
+        {width: '100px', height: '100%', maxWidth: 'min(12.5%, 100vw)', maxHeight: 'min(+10rem, 100dvh)'},
+      ],
+    ])('%s', (_name, options, expected) => {
+      expect(resolveSizing(options.kind, options)).toEqual(expected);
+    });
+
+    it('leaves a sheet and other kinds as they are', () => {
+      expect(resolveSizing('drawer', {kind: 'drawer', width: 960}, true)).toEqual({
+        width: '100%',
+        height: 'auto',
+        maxHeight: '100dvh',
+      });
+      expect(resolveSizing('custom', {kind: 'custom', width: 960})).toEqual({
+        width: '960px',
+        height: undefined,
+        maxWidth: undefined,
+        maxHeight: undefined,
+      });
     });
   });
 

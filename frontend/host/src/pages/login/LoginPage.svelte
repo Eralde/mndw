@@ -6,6 +6,7 @@ import {initAuthenticated} from '../../services/init-auth.js';
 import {appState, getAuthRunGeneration, resetToLogin} from '../../state/app.svelte.js';
 import {hostT} from '../../services/host-i18n.svelte.js';
 import {getHostServices} from '../../host-services-context.js';
+import Logo from '../../components/logo/Logo.svelte';
 
 const services = getHostServices();
 
@@ -200,13 +201,13 @@ function handleSubmit(e: Event): void {
       class="mndw-login__locale-select"
       label={hostT('nav.language')}
       value={appState.locale}
-      aria-busy={String(appState.localeSwitchPending)}
+      aria-busy={appState.localeSwitchPending}
       onchange={handleLocaleChange}
     >
       <mndw-option value="en">{hostT('settings.language.english')}</mndw-option>
       <mndw-option value="ru">{hostT('settings.language.russian')}</mndw-option>
     </mndw-select>
-    <h1 class="mndw-login__title">mndw</h1>
+    <h1 class="mndw-login__title"><Logo /></h1>
     <mndw-field
       label={hostT('login.username')}
       error={usernameError}

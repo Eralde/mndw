@@ -146,6 +146,8 @@ func TestStaticResponsesSetNosniffAndCorrectContentType(t *testing.T) {
 		{name: "assets/site.css", contentType: "text/css; charset=utf-8"},
 		{name: "assets/config.json", contentType: "application/json"},
 		{name: "assets/icon.svg", contentType: "image/svg+xml"},
+		{name: "favicon.ico", contentType: "image/x-icon"},
+		{name: "apple-touch-icon.png", contentType: "image/png"},
 		{name: "assets/module.wasm", contentType: "application/wasm"},
 		{name: "assets/font.woff2", contentType: "font/woff2"},
 		{name: "assets/document.html", contentType: "text/html; charset=utf-8"},

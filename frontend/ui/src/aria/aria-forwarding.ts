@@ -188,6 +188,14 @@ export class AriaForwardingController {
     this.observeReferences(references);
   }
 
+  /**
+   * The name {@link sync} gives the inner element, for a part that shows it somewhere else (a sheet heading), so the
+   * two never come from different rules.
+   */
+  public accessibleName(): string {
+    return this.resolveName(new References(this.host, searchRoot(this.host)), false);
+  }
+
   private syncControls(target: Element, references: References): void {
     if (!this.forwarded.has('aria-controls')) {
       return;

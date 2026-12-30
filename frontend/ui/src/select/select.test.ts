@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import {afterEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {MNDW_OPTION_TAG, MndwOption} from './option.js';
 import {MNDW_FIELD_TAG, MndwField} from '../field/field.js';
 import {MNDW_ICON_TAG, MndwIcon} from '../icon/icon.js';
@@ -164,6 +164,46 @@ function fakeProvider(): {
   return {provider, calls, layers};
 }
 
+function internalsOf(host: HTMLElement): unknown {
+  return {
+    setFormValue: () => {},
+    setValidity: () => {},
+    get labels(): HTMLLabelElement[] {
+      return [...document.querySelectorAll('label')].filter((label) =>
+        label.htmlFor !== '' && label.htmlFor === host.id
+      );
+    },
+  };
+}
+
+/**
+ * happy-dom has no `attachInternals`, so a label never reaches the control the way a browser resolves it. The
+ * stand-in answers `labels` as the specification does: the labels that point at the host by `for`.
+ */
+function stubInternalsWithLabels(): () => void {
+  const previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'attachInternals');
+
+  Object.defineProperty(
+    HTMLElement.prototype,
+    'attachInternals',
+    {
+      configurable: true,
+      writable: true,
+      value(this: HTMLElement): unknown {
+        return internalsOf(this);
+      },
+    },
+  );
+
+  return () => {
+    if (previous) {
+      Object.defineProperty(HTMLElement.prototype, 'attachInternals', previous);
+    } else {
+      Reflect.deleteProperty(HTMLElement.prototype, 'attachInternals');
+    }
+  };
+}
+
 describe('<mndw-select> trigger', () => {
   it('is form-associated and exposes listbox button semantics on the trigger', async () => {
     const element = await mount();
@@ -295,6 +335,37 @@ describe('<mndw-select> trigger', () => {
 
     element.required = true;
     element.invalid = true;
+    await element.updateComplete;
+
+    expect(trigger(element).getAttribute('aria-invalid')).toBe('true');
+  });
+
+  const REQUIRED = `
+    <mndw-select required value="" label="Interface">
+      <mndw-option value="isp">Wired</mndw-option>
+    </mndw-select>
+  `;
+
+  it('stays quiet while its panel is open, and when the panel closes with focus back on the trigger', async () => {
+    const element = await mount(REQUIRED);
+    const opened = await openPanel(element);
+
+    element.dispatchEvent(new FocusEvent('focusout', {relatedTarget: opened}));
+    await element.updateComplete;
+
+    expect(trigger(element).getAttribute('aria-invalid')).toBe('false');
+
+    keydown(opened, 'Escape');
+    await element.updateComplete;
+
+    expect(trigger(element).getAttribute('aria-invalid')).toBe('false');
+  });
+
+  it('announces an empty required select when the panel is dismissed and focus does not come back', async () => {
+    const element = await mount(REQUIRED);
+    const opened = await openPanel(element);
+
+    opened.dispatchEvent(new CustomEvent('mndwpaneldismiss', {detail: {restoreFocus: false}}));
     await element.updateComplete;
 
     expect(trigger(element).getAttribute('aria-invalid')).toBe('true');
@@ -772,6 +843,75 @@ describe('<mndw-select> opening', () => {
     await openPanel(await mount('<mndw-select><mndw-option value="a">A</mndw-option></mndw-select>'));
 
     expect(probe.calls[0]?.title).toBe('Select option');
+  });
+
+  describe('in a field', () => {
+    const OPTION = '<mndw-option value="a">A</mndw-option>';
+    let restoreInternals = (): void => {};
+
+    beforeEach(() => {
+      restoreInternals = stubInternalsWithLabels();
+    });
+
+    afterEach(() => {
+      restoreInternals();
+    });
+
+    it('takes the label of the field as the sheet heading', async () => {
+      const probe = fakeProvider();
+
+      setOverlayProvider(probe.provider);
+      setViewport(360, 844);
+
+      const element = await mount(
+        `<mndw-field label="History size limit"><mndw-select>${OPTION}</mndw-select></mndw-field>`,
+      );
+      const opened = await openPanel(element);
+
+      expect(probe.calls[0]?.title).toBe('History size limit');
+      expect(opened.label).toBe('History size limit');
+    });
+
+    it.each([
+      ['label', '<mndw-select label="Own name">'],
+      ['aria-label', '<mndw-select aria-label="Own name">'],
+      ['aria-labelledby', '<mndw-select aria-labelledby="own-name-source">'],
+    ])('keeps the own %s ahead of the label of the field', async (_name, open) => {
+      const probe = fakeProvider();
+
+      setOverlayProvider(probe.provider);
+      setViewport(360, 844);
+
+      const element = await mount(
+        `<span id="own-name-source">Own name</span><mndw-field label="Field name">${open}${OPTION}</mndw-select></mndw-field>`,
+      );
+
+      await openPanel(element);
+
+      expect(probe.calls[0]?.title).toBe('Own name');
+    });
+
+    it('follows a label of the field that changes while the sheet is open', async () => {
+      const probe = fakeProvider();
+
+      setOverlayProvider(probe.provider);
+      setViewport(360, 844);
+
+      const element = await mount(
+        `<mndw-field label="Language"><mndw-select>${OPTION}</mndw-select></mndw-field>`,
+      );
+      const opened = await openPanel(element);
+      const field = element.closest<MndwField>(MNDW_FIELD_TAG);
+
+      if (!field) {
+        throw new Error('missing field');
+      }
+
+      field.label = 'Язык';
+
+      await vi.waitFor(() => expect(probe.layers[0]?.setTitle).toHaveBeenLastCalledWith('Язык'));
+      expect(opened.label).toBe('Язык');
+    });
   });
 
   it.each([

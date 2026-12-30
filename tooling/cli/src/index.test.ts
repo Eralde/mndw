@@ -476,6 +476,64 @@ describe('createProgram', () => {
     expect(result.stdout).toContain(resolve(WORKSPACE_ROOT, pluginDir));
   });
 
+  test('validate stops with a sentence when the icon file is missing', async () => {
+    const pluginDir = createPluginDirectory(JSON.stringify({
+      ...JSON.parse(VALID_MANIFEST) as Record<string, unknown>,
+      icon: 'assets/icon.svg',
+    }));
+
+    mkdirSync(resolve(pluginDir, 'src'));
+    writeFileSync(resolve(pluginDir, 'src/index.ts'), 'export {}');
+
+    const result = await runCli(['validate', pluginDir]);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('Icon "assets/icon.svg" (the "icon" of manifest.json) is missing');
+    expect(result.stderr).toContain('remove "icon" from manifest.json');
+  });
+
+  test('validate warns when the project builds with an SDK that has no icon field, and still succeeds', async () => {
+    const pluginDir = createPluginDirectory(JSON.stringify({
+      ...JSON.parse(VALID_MANIFEST) as Record<string, unknown>,
+      icon: 'icon.svg',
+    }));
+
+    writeFileSync(
+      resolve(pluginDir, 'icon.svg'),
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24z"/></svg>',
+    );
+    mkdirSync(resolve(pluginDir, 'src'));
+    writeFileSync(resolve(pluginDir, 'src/index.ts'), 'export {}');
+    mkdirSync(resolve(pluginDir, 'node_modules/@mndw/sdk'), {recursive: true});
+    writeFileSync(
+      resolve(pluginDir, 'node_modules/@mndw/sdk/package.json'),
+      JSON.stringify({name: '@mndw/sdk', version: '0.8.3'}),
+    );
+
+    const result = await runCli(['validate', pluginDir]);
+
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    expect(result.stdout).toContain(
+      'Warning: manifest.json names an icon, but this project builds with @mndw/sdk 0.8.3',
+    );
+  });
+
+  test('validate stops with a sentence when the icon file is refused', async () => {
+    const pluginDir = createPluginDirectory(JSON.stringify({
+      ...JSON.parse(VALID_MANIFEST) as Record<string, unknown>,
+      icon: 'icon.svg',
+    }));
+
+    writeFileSync(resolve(pluginDir, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>');
+    mkdirSync(resolve(pluginDir, 'src'));
+    writeFileSync(resolve(pluginDir, 'src/index.ts'), 'export {}');
+
+    const result = await runCli(['validate', pluginDir]);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('Icon "icon.svg" (the "icon" of manifest.json) needs a viewBox');
+  });
+
   test.skipIf(skipSlowTests)('prints catalog parity warnings during validation', async () => {
     const pluginDir = createLocalizedPluginDirectory();
     const result = await runCli(['validate', pluginDir]);

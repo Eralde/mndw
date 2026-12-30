@@ -36,16 +36,11 @@ func installStaticWithData(t *testing.T, srv *httptest.Server, dataRoot, name st
 	t.Helper()
 
 	manifestJSON := strings.Replace(noBackendManifest, `"name":"hello"`, `"name":"`+name+`"`, 1)
-	resp := upload(t, srv, makeZip(t, map[string]string{
+
+	uploadAndApprove(t, srv, makeZip(t, map[string]string{
 		"manifest.json": manifestJSON,
 		"index.js":      "x",
-	}))
-
-	resp.Body.Close()
-
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("setup upload status = %d", resp.StatusCode)
-	}
+	}), name)
 
 	writeDataFile(t, filepath.Join(dataRoot, name, "secret.json"), `{"key":"value"}`)
 }

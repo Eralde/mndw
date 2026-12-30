@@ -2,6 +2,7 @@ package persistent
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -434,5 +435,37 @@ func assertStorePower(t *testing.T, store *targetStore, twoG, fiveG int, twoGAva
 		if power.Available != want.available || power.Value == nil || *power.Value != want.value {
 			t.Fatalf("power state %d = %#v, want value %d available %v", index, power, want.value, want.available)
 		}
+	}
+}
+
+func TestTargetStoreKeepsTheTimeOfTheLastGoodProbeThroughFailureAndEviction(t *testing.T) {
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	store := newTestStore(func() time.Time { return now })
+	target := Target{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:ff"}
+
+	if err := store.updateTargets([]Target{target}); err != nil {
+		t.Fatal(err)
+	}
+
+	store.applyResult(target, rcisockOK(), nil)
+
+	goodAt := now
+
+	now = now.Add(time.Minute)
+
+	store.applyResult(target, rcisock.ResponseFrame{Status: 500}, errors.New("failed"))
+
+	now = now.Add(time.Minute)
+
+	store.applyResult(target, rcisock.ResponseFrame{}, &rcisock.RemoteError{Code: "no-session-for-target"})
+
+	diagnostics := store.diagnostics()
+
+	if len(diagnostics.Targets) != 1 || diagnostics.Targets[0].SessionPresent {
+		t.Fatalf("diagnostics = %#v, want one target without a session", diagnostics.Targets)
+	}
+
+	if got := diagnostics.Targets[0].LastProbeOKAt; !got.Equal(goodAt) {
+		t.Fatalf("LastProbeOKAt = %s, want the time of the good probe %s", got, goodAt)
 	}
 }

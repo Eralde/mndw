@@ -4,6 +4,9 @@ import {mountComponentInOverlay} from '@mndw/sdk/angular';
 import {ClientDrawerComponent} from './components/client-drawer/client-drawer.component';
 import type {ClientDetailsSource} from './client-details-source';
 
+/** The width of the node drawer (`open-node-drawer.ts`): both drawers open at the same size. */
+export const CLIENT_DRAWER_WIDTH = 960;
+
 export function openClientDrawer(
   ctx: PluginContext,
   appRef: ApplicationRef,
@@ -14,7 +17,7 @@ export function openClientDrawer(
   ctx.overlay.open({
     kind: 'drawer',
     title,
-    width: 480,
+    width: CLIENT_DRAWER_WIDTH,
     closeOnOutsideClick: true,
     mount(target, layer) {
       mountComponentInOverlay({

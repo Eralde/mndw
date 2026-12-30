@@ -227,6 +227,7 @@ func TestNodesReportsAcceptedRebootsWithoutSessionEntries(t *testing.T) {
 	}
 
 	source.diagnostics.Targets = source.diagnostics.Targets[1:]
+
 	assertReboots(t, service, nil)
 
 	source.diagnostics.Targets = append([]persistent.TargetDiagnostics{
@@ -427,4 +428,64 @@ func successfulRebootResponse() persistent.Response {
 		Status: 200,
 		Body:   []byte(`[{"system":{"reboot":{"status":[{"status":"message","message":"rebooting"}]}}}]`),
 	}
+}
+
+func TestNodesForgetsRebootOnceTheNodeAnswersAfterTheGuardWindow(t *testing.T) {
+	clock := &rebootTestClock{now: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)}
+	source := successfulRebootSource()
+	service := New(config.Config{}, WithSource(source), WithClock(clock.Now))
+	acceptedAt := clock.Now()
+
+	if _, err := service.Write(context.Background(), rebootWriteRequest(nil)); err != nil {
+		t.Fatal(err)
+	}
+
+	target := func(live bool, answeredAt time.Time) []persistent.TargetDiagnostics {
+		return []persistent.TargetDiagnostics{
+			{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:01", Present: true, Live: live, LastProbeOKAt: answeredAt},
+		}
+	}
+	want := []Reboot{{Mac: "aa:bb:cc:dd:ee:01", AcceptedAt: acceptedAt, AgeMs: (2 * time.Minute).Milliseconds()}}
+
+	clock.Advance(2 * time.Minute)
+
+	// The last good probe is from before the accept: the node has not answered since.
+	source.diagnostics.Targets = target(true, acceptedAt.Add(-time.Second))
+
+	assertReboots(t, service, want)
+
+	// An answer inside the guard window can still come from a node that has not shut down yet.
+	source.diagnostics.Targets = target(true, acceptedAt.Add(rebootGuardWindow))
+
+	assertReboots(t, service, want)
+
+	// The session never dropped, and the node answers later than the guard window: it is up.
+	source.diagnostics.Targets = target(true, acceptedAt.Add(rebootGuardWindow+time.Second))
+
+	assertReboots(t, service, nil)
+
+	// The session is lost again, for another reason: the finished reboot does not come back.
+	source.diagnostics.Targets = target(false, acceptedAt.Add(rebootGuardWindow+time.Second))
+
+	assertReboots(t, service, nil)
+}
+
+func TestNodesForgetsRebootThatTheNodeEndedBeforeAnyoneAsked(t *testing.T) {
+	clock := &rebootTestClock{now: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)}
+	source := successfulRebootSource()
+	service := New(config.Config{}, WithSource(source), WithClock(clock.Now))
+	acceptedAt := clock.Now()
+
+	if _, err := service.Write(context.Background(), rebootWriteRequest(nil)); err != nil {
+		t.Fatal(err)
+	}
+
+	clock.Advance(3 * time.Minute)
+
+	// The node answered at 90 seconds and its session was gone again by the time the page asked.
+	source.diagnostics.Targets = []persistent.TargetDiagnostics{
+		{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:01", Present: true, LastProbeOKAt: acceptedAt.Add(90 * time.Second)},
+	}
+
+	assertReboots(t, service, nil)
 }

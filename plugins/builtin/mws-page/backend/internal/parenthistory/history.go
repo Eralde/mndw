@@ -277,7 +277,11 @@ func (h *History) Observe(raw []byte, now time.Time) error {
 			parentAt = connectedAt(currentMember, known && !unchanged, now)
 		}
 
-		if validNow && known && previous.member.Parent == currentMember.Parent && previous.member.Online && currentMember.Online && previous.parentAt != 0 {
+		reconnected := known && previous.present && isReconnect(previous.member, currentMember)
+
+		// A reconnect to the same parent is a new connection: the uptime of the link says when it began. Any other
+		// read on the same parent keeps the time it has, so that it does not move by the rounding of the uptime.
+		if validNow && !reconnected && known && previous.member.Parent == currentMember.Parent && previous.member.Online && currentMember.Online && previous.parentAt != 0 {
 			parentAt = previous.parentAt
 		}
 
@@ -293,7 +297,7 @@ func (h *History) Observe(raw []byte, now time.Time) error {
 				}
 			case previous.member.Online && currentMember.Online && previous.member.Parent != currentMember.Parent && previous.member.Parent != "" && currentMember.Parent != "":
 				h.addEvent(now, Event{MAC: mac, Kind: "parent", From: previous.member.Parent, To: currentMember.Parent, Link: currentMember.Link})
-			case previous.member.Online && currentMember.Online && currentMember.Parent != "" && previous.member.Parent == currentMember.Parent && previous.member.HasUptime && currentMember.HasUptime && currentMember.Uptime+10 < previous.member.Uptime:
+			case reconnected:
 				h.addEvent(now, Event{MAC: mac, Kind: "reconnect", From: previous.member.Parent, To: currentMember.Parent, Link: currentMember.Link})
 			}
 		} else if known && !previous.present && currentMember.Online && currentMember.Parent != "" {
@@ -351,6 +355,15 @@ func (h *History) Observe(raw []byte, now time.Time) error {
 	}
 
 	return nil
+}
+
+// isReconnect tells that the member dropped and came back to the same parent between two reads, with no offline read
+// between them: the uptime of the link is shorter than it was, by more than the ten seconds the reads may differ.
+func isReconnect(previous member, current member) bool {
+	return previous.Online && current.Online &&
+		current.Parent != "" && previous.Parent == current.Parent &&
+		previous.HasUptime && current.HasUptime &&
+		current.Uptime+10 < previous.Uptime
 }
 
 // connectedAt is when the member's present connection began, in Unix seconds, or 0 when that is not known. The device

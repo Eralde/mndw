@@ -1111,28 +1111,102 @@ func TestOpenPrunesExpiredRecordsAndStaleTemporaryFiles(t *testing.T) {
 	}
 }
 
+func observeUptime(t *testing.T, history *History, uptime int, at time.Time) {
+	t.Helper()
+
+	raw := []byte(fmt.Sprintf(`[{"mac":"%s","backhaul":{"bridge":"8000.%s","root":"8000.%s","ap":"WifiMaster1/Backhaul0","uptime":%d}}]`, nodeA, root, root, uptime))
+
+	if err := history.Observe(raw, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConnectedSinceMovesOnlyWhenTheLinkReconnected(t *testing.T) {
+	start := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	since := func(history *History) int64 {
+		return history.Snapshot().Nodes[nodeA].Since
+	}
+
+	t.Run("a reconnect to the same parent starts a new connection", func(t *testing.T) {
+		history := New()
+
+		observeUptime(t, history, 3600, start)
+		observeUptime(t, history, 201, start.Add(time.Minute))
+
+		if got, want := since(history), start.Add(time.Minute).Unix()-201; got != want {
+			t.Fatalf("since = %d, want %d", got, want)
+		}
+
+		if got := eventKinds(history); got != "reconnect" {
+			t.Fatalf("event kinds = %q, want reconnect", got)
+		}
+	})
+
+	t.Run("ordinary reads after it keep the start", func(t *testing.T) {
+		history := New()
+
+		observeUptime(t, history, 3600, start)
+		observeUptime(t, history, 201, start.Add(time.Minute))
+
+		want := since(history)
+
+		observeUptime(t, history, 262, start.Add(2*time.Minute))
+		observeUptime(t, history, 319, start.Add(3*time.Minute))
+
+		if got := since(history); got != want {
+			t.Fatalf("since = %d, want %d", got, want)
+		}
+	})
+
+	t.Run("a drop of ten seconds does not move the start", func(t *testing.T) {
+		history := New()
+
+		observeUptime(t, history, 60, start)
+
+		want := since(history)
+
+		observeUptime(t, history, 50, start.Add(time.Minute))
+
+		if got := since(history); got != want {
+			t.Fatalf("since = %d, want %d", got, want)
+		}
+
+		if got := eventKinds(history); got != "" {
+			t.Fatalf("event kinds = %q, want none", got)
+		}
+	})
+
+	t.Run("a read without an uptime keeps the start", func(t *testing.T) {
+		history := New()
+
+		observeUptime(t, history, 300, start)
+
+		want := since(history)
+		raw := []byte(`[{"mac": "` + nodeA + `", "backhaul": {"bridge": "8000.` + root + `", "root": "8000.` + root + `", "ap": "WifiMaster1/Backhaul0"}}]`)
+
+		if err := history.Observe(raw, start.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := since(history); got != want {
+			t.Fatalf("since = %d, want %d", got, want)
+		}
+	})
+}
+
 func TestReconnectBoundaryUsesTenSecondStrictGap(t *testing.T) {
 	history := New()
 	start := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
-	observeUptime := func(uptime int, at time.Time) {
-		t.Helper()
 
-		raw := []byte(fmt.Sprintf(`[{"mac":"%s","backhaul":{"bridge":"8000.%s","root":"8000.%s","ap":"WifiMaster1/Backhaul0","uptime":%d}}]`, nodeA, root, root, uptime))
-
-		if err := history.Observe(raw, at); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	observeUptime(60, start)
-	observeUptime(50, start.Add(time.Minute))
+	observeUptime(t, history, 60, start)
+	observeUptime(t, history, 50, start.Add(time.Minute))
 
 	if len(history.Snapshot().Events) != 0 {
 		t.Fatalf("exact ten-second drop emitted event: %#v", history.Snapshot().Events)
 	}
 
-	observeUptime(60, start.Add(2*time.Minute))
-	observeUptime(49, start.Add(3*time.Minute))
+	observeUptime(t, history, 60, start.Add(2*time.Minute))
+	observeUptime(t, history, 49, start.Add(3*time.Minute))
 
 	if events := history.Snapshot().Events; len(events) != 1 || events[0].Kind != "reconnect" {
 		t.Fatalf("eleven-second drop events = %#v, want reconnect", events)

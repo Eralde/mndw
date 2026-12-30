@@ -133,8 +133,8 @@ under the Lua-only scope. A running `exec` script is not waited for during the s
 directory path after an update begins.
 
 The dashboard never blocks a plugin for its versions. When a plugin was built for another major version of the SDK
-or of a host-shared dependency, its row in **Settings → Plugins** says so with a warning that explains the
-compatibility risk; the plugin still installs and loads.
+or of a host-shared dependency, the approval dialog says so under **Version compatibility**, and after the install its
+row in **Settings → Plugins** shows a warning; the plugin still installs and loads.
 
 ## Shared dependencies and D3
 

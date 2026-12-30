@@ -49,7 +49,11 @@ import {SANDBOX_RELOAD_EVENT, type SandboxReloadDetail} from '../runtime/sandbox
 import {PAGE_PLUGIN_LOADING_DELAY_MS, PAGE_PLUGIN_SLOW_TIMEOUT_MS, PLUGIN_STORAGE_PREFIX} from '../constants.js';
 import {appState} from '../state/app.svelte.js';
 import type {AppRouter} from '../router/create-app-router.js';
-import {replacePluginLoadStates, setPluginLoadState} from '../runtime/plugin-load-state.svelte.js';
+import {
+  applyPluginListSnapshot,
+  replacePluginLoadStates,
+  setPluginLoadState,
+} from '../runtime/plugin-load-state.svelte.js';
 import {retryPluginLoad} from '../runtime/plugin-loader.js';
 import PagePluginHost from './PagePluginHost.svelte';
 import {createHostServices} from '../host-services.js';
@@ -1141,6 +1145,101 @@ describe('PagePluginHost', () => {
 
       pending.resolve({unmount: vi.fn()});
       await settle();
+    });
+  });
+
+  describe('page of a plugin that was updated after this tab loaded it', () => {
+    // What `syncPlugins` leaves behind: the list holds the new build, the registry keeps the loaded one.
+    function installNewBuild(version: string): void {
+      const listed = [pageA, pageB].map(({entry}) => entry.name === 'page-a' ? {...entry, version} : entry);
+
+      applyPluginListSnapshot(listed);
+
+      for (const {entry} of [pageA, pageB]) {
+        setPluginLoadState(entry.name, 'loaded');
+      }
+    }
+
+    afterEach(() => {
+      applyPluginListSnapshot([]);
+
+      appState.locale = 'en';
+    });
+
+    it('shows the reload message with the plugin name instead of the page, and starts nothing of the page', async () => {
+      installNewBuild('2.0.0');
+
+      const reload = vi.fn();
+      const {target} = await setup();
+
+      vi.stubGlobal('location', {...window.location, reload});
+
+      const notice = target.querySelector('[role="alert"]');
+
+      expect(notice?.textContent).toContain('“page-a” was updated. Reload the page to use the new version.');
+      expect(createInstanceMock(pageA)).not.toHaveBeenCalled();
+      expect(createPluginContext).not.toHaveBeenCalled();
+      expect(target.querySelector('h1')?.textContent).toBe('page-a');
+      expect(document.activeElement).toBe(document.body);
+
+      notice?.querySelector<HTMLElement>('mndw-button')?.click();
+
+      expect(reload).toHaveBeenCalledTimes(1);
+      vi.unstubAllGlobals();
+    });
+
+    it('names the plugin in the language of the page', async () => {
+      appState.locale = 'ru';
+
+      installNewBuild('2.0.0');
+
+      const {target} = await setup();
+
+      expect(target.querySelector('[role="alert"]')?.textContent).toContain('Плагин «page-a» обновлён.');
+    });
+
+    it('leaves a page that is already open as it is when the update arrives', async () => {
+      const pageUnmount = vi.fn();
+
+      createInstanceMock(pageA).mockReturnValueOnce({unmount: pageUnmount});
+
+      const {target} = await setup();
+
+      installNewBuild('2.0.0');
+      flushSync();
+      await tick();
+
+      expect(target.querySelector('[role="alert"]')).toBeNull();
+      expect(createInstanceMock(pageA)).toHaveBeenCalledTimes(1);
+      expect(pageUnmount).not.toHaveBeenCalled();
+    });
+
+    it('shows the message when the page is opened again after the update', async () => {
+      const {target} = await setup();
+
+      installNewBuild('2.0.0');
+      await router.navigate('/page-b');
+      flushSync();
+      await router.navigate('/page-a');
+      flushSync();
+
+      expect(target.querySelector('[role="alert"]')?.textContent).toContain('“page-a” was updated.');
+      expect(createInstanceMock(pageA)).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows the page when the installed build is the one this tab loaded', async () => {
+      installNewBuild('2.0.0');
+
+      const {target} = await setup();
+
+      expect(createInstanceMock(pageA)).not.toHaveBeenCalled();
+
+      installNewBuild(pageA.entry.version);
+      flushSync();
+      await tick();
+
+      expect(target.querySelector('[role="alert"]')).toBeNull();
+      expect(createInstanceMock(pageA)).toHaveBeenCalledTimes(1);
     });
   });
 

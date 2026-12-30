@@ -9,6 +9,7 @@ import {type PluginVersionMismatch, checkPluginVersions, readPluginLock} from '.
 import type {ToastStore} from '../services/toast/toast.svelte.js';
 import type {PluginRegistry} from './plugin-registry.js';
 import {type PluginStylesheetLease, type PluginStylesheets, assetRevision} from './plugin-stylesheets.js';
+import {isOlderBuild} from './plugin-build.js';
 import {decodeMgmtList} from './mgmt-list-schema.js';
 import type {PluginListEntry} from './plugin-types.js';
 import {clearPluginVersionWarnings, setPluginVersionWarnings} from './plugin-version-warnings.svelte.js';
@@ -421,7 +422,7 @@ export async function syncPlugins(entries: PluginListEntry[]): Promise<boolean> 
     if (loaded !== undefined) {
       setPluginLoadCatalog(name, loaded.catalog);
 
-      if (assetRevision(loaded.entry) !== assetRevision(entry)) {
+      if (isOlderBuild(loaded.entry, entry)) {
         reloadRequired = true;
       }
 

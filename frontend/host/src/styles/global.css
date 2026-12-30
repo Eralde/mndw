@@ -1205,6 +1205,9 @@ ul.mndw-reorder-preview > .mndw-order-card {
   align-items: center;
   padding: 1rem;
   text-align: center;
+
+  /* A long plugin name in the reload message wraps instead of widening the page. */
+  overflow-wrap: anywhere;
   opacity: 0.7;
 }
 

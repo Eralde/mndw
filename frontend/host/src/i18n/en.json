@@ -629,7 +629,8 @@
     "blocked": "This plugin runs code that mndw blocks for security. Update the plugin or contact its author."
   },
   "plugin-reload-hint": {
-    "message": "A plugin was updated. Reload the page to use the new version.",
+    "one": "“{label}” was updated. Reload the page to use the new version.",
+    "many": "Updated plugins: {labels}. Reload the page to use the new versions.",
     "reload": "Reload"
   },
   "plugin-storage": {

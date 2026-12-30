@@ -1,5 +1,5 @@
 <script lang="ts">
-import {onDestroy, tick} from 'svelte';
+import {onDestroy, tick, untrack} from 'svelte';
 import PageFrame, {type PageFrameHeaderParts} from '../layout/PageFrame.svelte';
 import {FALLBACK_DEVICE_INFO, FALLBACK_HOST_INFO} from '../constants.js';
 import {createPluginContext, createPluginContextServices} from '../runtime/plugin-context.js';
@@ -11,6 +11,8 @@ import {appState} from '../state/app.svelte.js';
 import {getPluginLoadState} from '../runtime/plugin-load-state.svelte.js';
 import {getPluginManifestPresentation} from '../services/plugin-catalog.service.js';
 import {retryPluginLoad} from '../runtime/plugin-loader.js';
+import {isLoadedBuildOlder, listedPluginLabel} from '../runtime/plugin-build.js';
+import {pluginReloadHintText, reloadHostPage} from '../runtime/plugin-reload-hint.js';
 import {getHostServices} from '../host-services-context.js';
 import {hostT} from '../services/host-i18n.svelte.js';
 import {PageMountCoordinator} from './page-mount-coordinator.svelte.js';
@@ -96,7 +98,27 @@ const pluginLoadState = $derived.by(() => {
 const pluginLoadRetrying = $derived(pluginLoadState?.status === 'loading');
 const pluginLoadFailed = $derived(pluginLoadState?.status === 'failed');
 const pluginLoadBlocked = $derived(pluginLoadState?.status === 'failed' && pluginLoadState.failureKind === 'blocked');
-const mountTarget = $derived(!pluginLoadRetrying && !pluginLoadFailed ? pluginName : null);
+
+// Whether the page was opened with an old bundle is decided once per opening: an update that arrives while the page is
+// open leaves it alone (the toast asks for the reload), and coming back to the page is a new opening.
+const opening: {name: string | null; outdated: boolean} = {name: null, outdated: false};
+const openedOutdated = $derived.by(() => {
+  const name = pluginName;
+
+  if (opening.name !== name) {
+    opening.name = name;
+    opening.outdated = name !== null && untrack(() => isLoadedBuildOlder(registry.get(name)));
+  }
+
+  return opening.outdated;
+});
+const reloadRequired = $derived(
+  openedOutdated && pluginName !== null && isLoadedBuildOlder(registry.get(pluginName)),
+);
+const reloadMessage = $derived(
+  pluginName === null ? '' : pluginReloadHintText([listedPluginLabel(pluginName, appState.locale)]),
+);
+const mountTarget = $derived(!reloadRequired && !pluginLoadRetrying && !pluginLoadFailed ? pluginName : null);
 const pluginLoadTitle = $derived.by(() => {
   if (pluginName === null) {
     return '';
@@ -240,7 +262,20 @@ onDestroy(() => coordinator.dispose());
   frame={pageFrameEnabled}
   onHeader={capturePageHeader}
 >
-  {#if pluginLoadRetrying && !retryPressed}
+  {#if reloadRequired}
+    <div
+      class="mndw-page-plugin__notice mndw-page-plugin__panel"
+      role="alert"
+    >
+      <span>{reloadMessage}</span>
+      <mndw-button
+        variant="secondary"
+        onclick={reloadHostPage}
+      >
+        {hostT('plugin-reload-hint.reload')}
+      </mndw-button>
+    </div>
+  {:else if pluginLoadRetrying && !retryPressed}
     <mndw-spinner
       class="mndw-page-plugin__notice mndw-page-plugin__panel"
       label={hostT('page-plugin.opening', {title: pluginLoadTitle})}

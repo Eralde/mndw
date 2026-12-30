@@ -154,8 +154,10 @@ A part with nothing in it is left out.
 - MWS page, extender drawer: the text about a started reboot stays when you close and reopen the drawer, also in another
   browser, until the extender is back. The connection history is read again as soon as mndw notices a change, not once a
   minute; a reboot started from mndw has its own line, and the list of changes is folded.
-- When a plugin is updated in another tab or on the device, this tab now shows "A plugin was updated. Reload the page
-  to use the new version." (it did not before), and the tab that made the update shows only its own prompt, not two.
+- After a plugin is updated, a tab that still has its old version names it: “Speed test” was updated. Reload the page
+  to use the new version. Before, such a tab said nothing. Several updated plugins are listed in one notice, and the
+  tab that made the update shows only its own prompt. The page of such a plugin, opened before the reload, shows the
+  same request instead of running the old code with the new backend.
 - The menu no longer shows the warning "Page failed to load" next to a page that is still loading; only a page that did
   fail to load has it.
 - The Event logger says when the device itself restarted, when a plugin was updated and from which version, and when a

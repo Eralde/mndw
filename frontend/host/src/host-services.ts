@@ -50,7 +50,7 @@ import type {RestClientOptions} from './services/rest.js';
 import {syncPlugins} from './runtime/plugin-loader.js';
 import {onResetToLogin} from './state/app.svelte.js';
 import {getPluginListSnapshot} from './runtime/plugin-load-state.svelte.js';
-import {dismissPluginReloadHint, showPluginReloadHint} from './runtime/plugin-reload-hint.js';
+import {dismissPluginReloadHint, showOlderBuildsHint} from './runtime/plugin-reload-hint.js';
 import {HOST_VERSION} from './services/host-version.js';
 import {ToastStore} from './services/toast/toast.svelte.js';
 import {type LeaveGuardService, createLeaveGuardService} from './services/leave-guard/leave-guard.service.js';
@@ -201,7 +201,7 @@ export function createHostServices(env: HostEnv = {}): HostServices {
     listPlugins: () => mgmtClient.listPlugins(),
     currentPlugins: getPluginListSnapshot,
     syncPlugins,
-    showReloadHint: () => showPluginReloadHint(toast),
+    showReloadHint: () => showOlderBuildsHint(toast, (name) => registry.get(name), () => locale.getLocale()),
     dismissReloadHint: () => dismissPluginReloadHint(toast),
     bundleVersion: HOST_VERSION,
   });

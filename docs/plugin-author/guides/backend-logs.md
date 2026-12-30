@@ -20,8 +20,8 @@ The rules are the same for every language: Go, Lua, Nim, C++ and C.
 ## Where to read the log
 
 - **Settings → Plugins.** When an enabled plugin's backend is not running (it failed, or it waits for the next
-  attempt to start), the plugin's row shows **Recent error output**. While the backend is starting or ready, the row
-  does not show it.
+  attempt to start), open the plugin's row: its details show **Recent error output**. While the backend is starting
+  or ready, the row does not show it.
 - **Settings → Diagnostics → Download diagnostics.** The file lists every plugin with a `service` backend. The lines
   are in `supervisor.recentStderr` of the plugin's entry, in any state of the backend.
 - **`mndw dev`.** The local `mndwd` keeps the log in the same way. Read it in the local dashboard, in the same

@@ -99,23 +99,24 @@ address in a device line wins over the **Repository address** field in the dashb
 ## What the device checks
 
 The daemon fetches `index.json` (at most 1 MiB) and `index.json.sig` (at most 4 KiB), with `If-None-Match` after a
-successful fetch so an unchanged index costs a `304` and no flash write. It verifies the usign Ed25519 signature
-over the exact index bytes with a configured public key that is not revoked, parses the format-1 index, and
-rejects a lower `serial` than it has seen for the key (`older-than-seen`) or the same serial with different bytes
-(`invalid`). The verified copy stays under `/opt/var/lib/mndw/repository/` (`index.json`, `index.json.sig`,
-`meta.json`); the files are written only when the index or the serial/revocation memory changes. No background
-timer contacts the repository: a check runs when the plugin manager opens, when the user presses **Check now**, or
-when the repository setting is saved.
+successful fetch so an unchanged index costs a `304` and no flash write. It verifies the usign Ed25519 signature over
+the exact index bytes with a configured public key that is not revoked, parses the format-1 index, and rejects a lower
+`serial` than it has seen for the key (`older-than-seen`) or the same serial with different bytes (`invalid`). The
+verified copy stays under `/opt/var/lib/mndw/repository/` (`index.json`, `index.json.sig`, `meta.json`); the files are
+written only when the index or the serial/revocation memory changes. No background timer contacts the repository: a
+check runs when **Settings → Plugins** is first opened after the page loads, when the user presses **Check now** in the
+**Add plugin** dialog, or when the repository setting is saved.
 
 When installing, the daemon downloads only the offered version's archive for the device target (at most the
 declared size and 10 MiB, timeout 120 s), checks its size and SHA-256, checks `manifest.json` has the requested name
-and version and matches the manifest in the index, then passes it through the same install and approval path as an
-upload. A new plugin, with or without a backend, and every update wait for approval; a click on Install is not that
-approval. Install failures use these codes:
+and version and matches the manifest in the index, then passes it through the same install and approval path as a ZIP
+from a file. A new plugin, with or without a backend, and every update wait for approval; a click on **Install** is
+not that approval. Install failures use these codes:
 `REPOSITORY_NOT_CONFIGURED`, `REPOSITORY_UNAVAILABLE`, `REPOSITORY_VERSION_NOT_FOUND`,
 `REPOSITORY_INCOMPATIBLE`, `REPOSITORY_DOWNLOAD_FAILED`, `REPOSITORY_ARCHIVE_MISMATCH`. The host messages for each,
 and the catalog state messages, are listed in
-[Install plugins from the catalog](plugin-author/install.md#install-plugins-from-the-catalog).
+[Catalog states](plugin-author/install.md#catalog-states) and
+[Catalog install errors](plugin-author/install.md#catalog-install-errors).
 
 The refresh status values are `never`, `ok`, `not-configured`, `unreachable`, `tls-roots-missing`, `clock-not-set`,
 `bad-signature`, `invalid`, `unsupported-format` and `older-than-seen`, with `stale`, `checkedAt` and `expiresAt`
@@ -264,9 +265,10 @@ Verify and deploy:
 
    Open `https://mndw-plugins.eralde.dev/` in a browser and check a plugin page; the pages are generated from the
    same signed index the devices read.
-4. On one device with the release, open **Settings → Plugins**, open the **Plugin catalog** and install a plugin.
-   The catalog should list the five plugins; installing a plugin (`device-traffic-widget`, frontend-only; `ping-widget`, with a backend)
-   opens the review dialog and waits for **Approve**; after it, a plugin appears with the **From repository** tag.
+4. On one device with the release, open **Settings → Plugins**, press **Add plugin** and install a plugin from the
+   catalog. The catalog should list the five plugins; installing a plugin (`device-traffic-widget`, frontend-only;
+   `ping-widget`, with a backend) opens the approval dialog and waits for **Approve**; after it, the plugin appears in
+   the list, and its details show the **From repository** tag.
 
 ## Refresh before `expiresAt`
 
@@ -313,15 +315,16 @@ publishing and wait for a rotation-capable CLI change.
 Before relying on the first publication, check one device of each architecture (`aarch64`, `mips`, `mipsel`) with the
 release IPK; confirm `ca-bundle` is installed with the package. Serve a staging repository from a development machine
 on the LAN over `http://`, signed with a test key from `npx mndw repo keygen --url http://<dev-host>:<port>/`,
-and set it through **Settings → Plugins → Repository** with the printed device line. Then check:
+and set it through **Settings → Plugins → Add plugin → Repository** with the printed device line. Then check:
 
-1. The catalog loads; reopening the plugin manager checks again and can be served a `304`.
+1. The catalog loads; **Check now** checks again and can be served a `304`.
 2. Installing `device-traffic-widget` (frontend-only, `any`) answers 202 and shows the review dialog; the plugin is
-   not served and the row says **Awaiting approval** until you press **Approve**, then the row with **From
-   repository** appears.
+   not served and the row says **Awaiting approval** until you press **Approve**; then the plugin runs and its
+   details show **From repository**.
 3. Installing `ping-widget` shows the review dialog; **Approve** lets it run.
-4. Publishing a higher `ping-widget` version makes the catalog offer **Install {version}**; the update dialog keeps
-   the old version running until you press **Approve update** (or **Update** when no approval is needed).
+4. Publishing a higher `ping-widget` version makes the list offer **Update** on its row and the catalog offer
+   **Update to {version}**; the update dialog keeps the old version running until you press **Approve update** (or
+   **Update** when no approval is needed).
 5. Serving an altered archive fails with **The downloaded plugin does not match the signed catalog, so it was not
    installed.** (`REPOSITORY_ARCHIVE_MISMATCH`).
 6. Putting back an older signed index reports `older-than-seen` and keeps the stored catalog.

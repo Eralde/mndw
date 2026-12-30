@@ -267,6 +267,7 @@ describe('createProgram', () => {
   });
 
   describe('zip --target', () => {
+    const INSTALL_HINT = 'To install: in mndw, open Settings → Plugins → Add plugin → Install from file.\n';
     const archive = (outputPath: string, warnings: readonly string[] = []): unknown => {
       return {outputPath, pack: {manifest: {name: 'source-entry-plugin'}, warnings}};
     };
@@ -297,7 +298,7 @@ describe('createProgram', () => {
           pluginDir,
           expect.objectContaining({targets: ['aarch64', 'mips', 'mipsel']}),
         );
-        expect(lines).toEqual(names.map((name) => `Zipped source-entry-plugin → ${name}\n`));
+        expect(lines).toEqual([...names.map((name) => `Zipped source-entry-plugin → ${name}\n`), INSTALL_HINT]);
       } finally {
         write.mockRestore();
       }
@@ -357,6 +358,7 @@ describe('createProgram', () => {
           `Warning: ${warning}\n`,
           'Zipped source-entry-plugin → p-aarch64.zip\n',
           'Zipped source-entry-plugin → p-mips.zip\n',
+          INSTALL_HINT,
         ]);
       } finally {
         write.mockRestore();

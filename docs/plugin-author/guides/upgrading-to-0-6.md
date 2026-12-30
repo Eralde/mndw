@@ -76,10 +76,10 @@ overlay layer. See the [`<mndw-scroll-area>` reference](/ui/scroll-area) and [ov
 
 ## Upload plugin updates through the normal flow
 
-Upload the new ZIP in **Settings → Plugins**. Uploading an installed plugin now stages an update under the same plugin
-identity; the installed version and backend keep running while the candidate waits for confirmation. The
-`POST /api/mgmt/update` route is removed. If your own uploader calls it, use the normal plugin upload and approval
-flow instead.
+Install the new ZIP with **Settings → Plugins → Add plugin → Install from file**. Installing a ZIP of an installed
+plugin now stages an update under the same plugin identity; the installed version and backend keep running while the
+candidate waits for confirmation. The `POST /api/mgmt/update` route is removed. If your own uploader calls it, use the
+normal plugin upload and approval flow instead.
 
 When the new version has a backend, the host asks for renewed approval if the update adds a capability, changes
 backend settings, or changes backend files. Changes to other packaged files also require approval, except when both

@@ -113,7 +113,7 @@ npx mndw zip . --target all
 ```
 
 This builds the backend for `aarch64`, `mips` and `mipsel` and writes `demo-aarch64.zip`, `demo-mips.zip` and
-`demo-mipsel.zip`. Upload the one that matches your router. The [install guide](/install) names the router types. To
+`demo-mipsel.zip`. Install the one that matches your device. The [install guide](/install) names the router types. To
 build one binary for a router without an archive, pass the target and a folder:
 
 ```sh

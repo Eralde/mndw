@@ -99,7 +99,7 @@ through the SDK. Plugins should use `--mndw-*` custom properties instead of
 inventing a separate visual system.
 
 The settings area contains appearance and device controls.
-It also manages plugin upload, approval, enable/disable, and delete operations.
+It also manages adding plugins from the catalog or a file, approval, updates, enable/disable, and delete operations.
 
 ## Texts
 

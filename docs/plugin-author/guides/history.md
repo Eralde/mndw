@@ -461,11 +461,11 @@ npx mndw validate .
 npx mndw zip .
 ```
 
-Upload `connection-monitor.zip` in Settings → Plugins and approve it. Then turn on **Background telemetry** in Settings →
-General. It asks for a Background router access session first; the same place links to where you set it up. Wait a few
-minutes, and open the plugin's page. The summary line says "Up … % of the last 24 hours", the chart draws the round trip
-time, and the list holds the outages. Until the first sample the line says "No data yet.". A host that was never down
-has an empty list.
+Install `connection-monitor.zip` with **Settings → Plugins → Add plugin → Install from file** and approve it. Then turn
+on **Background telemetry** in Settings → General. It asks for a Background router access session first; the same place
+links to where you set it up. Wait a few minutes, and open the plugin's page. The summary line says "Up … % of the last
+24 hours", the chart draws the round trip time, and the list holds the outages. Until the first sample the line says
+"No data yet.". A host that was never down has an empty list.
 
 ## Steps and retention
 

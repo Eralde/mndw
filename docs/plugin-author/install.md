@@ -77,65 +77,111 @@ mndwd or another `mndw-cleanup` is still running: it says so and ends with statu
 `ps | grep mndwd`, then `kill <pid>`; restart the device if it will not end) and run the helper again. A plugin that only
 has a `remove` handler in its backend is not cleaned up, and `opkg remove mndw` alone runs no plugin script.
 
-## Install your own plugin
+## Add a plugin
 
-From your plugins project, run `npx mndw zip hello-widget` on the plugin folder, then upload the ZIP through plugin management in the dashboard. A new plugin waits for
-your confirmation before it runs, with or without a backend: the dialog shows what it asks for, and nothing of it is served
-or loaded until you press **Approve**. **Deny** removes it. A plugin with a backend also shows its backend settings in that
-dialog. A plugin that was already installed without a backend before this rule stays approved and enabled. See
-[Validation and packaging](/guides/validation-and-packaging) for how to prepare the ZIP.
+Open **Settings → Plugins** and press **Add plugin**. The dialog lists the plugins of the plugin catalog and has
+**Install from file** at the bottom. Either way a new plugin does not run until you [approve it](#approve-a-plugin).
 
-## Install plugins from the catalog
+### Install from the catalog
 
-The plugin manager reads plugins from a signed plugin catalog. The compiled default repository is
-`https://mndw-plugins.eralde.dev/`; its address and public keys ship in the mndw release, so devices use it by
-default and need no repository setup.
+The catalog is signed. The compiled default repository is `https://mndw-plugins.eralde.dev/`; its address and public
+keys ship in the mndw release, so a device uses it with no setup. Opening **Settings → Plugins** shows the last
+verified catalog and checks the repository once. Nothing checks it in the background; **Check now** in the dialog
+checks it again.
 
-Open **Settings → Plugins**. The **Plugin manager** section contains the upload box and the **Plugin catalog**
-block. Opening the manager reads the stored catalog and checks the repository once; **Check now** checks it again.
-The catalog is not checked in the background. The line above the list says **Not checked yet** or
-**Last checked {date}**, or **Checking the catalog…** while a check runs. A failed check keeps the last verified
-catalog on the device and the list stays available with **Showing the last verified catalog, valid until {date}.**
-
-Search the catalog by plugin name, description or author. A row shows the localized label and description,
-**by {author}**, **Version {version}**, **License: {license}**, a **Source** link when the source address uses
-HTTPS, and **Has a backend program** when the offered archive is built for this router's architecture. The button
-shows what installing does:
+Each row shows the plugin's name and description, and a button or a word:
 
 | Row | Button | Result |
 | --- | --- | --- |
-| Not installed | **Install** | Installs the offered version. |
-| Installed, newer version offered | **Install {version}** | Stages an update through the update dialog, same as a file update. |
-| Installed from a file | **Replace with the repository version** | Stages a replacement through the update dialog. |
-| Installed from another repository | **Replace with this repository's version** | Stages a replacement through the update dialog. |
-| Installed at the offered version | **Installed** | Nothing to install. |
+| Not installed | **Install** | Downloads the offered version and opens its approval dialog. |
+| Installed, a newer version is offered | **Update to {version}** | Downloads the update and opens its review dialog. |
+| Installed from a file | **Replace with the repository version** | Opens the review dialog of the replacement. |
+| Installed from another repository | **Replace with this repository's version** | Opens the review dialog of the replacement. |
+| Installed at the offered version | **Installed** (a word) | Nothing to install. |
+| Not approved yet | **Awaiting approval** (a word) | Decide it from the list. |
 | Built into mndw | **Install** (off) | **Built into mndw.** |
 | Built for a newer mndw | **Install** (off) | **Needs mndw {level} or newer.** |
 | No archive for this device | **Install** (off) | **There is no build for this device.** |
 
-A row built for an older mndw shows **Built for mndw {level}, an older version. It may not work on this device.**
-instead of an origin note and can still be installed. A row installed from a file otherwise says
-**Installed from a file. The repository version replaces it after you review the changes.** A row installed from
-another repository otherwise says
-**Installed from another repository. This version replaces it after you review the changes.** An installed row
-whose action is not **Installed** also shows **Installed version: {version}**.
+A row built for an older mndw says **Built for mndw {level}, an older version. It may not work on this device.** and can
+still be installed. The dialog has a search field when the catalog offers more than 8 plugins; it matches the name,
+description and author.
 
-Clicking an install button shows a spinner labeled **Downloading and checking the plugin…** while the daemon
-downloads the archive, checks its size and SHA-256 against the signed catalog, checks the manifest name and version
-inside it and that its manifest matches the index, and then handles the archive like an uploaded ZIP. A plugin
-is handled like an uploaded file: it waits for your confirmation, and clicking **Install** does not count as one. The row
-shows **Awaiting approval** until you decide. Every new plugin, with or without a backend, and every update or
-replacement, opens the approval dialog: for a new plugin, review **Capabilities** (and the backend settings of a plugin
-with a backend) and press **Approve** or **Deny**; after **Approve** the plugin appears in **Installed plugins** with the
-**From repository** tag; for an update, review **What changed** and press
-**Approve update** (or **Update** when no approval is needed) or **Decline**. An update keeps the installed version
-running until you approve it. If an install fails, the reason appears under the row and the catalog stays.
+While the plugin downloads, the row shows **Downloading and checking the plugin…**. The device checks the archive's
+size and SHA-256 against the signed catalog, and its manifest against the catalog entry. When that succeeds the dialog
+closes and the approval dialog opens. When it fails, the reason is under the row (see
+[Catalog install errors](#catalog-install-errors)); if you closed the dialog meanwhile, a notice shows it.
+
+The line at the bottom of the dialog says **Last checked {date}**, **Not checked yet** or **Checking the catalog…**,
+and has the links **Check now** and **Repository**. A check that failed leaves the last verified catalog on the
+device, and the dialog says why (see [Catalog states](#catalog-states)).
+
+### Install from a file
+
+Make the ZIP with `npx mndw zip <plugin-dir>` (see [Validation and packaging](/guides/validation-and-packaging)),
+press **Install from file** in the dialog and choose it. The dialog closes, **Uploading {filename}…** shows above the
+list, and the approval dialog opens.
+
+A file the device does not accept shows **{filename}: {reason}** above the list, with **Choose another file**. The
+reasons include a file that is not a ZIP, an empty or too large ZIP, a backend built for another architecture, and a
+plugin name that is built into mndw or still waits for approval. A ZIP of a plugin that is installed already is an
+update: you review it as described under [Update plugins](#update-plugins).
+
+### Approve a plugin
+
+Every new plugin, from the catalog or from a file, with or without a backend, opens the dialog **Approve “{name}”**
+(**Approve backend for “{name}”** when it has a backend). Review what it asks for under **Capabilities**, and its
+backend settings if it has a backend. A plugin from the catalog also shows its version, license and a **Source** link.
+Plugins run with full access, so approve only plugins from authors you trust.
+
+- **Approve** starts the plugin.
+- **Deny** removes it.
+
+If you close the dialog without deciding, the plugin stays in the list with **Awaiting approval** and a **Review**
+button, and has no switch. Nothing of it is served or loaded. **Review** opens the same dialog again.
+
+## What the list shows
+
+**Settings → Plugins** lists every plugin with its name and a switch that turns it on or off. A row says more only when
+something needs you: **Awaiting approval**, **Failed**, a missing permission with **Grant**, a newer version, or a
+warning. Open a row to see its version, **Plugin ID**, its source (**Built-in**, **Uploaded** or **From repository**),
+the state of its backend, **Restart backend** and **Delete**. A search field appears above the list when there are
+more than 20 plugins.
+
+## Update plugins
+
+After the check, a plugin from the repository that has a newer version shows **Version {version} is available** and an
+**Update** button. **Update** downloads the new version and opens a dialog titled **Update “{name}”: {from} → {to}**.
+The installed version keeps running, and the plugin keeps its data, until you decide:
+
+- When the update asks for something new, the dialog shows **What changed**. **Approve update** installs it;
+  **Decline** drops it.
+- When it asks for nothing new, the dialog only asks to confirm. **Update** installs it; **Decline** drops it.
+
+If you close the dialog, the update waits: the row says **Update to {version} waiting** and has a **Review** button.
+
+When two or more plugins have updates that need no review, the list shows **Updates: {count}** and **Update all**. It
+opens **Update plugins**, which names the plugins that one confirmation updates, one after another, and the ones that
+need a review (for example because they add capabilities, change backend settings, or have a new author); update those
+one at a time from the list. Closing the dialog finishes the plugin it is working on and stops.
+
+When the check for updates failed, the list says **Could not check for updates.** with a **Details** link that opens
+**Add plugin**, where the reason is shown.
+
+## Plugin processes
+
+**Settings → Diagnostics → Plugin backend status** shows how many **One-off runs (exec)** and **Long-running
+processes** the device runs now and allows, the **Protocol versions** it supports, and one line for each approved
+plugin with its backend state (for example running, stopped, restarting after a failure, or incompatible), the last
+exit and the last error. **Download diagnostics** on the same tab saves the daemon and plugin state for troubleshooting.
+
+## The repository and its messages
 
 ### Catalog states
 
-The catalog header reports what the last check found. A stored verified catalog stays usable after a failed check;
-the header then shows the failure message. When the copy is still within its expiry date the line says
-**Showing the last verified catalog, valid until {date}.**
+The top of the **Add plugin** dialog reports what the last check found. A stored verified catalog stays usable after
+a failed check; the dialog then shows the failure message above it. When the copy is still within its expiry date the
+dialog also says **Showing the last verified catalog, valid until {date}.**
 
 | Result | Host message | What it means |
 | --- | --- | --- |
@@ -150,15 +196,15 @@ the header then shows the failure message. When the copy is still within its exp
 | `unsupported-format` | The catalog is in a newer format. Update mndw. | Update mndw to read this index format. |
 | `older-than-seen` | The repository offered an older catalog than this device has seen before. It was not used. | The device keeps its stored catalog and serial. |
 
-When the stored catalog is past `expiresAt` on a device whose clock is set, the header shows
+When the stored catalog is past `expiresAt` on a device whose clock is set, the dialog shows
 **The stored catalog is out of date. It was valid until {date}.** The catalog is still shown. The device records
 the highest `serial` it has seen for each signing key and refuses an older one; a lower serial reports
 `older-than-seen`, and the same serial with different bytes reports `invalid`.
 
 ### Repository setting
 
-Open **Repository** under the catalog to change the source. It shows **No repository is set.**,
-**Default repository:** or **Your repository:**, the address, and **Key id: {keyId}** for the stored index. The
+Press **Repository** in the bottom line of the **Add plugin** dialog to change the source. It shows **No repository is
+set.**, **Default repository:** or **Your repository:**, the address, and **Key id: {keyId}** for the stored index. The
 setting opens by itself when the catalog reports `not-configured`.
 
 The form has **Repository address** (hint: **An http or https address that ends with /.**) and **Public key**

@@ -55,15 +55,14 @@ provides core 0.7.0 as a [shared dependency](/guides/validation-and-packaging), 
 bundle.
 
 A plugin built for 0.6 still loads on a 0.7 host. The host's version check never blocks a plugin; it compares the
-versions stamped into the plugin's `mndw.lock.json` with the ones the host provides and only warns. For a 0.6 build the
-upload screen warns that you can still install it, and **Settings → Plugins** shows the **Built for another SDK
-version** and **Version mismatch** badges. The row text names each package that differs, for example
-`@mndw/sdk @0.6 (this dashboard provides @0.7)`, and the same for `@mndw/ui` and `@rci-tools/core`. The badges go away
-when you rebuild with the new ranges. Until then it uses the host's `@rci-tools/core` and `@mndw/ui` 0.7 and gets
-its `ctx` from the 0.7 host, so the changed abort behavior below applies to it too. A plugin built for 0.7 on a 0.6
-host warns the same way, and fails to load there when it imports `@mndw/sdk/interfaces`; see
-[Network interfaces](/guides/interfaces#older-hosts). A plugin that uses another API added in 0.7, such as
-`ctx.navigation.guard`, needs a 0.7 host.
+versions stamped into the plugin's `mndw.lock.json` with the ones the host provides and only warns. For a 0.6 build
+**Settings → Plugins** shows the **Built for another SDK version** and **Version mismatch** badges. The row text names
+each package that differs, for example `@mndw/sdk @0.6 (this dashboard provides @0.7)`, and the same for `@mndw/ui` and
+`@rci-tools/core`. The badges go away when you rebuild with the new ranges. Until then it uses the host's
+`@rci-tools/core` and `@mndw/ui` 0.7 and gets its `ctx` from the 0.7 host, so the changed abort behavior below applies
+to it too. A plugin built for 0.7 on a 0.6 host warns the same way, and fails to load there when it imports
+`@mndw/sdk/interfaces`; see [Network interfaces](/guides/interfaces#older-hosts). A plugin that uses another API added
+in 0.7, such as `ctx.navigation.guard`, needs a 0.7 host.
 
 The [package versioning guide](/guides/project-setup#package-versioning) explains how 0.x package ranges work.
 

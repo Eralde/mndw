@@ -180,6 +180,8 @@ A part with nothing in it is left out.
 - **Breaking:** a script that approves or denies a new plugin through mndwd must send the digest of its file: `POST
   /api/mgmt/approve` and `/api/mgmt/deny` take `{"name", "install"}`, where `install` is the `installDigest` from the
   answer of the upload or from the plugin list. Without it the answer is 409.
+- `mndw zip` ends with a line that says where the archive goes: "To install: in mndw, open Settings → Plugins → Add
+  plugin → Install from file." It prints once, also with `--target all`.
 - Plugins can record history: declare `history.series` in the manifest (a gauge, a counter or an event series), write
   from a backend and read it in the page with `ctx.history.query`, `ctx.history.events` and `ctx.history.status`.
   `@mndw/sdk/testing` has a fake of `ctx.history`, and `mndw test-backend` serves history to hosted backends. A person

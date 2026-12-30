@@ -1272,8 +1272,8 @@ unzip -l rci-device-name-widget/rci-device-name-widget.zip
 **Checkpoint:** `manifest.json`, `index.js`, `index.css`, `i18n/en.json`,
 `mndw.lock.json`, and `mndw-artifact.json` are at their declared paths, with
 `manifest.json` directly at the archive root. This plugin has no backend
-executable to include. Upload the ZIP through the device's plugin-management
-flow, then check its read-only initial state before Save.
+executable to include. Install the ZIP in the dashboard with **Settings → Plugins → Add plugin → Install from
+file**, then check its read-only initial state before Save.
 
 The [packaging guide](/guides/validation-and-packaging) explains the artifact
 contract. For further exercises, add another locale or tests for a failed

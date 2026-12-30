@@ -32,7 +32,7 @@ a hint and writes nothing.
 npx mndw zip my-page --target all
 ```
 
-Each archive is named `<plugin-name>-<target>.zip`; upload the one that matches your router. The router architecture is
+Each archive is named `<plugin-name>-<target>.zip`; install the one that matches your device. The device architecture is
 one of `aarch64`, `mips` or `mipsel`; the [install guide](/install) names the three architectures the installer
 detects. With `all`, no archive is written unless every target builds. `--output` works with a single target only.
 The pack output directory (`dist/` by default) is shared by all targets, so after `all` it holds the last target
@@ -114,10 +114,10 @@ dependency that the bundle imports.
 
 ## Updating a plugin
 
-Upload a new ZIP for an installed user plugin through Settings → Plugins. The current version keeps running while the
-update waits for approval. Approving swaps the files and starts the new version. The backend receives shutdown reason
-`upgrade`; keep router objects available across that restart and recreate process-local state when the new version
-starts. A deletion sends `remove` instead.
+Install a new ZIP for an installed user plugin with **Settings → Plugins → Add plugin → Install from file**. The
+current version keeps running while the update waits for approval. Approving swaps the files and starts the new
+version. The backend receives shutdown reason `upgrade`; keep router objects available across that restart and recreate
+process-local state when the new version starts. A deletion sends `remove` instead.
 
 The daemon asks for approval when backend files or settings change, when the update adds a capability, or when files
 the backend can read change:
@@ -132,9 +132,9 @@ Removing capabilities or dropping the backend does not need approval. Files outs
 under the Lua-only scope. A running `exec` script is not waited for during the swap; avoid relying on its plugin
 directory path after an update begins.
 
-During approval, the install screen warns if the plugin was built for a newer SDK or a different
-major version of a host-shared dependency. The warning explains the compatibility risk, but installing
-is still allowed. A plugin built against an older SDK minor version installs silently.
+The dashboard never blocks a plugin for its versions. When a plugin was built for another major version of the SDK
+or of a host-shared dependency, its row in **Settings → Plugins** says so with a warning that explains the
+compatibility risk; the plugin still installs and loads.
 
 ## Shared dependencies and D3
 
@@ -201,8 +201,8 @@ through Vite, so a worker with a computed address may work while you develop and
 
 ## Manual upload
 
-Dashboard Settings is the recommended upload path. An authenticated manual request needs the persisted dashboard port
-from `/opt/var/lib/mndw/frontend-port`, an active session cookie, and the CSRF header:
+**Install from file** in the dashboard is the recommended way. An authenticated manual request needs the persisted
+dashboard port from `/opt/var/lib/mndw/frontend-port`, an active session cookie, and the CSRF header:
 
 ```sh
 curl --cookie '<authenticated-session-cookie>' \
@@ -214,19 +214,20 @@ curl --cookie '<authenticated-session-cookie>' \
 Each archive includes `mndw.lock.json` with the exact SDK version and the version of each shared dependency the
 bundle imports.
 
-## Before uploading
+## Before installing
 
 1. Run the plugin's tests from its plugin folder, then run `mndw validate hello-widget` from the plugins project.
 2. Run `mndw pack hello-widget` and inspect the output: confirm manifest/entry paths, locale files, CSS if
    expected, and every declared backend command are present.
 3. Run `mndw zip hello-widget`; inspect the archive and confirm `manifest.json` is at its root, not under `dist/`.
 4. Review the backend source and declared routes. Device approval runs backend code with daemon
-   privileges; only upload and approve code you trust.
+   privileges; only install and approve code you trust.
 5. Test read-only behavior first. Exercise device writes only with an intentional, reversible test
    and a real device you are authorized to modify. Packaging tests do not prove device behavior.
 
-Upload the generated ZIP through the device's supported plugin-management flow; installation and
-approval happen on the device and are separate from local validation, packing, and archiving. For
+Install the generated ZIP with **Settings → Plugins → Add plugin → Install from file** (`mndw zip` prints the same
+path); installation and approval happen on the device and are separate from local validation, packing, and
+archiving. For
 the complete source examples, see the [Hello widget](https://github.com/Eralde/mndw/tree/master/plugins/examples/hello-widget)
 and [device-name widget](https://github.com/Eralde/mndw/tree/master/plugins/examples/rci-device-name-widget).
 Return to the [plugin anatomy guide](/guides/plugin-anatomy) for the source/output file map.

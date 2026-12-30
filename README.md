@@ -40,7 +40,8 @@ npx mndw dev my-widget --addr http://router.lan
 ```
 
 For `--addr`, use an IP, hostname, `host[:port]`, or an HTTP(S) origin. Then run `npx mndw validate my-widget`, create
-an upload archive with `npx mndw zip my-widget`, and upload the ZIP in Settings.
+an archive with `npx mndw zip my-widget`, and install the ZIP with **Settings → Plugins → Add plugin → Install from
+file**.
 
 Start with the [plugin author site](https://eralde.github.io/mndw/), including the
 [Hello widget tutorial](https://eralde.github.io/mndw/tutorials/hello-widget),

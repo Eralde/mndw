@@ -126,9 +126,9 @@ What changes without a compile error in plain JavaScript, or where a type hides 
   some of them.
 - **Ports in IPTV and VoIP lists.** `isWanPort()` is `false` for a port that carries only IPTV or VoIP; it was `true`.
 
-Plugins that were built for 0.8 and stay unchanged get a warning, not a block. The upload dialog says "Built for
-@rci-tools/interfaces 0.2.x; this dashboard provides 0.3.0. The plugin may not work.", the plugin's row in the settings
-shows the same difference, and the browser console has a line. The warning appears for every plugin built with the 0.8
+Plugins that were built for 0.8 and stay unchanged get a warning, not a block. The plugin's row in
+**Settings → Plugins** says "Built for @rci-tools/interfaces @0.2 (this dashboard provides @0.3). The plugin still
+loads, but may not work.", and the browser console has a line. The warning appears for every plugin built with the 0.8
 CLI, also for one that never imports the package, because the 0.8 `mndw pack` wrote all host-provided packages into
 `mndw.lock.json`; the 0.9 one writes only those the plugin imports. Pack the plugin again with the 0.9 CLI to clear the
 warning; if it uses `@rci-tools/interfaces`, make the renames first.
@@ -190,7 +190,7 @@ fails to load. The 0.9 CLI finishes the compilation at build time:
 npx mndw zip my-plugin
 ```
 
-Upload the new archive. An archive that was packed with an older CLI keeps failing on mndw 0.9, so a plugin you
+Install the new archive. An archive that was packed with an older CLI keeps failing on mndw 0.9, so a plugin you
 published before 0.9 needs a new release. The Angular code that your own plugin writes needs no
 change, and neither does a plugin that bundles no Angular library: the plugin's own code is compiled already.
 

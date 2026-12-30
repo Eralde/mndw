@@ -431,8 +431,8 @@ cleanup while a request is pending.
 | Visible symptom | Check next |
 | --- | --- |
 | `Backend is not available for this plugin.` | Confirm the manifest declares `backend` and the component calls `ctx.backend`. |
-| `Approve the backend before running it.` | Approve this plugin's backend through plugin management. |
-| `Enable the backend before running it.` | Enable the approved backend through plugin management. |
+| `Approve the backend before running it.` | Approve this plugin's backend in **Settings → Plugins**. |
+| `Enable the backend before running it.` | Enable the approved backend in **Settings → Plugins**. |
 | `Backend is temporarily unavailable.` | Inspect the dev terminal or device backend state; retry when available. |
 | `Could not load the greeting.` | Check HTTP status, shell output, JSON validity, and non-empty `message`. |
 | Button does not work in tests | Check `vitest.setup.ts` and `setupFiles`; shared elements need registration in isolated tests. |
@@ -456,8 +456,8 @@ the manifest, frontend bundle, locale catalog, backend command, and lock
 metadata. The [packaging guide](/guides/validation-and-packaging) explains the
 artifact contract and version compatibility.
 
-Upload `hello-widget.zip` through the device's plugin-management flow, then
-review and approve/enable its shell backend before requesting a greeting.
+Install `hello-widget.zip` in the dashboard: **Settings → Plugins → Add plugin → Install from file**. `zip` prints
+the same path when it finishes. Then review and approve/enable its shell backend before requesting a greeting.
 Rebuild the ZIP after source edits; do not edit `dist/` by hand.
 
 Continue with the [RCI tutorial](/tutorials/rci-device-name-widget) to

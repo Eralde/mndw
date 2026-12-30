@@ -142,5 +142,5 @@ pnpm --filter @mndw/cli exec mndw pack hello
 pnpm --filter @mndw/cli exec mndw zip hello
 ```
 
-The resulting zip can be uploaded through the host's management UI or the
-daemon management API. Every new zip, with or without a backend, remains staged until approval.
+The resulting zip can be installed with **Settings → Plugins → Add plugin → Install from file** in the host or through
+the daemon management API. Every new zip, with or without a backend, remains staged until approval.

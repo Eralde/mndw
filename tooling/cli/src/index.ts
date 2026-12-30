@@ -52,6 +52,9 @@ interface ValidateCommandOptions {
   readonly strict?: boolean;
 }
 
+/** Printed once after the archives: the person who just built a ZIP wants to know where it goes in the dashboard. */
+const ZIP_INSTALL_HINT = 'To install: in mndw, open Settings → Plugins → Add plugin → Install from file.\n';
+
 /** Rewrites an SDK manifest-validation failure into a CLI error naming the offending manifest path. */
 function rethrowManifestError(pluginDir: string, error: unknown): never {
   if (error instanceof ManifestValidationError) {
@@ -292,6 +295,8 @@ export function createProgram(): Command {
       for (const archive of result.archives) {
         process.stdout.write(`Zipped ${archive.pack.manifest.name} → ${archive.outputPath}\n`);
       }
+
+      process.stdout.write(ZIP_INSTALL_HINT);
     });
 
   program

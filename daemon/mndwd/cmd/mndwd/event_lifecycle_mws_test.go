@@ -500,7 +500,7 @@ func newMWSTestRig(t *testing.T, dev *mwsTestDevice, mode rcisession.AuthMode, k
 	norm := events.NewNormalizer(time.Now, nil)
 	r.life = &eventLifecycle{bus: r.bus, normalizer: norm, internal: events.NewInternalPublisher(r.bus, norm),
 		ingest: events.NewDeduplicatingPublisher(r.bus, events.NewDeduplicator(time.Now)), selfUpdate: stubSelfUpdateStatus{}, selfUpdateStateDir: t.TempDir(),
-		rciClient: rc, session: svc, logger: logger, startedAt: time.Now(),
+		rciClient: rc, session: svc, logger: logger,
 		startSession:       func(f func(coordinator.EnumerationResult)) { r.co.SetEnumerationObserver(f); r.co.Start() },
 		requestEnumeration: r.co.RequestEnumeration}
 	r.life.snapshotMembers = r.co.SnapshotMembers

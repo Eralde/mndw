@@ -461,7 +461,15 @@ const goFieldName = (name: string): string => {
 };
 
 export const goType = (schema: JsonSchema, path: string): string => {
-  if (schema.anyOf !== undefined || schema.enum !== undefined || Array.isArray(schema.type)) {
+  if (schema.enum !== undefined) {
+    if (Array.isArray(schema.enum) && schema.enum.every((value) => typeof value === 'string')) {
+      return 'string';
+    }
+
+    throw new Error(`unsupported JSON schema construct at ${path}`);
+  }
+
+  if (schema.anyOf !== undefined || Array.isArray(schema.type)) {
     throw new Error(`unsupported JSON schema construct at ${path}`);
   }
 

@@ -231,8 +231,9 @@ type FirmwareAvailablePayload struct {
 }
 
 type PluginInstalledPayload struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
+	Name            string  `json:"name"`
+	Version         string  `json:"version"`
+	PreviousVersion *string `json:"previous_version,omitempty"`
 }
 
 type PluginRemovedPayload struct {
@@ -249,14 +250,15 @@ type PluginStartedPayload struct {
 }
 
 type PluginStoppedPayload struct {
-	Name   string `json:"name"`
-	Reason string `json:"reason"`
+	Name   string  `json:"name"`
+	Reason string  `json:"reason"`
+	Error  *string `json:"error,omitempty"`
 }
 
 type DaemonStartedPayload struct {
 	Version        string `json:"version"`
-	UptimeMs       int64  `json:"uptime_ms"`
 	DeviceUptimeMs *int64 `json:"device_uptime_ms,omitempty"`
+	DeviceRebooted *bool  `json:"device_rebooted,omitempty"`
 }
 
 type DaemonStoppingPayload struct {

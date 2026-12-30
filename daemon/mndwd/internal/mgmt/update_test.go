@@ -765,6 +765,7 @@ func TestApproveAppliesStagedUpdateAndPublishesApprovalConditionally(t *testing.
 		runtime.events = nil
 		runtime.startVersions = nil
 		publisher.calls = nil
+		publisher.installed = nil
 
 		manifestJSON := strings.Replace(serviceBackendManifest, `"1.0.0"`, `"2.0.0"`, 1)
 		staged := uploadStagedUpdate(t, srv, manifestJSON, "new")
@@ -785,6 +786,10 @@ func TestApproveAppliesStagedUpdateAndPublishesApprovalConditionally(t *testing.
 
 		if applied.Version != "2.0.0" || !applied.Enabled || containsString(publisher.calls, "plugin.approved") == false {
 			t.Fatalf("applied entry/events = %+v, %v", applied, publisher.calls)
+		}
+
+		if len(publisher.installed) != 1 || publisher.installed[0].PreviousVersion == nil || *publisher.installed[0].PreviousVersion != "1.0.0" || publisher.installed[0].Version != "2.0.0" {
+			t.Fatalf("installed update payloads = %#v, want 1.0.0 to 2.0.0", publisher.installed)
 		}
 
 		record, _ := store.Get("svc")
@@ -811,6 +816,7 @@ func TestApproveAppliesStagedUpdateAndPublishesApprovalConditionally(t *testing.
 		runtime.calls = nil
 		runtime.events = nil
 		publisher.calls = nil
+		publisher.installed = nil
 
 		manifestJSON := strings.Replace(noBackendManifest, `"1.0.0"`, `"2.0.0"`, 1)
 		staged := uploadStagedUpdate(t, srv, manifestJSON, "new")

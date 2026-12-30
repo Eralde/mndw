@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -17,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 	"mndwd/internal/authz"
+	"mndwd/internal/backend"
 	"mndwd/internal/events"
 	"mndwd/internal/mwsevents"
 	"mndwd/internal/palette"
@@ -41,8 +44,8 @@ func newTestEventLifecycle(t *testing.T) (*eventLifecycle, *events.Bus) {
 		ingest:             events.NewDeduplicatingPublisher(bus, events.NewDeduplicator(time.Now)),
 		selfUpdate:         stubSelfUpdateStatus{},
 		selfUpdateStateDir: t.TempDir(),
+		dataDir:            t.TempDir(),
 		logger:             slog.New(slog.NewTextHandler(io.Discard, nil)),
-		startedAt:          time.Now(),
 	}
 
 	t.Cleanup(lifecycle.Close)
@@ -88,6 +91,28 @@ func TestEventLifecycleStartIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestEventLifecycleStartDoesNotReplayPluginInstalled(t *testing.T) {
+	lifecycle, bus := newTestEventLifecycle(t)
+
+	if err := lifecycle.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	filter, err := events.ParseTopicFilter([]string{"plugin.installed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	installed, err := bus.Snapshot("", filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(installed) != 0 {
+		t.Fatalf("plugin.installed events at daemon start = %d, want 0", len(installed))
+	}
+}
+
 func TestEventLifecyclePublishesDeviceUptimeWhenAvailable(t *testing.T) {
 	lifecycle, bus := newTestEventLifecycle(t)
 
@@ -117,6 +142,167 @@ func TestEventLifecyclePublishesDeviceUptimeWhenAvailable(t *testing.T) {
 
 	if payload.DeviceUptimeMs == nil || *payload.DeviceUptimeMs <= 0 {
 		t.Fatalf("device_uptime_ms = %v, want a positive value on Linux", payload.DeviceUptimeMs)
+	}
+}
+
+func TestEventLifecycleOmitsUnknownDeviceRebootStatusOnFirstStart(t *testing.T) {
+	lifecycle, bus := newTestEventLifecycle(t)
+	lifecycle.deviceBootID = func() (string, error) {
+		return "00112233445566778899aabbccddeeff", nil
+	}
+
+	if err := lifecycle.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	started := daemonEvents(t, bus, contractEvents.TopicDaemonStarted)
+
+	if len(started) != 1 {
+		t.Fatalf("daemon.started events = %d, want 1", len(started))
+	}
+
+	var payload contractEvents.DaemonStartedPayload
+
+	if err := json.Unmarshal(started[0].Payload, &payload); err != nil {
+		t.Fatalf("decode daemon.started payload: %v", err)
+	}
+
+	if payload.DeviceRebooted != nil {
+		t.Fatalf("first device_rebooted = %t, want absent", *payload.DeviceRebooted)
+	}
+
+	if got := persistAndCompareDeviceBootID(lifecycle.dataDir, "00112233445566778899aabbccddeeff"); got == nil || *got {
+		t.Fatalf("same-boot device_rebooted = %v, want false", got)
+	}
+
+	if got := persistAndCompareDeviceBootID(lifecycle.dataDir, "ffeeddccbbaa99887766554433221100"); got == nil || !*got {
+		t.Fatalf("new-boot device_rebooted = %v, want true", got)
+	}
+}
+
+func TestPersistAndCompareDeviceBootIDSkipsWriteForSameID(t *testing.T) {
+	dataDir := t.TempDir()
+	const bootID = "00112233445566778899aabbccddeeff"
+
+	if got := persistAndCompareDeviceBootID(dataDir, bootID); got != nil {
+		t.Fatalf("first device_rebooted = %t, want absent", *got)
+	}
+
+	path := filepath.Join(dataDir, "device-boot-id")
+	oldTime := time.Date(2001, time.January, 2, 3, 4, 5, 0, time.UTC)
+
+	if err := os.Chtimes(path, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := persistAndCompareDeviceBootID(dataDir, bootID)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got == nil || *got {
+		t.Fatalf("same-boot device_rebooted = %v, want false", got)
+	}
+
+	if !info.ModTime().Equal(before.ModTime()) {
+		t.Fatalf("device boot ID modified at %s, want unchanged %s", info.ModTime(), before.ModTime())
+	}
+}
+
+func TestPersistAndCompareDeviceBootIDOmittedWhenChangedIDWriteFails(t *testing.T) {
+	dataDir := t.TempDir()
+	const previousID = "00112233445566778899aabbccddeeff"
+	const currentID = "ffeeddccbbaa99887766554433221100"
+
+	if got := persistAndCompareDeviceBootID(dataDir, previousID); got != nil {
+		t.Fatalf("first device_rebooted = %t, want absent", *got)
+	}
+
+	got := persistAndCompareDeviceBootIDWithWriter(dataDir, currentID, func(string, string) error {
+		return errors.New("storage unavailable")
+	})
+
+	if got != nil {
+		t.Fatalf("unwritable changed boot ID produced device_rebooted = %t, want absent", *got)
+	}
+}
+
+func TestDeviceRebootStatusIsAbsentWhenBootIDOrStorageIsUnavailable(t *testing.T) {
+	if got := persistAndCompareDeviceBootID(t.TempDir(), ""); got != nil {
+		t.Fatalf("empty boot ID produced device_rebooted = %t, want absent", *got)
+	}
+
+	readerFailure := &eventLifecycle{
+		dataDir: t.TempDir(),
+		deviceBootID: func() (string, error) {
+			return "", context.Canceled
+		},
+	}
+
+	if got := readerFailure.readDeviceRebooted(); got != nil {
+		t.Fatalf("unavailable boot ID produced device_rebooted = %t, want absent", *got)
+	}
+
+	root := t.TempDir()
+	blockedDataDir := filepath.Join(root, "file")
+
+	if err := os.WriteFile(blockedDataDir, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := persistAndCompareDeviceBootID(blockedDataDir, "00112233445566778899aabbccddeeff"); got != nil {
+		t.Fatalf("unwritable state produced device_rebooted = %t, want absent", *got)
+	}
+
+	dataDir := t.TempDir()
+	bootIDPath := filepath.Join(dataDir, "device-boot-id")
+
+	if err := os.Mkdir(bootIDPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := persistAndCompareDeviceBootID(dataDir, "00112233445566778899aabbccddeeff"); got != nil {
+		t.Fatalf("unreadable stored boot ID produced device_rebooted = %t, want absent", *got)
+	}
+}
+
+func TestPublishBackendFailureEventCarriesLastExit(t *testing.T) {
+	bus := events.NewBus()
+	normalizer := events.NewNormalizer(time.Now, nil)
+	publisher := events.NewInternalPublisher(bus, normalizer)
+
+	publishBackendLifecycleEvent(publisher, backend.LifecycleEvent{
+		Plugin: "demo", State: backend.LifecycleStopped, Reason: backend.LifecycleReasonFailed, Error: "exit status 1",
+	})
+
+	filter, err := events.ParseTopicFilter([]string{"plugin.stopped"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	snapshot, err := bus.Snapshot("", filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(snapshot) != 1 {
+		t.Fatalf("plugin.stopped events = %d, want 1", len(snapshot))
+	}
+
+	var payload contractEvents.PluginStoppedPayload
+
+	if err := json.Unmarshal(snapshot[0].Payload, &payload); err != nil {
+		t.Fatalf("decode plugin.stopped payload: %v", err)
+	}
+
+	if payload.Reason != "failed" || payload.Error == nil || *payload.Error != "exit status 1" {
+		t.Fatalf("plugin.stopped payload = %+v, want failed and last exit", payload)
 	}
 }
 

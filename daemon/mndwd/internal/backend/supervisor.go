@@ -106,6 +106,7 @@ type SupervisorConfig struct {
 	// HostTable is what the host offers a hosted plugin. The zero value means the host's own table; a test sets
 	// a different one to meet a plugin that needs more or less.
 	HostTable HostTable
+	OnFailure func(pluginID string, failureText string)
 }
 
 // testHooks are the points where a test of this package watches or holds the supervisor. Production leaves every

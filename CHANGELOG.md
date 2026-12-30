@@ -116,6 +116,8 @@ A part with nothing in it is left out.
   to use the new version." (it did not before), and the tab that made the update shows only its own prompt, not two.
 - The menu no longer shows the warning "Page failed to load" next to a page that is still loading; only a page that did
   fail to load has it.
+- The Event logger says when the device itself restarted, when a plugin was updated and from which version, and when a
+  plugin was stopped after repeated failures, with the last error.
 - With extra features on, the Event logger shows what happens on your Wi-Fi extenders: an extender leaves the mesh,
   comes back, is added or removed; a cable is plugged into one of its ports or pulled out; a Wi-Fi client joins, leaves
   or moves to another extender. Each row has the time when it happened. A lost extender can take about 2 minutes to
@@ -142,6 +144,10 @@ A part with nothing in it is left out.
 - The CLI and the device refuse a plugin whose `manifest.json` has the same key twice in one object, or a key in the
   wrong case, such as `Method`. The message names the key and its place. The CLI also checks `mndw.lock.json` and
   `mndw-artifact.json`.
+- Events are stricter. `daemon.started` has no `uptime_ms` any more; `device_uptime_ms` and the new `device_rebooted`
+  are there when mndw knows them. `plugin.installed` comes only for an install or an update, which carries
+  `previous_version`, and no longer for every plugin when mndw starts. The `reason` of `plugin.stopped` is a closed list
+  with the new `failed`, which also has `error`. The upgrade guide lists every change.
 - mndw 0.9 blocks inline scripts, `eval`, `new Function` and scripts from other sites in the browser (Content Security
   Policy). **Pack an Angular plugin again with the 0.9 CLI** if it bundles `@angular/forms` or another Angular library.
   See [Content Security Policy](https://eralde.github.io/mndw/guides/content-security-policy) for what is blocked, how

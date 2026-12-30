@@ -51,7 +51,7 @@ describe('event contract', () => {
     const fixtures = readEventFixtures('valid');
     const topics = eventFixtureTopics('valid');
 
-    expect(fixtures).toHaveLength(48);
+    expect(fixtures).toHaveLength(50);
     expect(topics.size).toBe(36);
 
     for (const fixture of fixtures) {
@@ -73,17 +73,29 @@ describe('event contract', () => {
     );
   });
 
-  it('accepts optional non-negative device uptime for daemon start events', () => {
-    const daemonUptime = {version: '2.0.0', uptime_ms: 12};
-    const withDeviceUptime = {...daemonUptime, device_uptime_ms: 3_600_000};
+  it('accepts only optional device facts for daemon start events', () => {
+    const daemonStart = {version: '2.0.0'};
+    const withDeviceFacts = {...daemonStart, device_uptime_ms: 3_600_000, device_rebooted: true};
 
-    expect(eventSchema.parse(validEvent('daemon.started', 'internal', daemonUptime))).toEqual(
-      validEvent('daemon.started', 'internal', daemonUptime),
+    expect(eventSchema.parse(validEvent('daemon.started', 'internal', daemonStart))).toEqual(
+      validEvent('daemon.started', 'internal', daemonStart),
     );
-    expect(eventSchema.parse(validEvent('daemon.started', 'internal', withDeviceUptime))).toEqual(
-      validEvent('daemon.started', 'internal', withDeviceUptime),
+    expect(eventSchema.parse(validEvent('daemon.started', 'internal', withDeviceFacts))).toEqual(
+      validEvent('daemon.started', 'internal', withDeviceFacts),
     );
-    expect(() => eventSchema.parse(validEvent('daemon.started', 'internal', {...daemonUptime, device_uptime_ms: -1})))
+    expect(() => eventSchema.parse(validEvent('daemon.started', 'internal', {...daemonStart, uptime_ms: 12})))
+      .toThrow();
+    expect(() => eventSchema.parse(validEvent('daemon.started', 'internal', {...daemonStart, device_uptime_ms: -1})))
+      .toThrow();
+  });
+
+  it('requires an error only for terminal plugin failures and closes the reason list', () => {
+    const failed = validEvent('plugin.stopped', 'internal', {name: 'demo', reason: 'failed', error: 'exit status 1'});
+
+    expect(eventSchema.parse(failed)).toEqual(failed);
+    expect(() => eventSchema.parse(validEvent('plugin.stopped', 'internal', {name: 'demo', reason: 'failed'})))
+      .toThrow();
+    expect(() => eventSchema.parse(validEvent('plugin.stopped', 'internal', {name: 'demo', reason: 'crashed'})))
       .toThrow();
   });
 
@@ -166,15 +178,21 @@ describe('event contract', () => {
     ).toThrow();
   });
 
-  it('takes extender events from any link, requires the MAC and no longer knows the Wi-Fi extender topics', () => {
-    const wired = validEvent('mws.extender_connected', 'log', {mac: 'aa:bb:cc:dd:ee:ff', link: 'wired', name: 'Hall'});
+  it('takes extender events from the internal tracker, requires the MAC, and rejects log sources', () => {
+    const wired = validEvent(
+      'mws.extender_connected',
+      'internal',
+      {mac: 'aa:bb:cc:dd:ee:ff', link: 'wired', name: 'Hall'},
+    );
     const internal = validEvent('mws.extender_disconnected', 'internal', {mac: 'aa:bb:cc:dd:ee:ff'});
     const payload = {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster1/Backhaul0'};
 
     expect(eventSchema.parse(wired)).toEqual(wired);
     expect(eventSchema.parse(internal)).toEqual(internal);
-    expect(() => eventSchema.parse(validEvent('mws.extender_disconnected', 'log', {link: 'wifi'}))).toThrow();
-    expect(() => eventSchema.parse(validEvent('mws.extender_connected', 'log', {...payload, extra: true}))).toThrow();
+    expect(() => eventSchema.parse(validEvent('mws.extender_disconnected', 'log', {mac: payload.mac}))).toThrow();
+    expect(() => eventSchema.parse(validEvent('mws.extender_connected', 'log', payload))).toThrow();
+    expect(() => eventSchema.parse(validEvent('mws.extender_connected', 'internal', {...payload, extra: true})))
+      .toThrow();
     expect(() => eventSchema.parse(validEvent('wifi.extender_join', 'log', payload))).toThrow();
     expect(() => eventSchema.parse(validEvent('wifi.extender_leave', 'log', payload))).toThrow();
   });

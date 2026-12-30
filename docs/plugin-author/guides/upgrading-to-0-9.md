@@ -18,6 +18,7 @@ Upgrade one version at a time and follow these guides in order: skipping a versi
 The breaking changes are:
 
 - [Update the package ranges](#update-package-ranges).
+- [Update event readers](#event-readers).
 - [Handle a failed `get`, and expect one value for everyone](#storage-shared-is-on-the-device).
 - [Rename what you use from `@rci-tools/interfaces`](#rci-tools-interfaces-0-3).
 - [Pack an Angular plugin again](#pack-an-angular-plugin-again).
@@ -54,6 +55,28 @@ Change `@mndw/sdk`, `@mndw/ui` and `@mndw/cli` to `^0.9.0`, together with the UI
 If your plugin uses `@rci-tools/interfaces`, change its range from `^0.2.0` to `^0.3.0` as well.
 
 Then reinstall and rebuild. The package versioning guide explains how 0.x package ranges work.
+
+## Event readers
+
+The event payloads and sources are stricter in 0.9. Change code that reads the old fields or treats `plugin.installed`
+as a list of installed plugins:
+
+| Before | In 0.9 |
+| --- | --- |
+| `daemon.started.payload.uptime_ms` | Removed. Use optional `device_uptime_ms` for device uptime. |
+| No reboot marker | Optional `device_rebooted`; absent when mndwd cannot know, including the first start it records. |
+| `plugin.installed` repeated when mndwd starts | Published for an install or update only. An update carries `previous_version`. It is not a startup inventory. |
+| `plugin.stopped.payload.reason` accepts any string | Closed values: `reconciled`, `removed`, `disabled`, `restarted`, `updated`, `shutdown`, `failed`. A `failed` event also has `error`, what ended the last try. |
+| `wan.*` or `net.ip_changed` with `source: "log"` | These topics use `source: "hook"`. |
+| `mws.extender_*` with `source: "log"` | Extender events use `source: "internal"`. |
+
+Both device fields on `daemon.started` are optional. `device_rebooted` is omitted if this is the first recorded start, the
+stored boot ID cannot be read or written, or the system has no boot ID. Check it before treating a start as a device
+restart. `device_uptime_ms` is also omitted when the device uptime clock is unavailable.
+
+`plugin.installed` reports a change. Subscribe for live install and update changes; do not use it to reconstruct the
+installed-plugin list on startup. A daemon start does not replay those changes. For event subscription replay and
+resynchronization behavior, see [frontend lifecycle](/guides/frontend-lifecycle#context-streams).
 
 ## `@rci-tools/interfaces` 0.3 {#rci-tools-interfaces-0-3}
 

@@ -9,12 +9,46 @@ import (
 const (
 	maxConsecutiveFailures = 5
 	healthyServiceDuration = 60 * time.Second
+	maxFailureEventRunes   = 300
 )
+
+type failedServiceEffect struct {
+	pluginID  string
+	lastExit  string
+	lastError string
+}
+
+func (e failedServiceEffect) run(s *Supervisor) {
+	if s.cfg.OnFailure != nil {
+		s.cfg.OnFailure(e.pluginID, failureEventText(e.lastExit, e.lastError))
+	}
+}
+
+func failureEventText(lastExit string, lastError string) string {
+	message := lastExit
+
+	if message == "" {
+		message = lastError
+	}
+
+	if message == "" {
+		message = "service start failed"
+	}
+
+	runes := []rune(message)
+
+	if len(runes) > maxFailureEventRunes {
+		runes = runes[:maxFailureEventRunes]
+	}
+
+	return string(runes)
+}
 
 func (s *Supervisor) observeProcessExit(pluginID string, process *registeredProcess) {
 	err := process.exit.wait()
 
 	var effects []effect
+	var gaveUp bool
 
 	s.mu.Lock()
 
@@ -67,6 +101,8 @@ func (s *Supervisor) observeProcessExit(pluginID string, process *registeredProc
 			} else {
 				s.stopRetryTimerLocked(pluginID)
 
+				gaveUp = true
+
 				// Past the retry cutoff the plugin stays failed, so a start request for the spec it ran with
 				// is dropped. A changed spec stays: it settles when the run in flight ends, or went through the
 				// changed-spec branch above when no run is in flight.
@@ -75,11 +111,23 @@ func (s *Supervisor) observeProcessExit(pluginID string, process *registeredProc
 				}
 			}
 		} else {
-			s.transitionFailureLocked(record, pluginID, lastExit, cause)
+			gaveUp = s.transitionFailureLocked(record, pluginID, lastExit, cause)
+		}
+	}
+
+	var failure *failedServiceEffect
+
+	if gaveUp {
+		failure = &failedServiceEffect{
+			pluginID: pluginID, lastExit: record.service.status.LastExit, lastError: record.service.status.LastError,
 		}
 	}
 
 	effects = append(effects, s.settleAndAdmitLocked(pluginID)...)
+
+	if failure != nil {
+		effects = append(effects, *failure)
+	}
 
 	s.unlock()
 
@@ -130,7 +178,7 @@ func recordFailure(status *RuntimeStatus, now time.Time, lastExit string, err er
 	return delay, true
 }
 
-func (s *Supervisor) transitionFailureLocked(record *pluginRecord, pluginID, lastExit string, err error) {
+func (s *Supervisor) transitionFailureLocked(record *pluginRecord, pluginID, lastExit string, err error) bool {
 	delay, retry := recordFailure(&record.service.status, s.now(), lastExit, err)
 
 	if retry {
@@ -138,6 +186,8 @@ func (s *Supervisor) transitionFailureLocked(record *pluginRecord, pluginID, las
 	} else {
 		s.stopRetryTimerLocked(pluginID)
 	}
+
+	return !retry
 }
 
 func (s *Supervisor) stopRetryTimerLocked(pluginID string) {

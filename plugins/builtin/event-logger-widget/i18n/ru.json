@@ -91,13 +91,16 @@
     "firmware": {"available": "Доступно обновление прошивки: {version}"},
     "plugin": {
       "installed": "Плагин установлен: {name} {version}",
+      "updated": "Плагин обновлён: {name}, с {previous_version} до {version}",
       "removed": "Плагин удалён: {name}",
       "approved": "Плагин одобрен: {name} {version}",
       "started": "Плагин запущен: {name}",
-      "stopped": "Плагин остановлен: {name} ({reason})"
+      "stopped": "Плагин остановлен: {name} ({reason})",
+      "failed": "Плагин остановлен после повторных сбоев: {name} ({error})"
     },
     "daemon": {
       "started": "Демон запущен: {version}",
+      "device_rebooted": "Устройство перезагрузилось: {version}",
       "stopping": "Демон останавливается: {reason}",
       "updated": "Демон обновлён: {version}"
     },

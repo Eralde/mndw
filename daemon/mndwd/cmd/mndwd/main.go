@@ -19,7 +19,6 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 	rci "mndw.local/rci"
 	"mndwd/internal/authz"
 	"mndwd/internal/backend"
@@ -561,16 +560,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 	deviceFacts := newDeviceFacts(cfg, logger, activationGates, lifetime)
 	runtimeConfig := daemonBackendRuntimeConfig(cfg, os.Getenv, hostExecutablePath, activationGates, logger, lifetime)
 	runtimeConfig.OnLifecycle = func(event backend.LifecycleEvent) {
-		if event.State == backend.LifecycleStarted {
-			_ = internalPublisher.PublishPluginStarted(contractEvents.PluginStartedPayload{Name: event.Plugin})
-
-			return
-		}
-
-		_ = internalPublisher.PublishPluginStopped(contractEvents.PluginStoppedPayload{
-			Name:   event.Plugin,
-			Reason: string(event.Reason),
-		})
+		publishBackendLifecycleEvent(internalPublisher, event)
 	}
 	runtime := backend.NewRuntime(runtimeConfig)
 
@@ -672,12 +662,10 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		ingest:             ingestPublisher,
 		selfUpdate:         selfUpdateService,
 		selfUpdateStateDir: cfg.SelfUpdateStateDir,
+		dataDir:            cfg.DataDir,
 		rciClient:          eventRCIClient,
 		session:            access.session.service,
-		reg:                reg,
-		store:              store,
 		logger:             logger,
-		startedAt:          time.Now(),
 		startSession:       access.session.start,
 		requestEnumeration: access.session.requestEnumeration,
 		snapshotMembers:    access.session.snapshotMembers,

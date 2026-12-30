@@ -60,6 +60,7 @@ type LifecycleEvent struct {
 	Plugin string
 	State  LifecycleState
 	Reason LifecycleReason
+	Error  string
 }
 
 type LifecycleObserver func(LifecycleEvent)
@@ -106,6 +107,12 @@ func (config RuntimeConfig) withDefaults() RuntimeConfig {
 
 	if config.OnLifecycle == nil {
 		config.OnLifecycle = func(LifecycleEvent) {}
+	}
+
+	config.Supervisor.OnFailure = func(pluginID string, failureText string) {
+		config.OnLifecycle(LifecycleEvent{
+			Plugin: pluginID, State: LifecycleStopped, Reason: LifecycleReasonFailed, Error: failureText,
+		})
 	}
 
 	config.Exec.Limits = config.Limits

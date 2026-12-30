@@ -1,0 +1,1 @@
+{"id":"01J5KZ0000000000000000005A","ts":1725552000123,"topic":"net.ip_changed","source":"log","payload":{"interface":"WifiMaster0/WifiStation0","systemName":"apcli0","address":"192.0.2.1","mask":"255.255.255.0","link":"up","connected":true}}

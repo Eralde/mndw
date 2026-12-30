@@ -2,14 +2,19 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
+	"io"
 	"log/slog"
-	"sort"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
 	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 	rci "mndw.local/rci"
+	"mndwd/internal/backend"
 	"mndwd/internal/events"
 	"mndwd/internal/eventsocket"
 	"mndwd/internal/mwsevents"
@@ -19,12 +24,33 @@ import (
 	"mndwd/internal/rcisession/sessionmanager"
 	"mndwd/internal/registry"
 	"mndwd/internal/selfupdate"
-	"mndwd/internal/state"
 	telemetrysystem "mndwd/internal/telemetry/system"
 )
 
 type selfUpdateStatusReader interface {
 	Status() (selfupdate.Status, error)
+}
+
+func publishBackendLifecycleEvent(publisher *events.InternalPublisher, event backend.LifecycleEvent) {
+	if publisher == nil {
+		return
+	}
+
+	if event.State == backend.LifecycleStarted {
+		_ = publisher.PublishPluginStarted(contractEvents.PluginStartedPayload{Name: event.Plugin})
+
+		return
+	}
+
+	var lastExit *string
+
+	if event.Error != "" {
+		lastExit = &event.Error
+	}
+
+	_ = publisher.PublishPluginStopped(contractEvents.PluginStoppedPayload{
+		Name: event.Plugin, Reason: string(event.Reason), Error: lastExit,
+	})
 }
 
 // eventLifecycle owns the daemon's event producers and lifecycle announcements.
@@ -36,12 +62,11 @@ type eventLifecycle struct {
 	ingest             events.Publisher
 	selfUpdate         selfUpdateStatusReader
 	selfUpdateStateDir string
+	dataDir            string
+	deviceBootID       func() (string, error)
 	rciClient          *rci.Client
 	session            *rcisession.Service
-	reg                *registry.Registry
-	store              *state.Store
 	logger             *slog.Logger
-	startedAt          time.Time
 	startSession       func(func(coordinator.EnumerationResult))
 	requestEnumeration func()
 	snapshotMembers    func(uint64) []enumeration.Member
@@ -102,52 +127,6 @@ func (s *pluginEventSockets) Close() {
 	}
 
 	s.reconciler.Close()
-}
-
-func publishActivePluginEvents(reg *registry.Registry, store *state.Store, publisher *events.InternalPublisher, logger *slog.Logger) {
-	if reg == nil || store == nil || publisher == nil {
-		return
-	}
-
-	snapshot := store.Snapshot()
-	names := make([]string, 0, len(snapshot.Plugins))
-
-	for name, plugin := range snapshot.Plugins {
-		if plugin != nil && plugin.Approval == state.ApprovalApproved && plugin.Enabled && !plugin.RemovalPending {
-			names = append(names, name)
-		}
-	}
-
-	sort.Strings(names)
-
-	for _, name := range names {
-		plugin, ok := reg.Resolve(name)
-
-		if !ok || plugin.Manifest == nil {
-			continue
-		}
-
-		if err := publisher.PublishPluginInstalled(contractEvents.PluginInstalledPayload{Name: name, Version: plugin.Manifest.Version}); err != nil {
-			logger.Warn("plugin.installed publish failed", "plugin", name, "error", err)
-		}
-	}
-
-	builtins, err := reg.ListBuiltins()
-	if err != nil {
-		logger.Warn("builtin plugin discovery failed", "error", err)
-
-		return
-	}
-
-	for _, plugin := range builtins {
-		if _, reserved := snapshot.Plugins[plugin.Name]; reserved || plugin.Manifest == nil {
-			continue
-		}
-
-		if err := publisher.PublishPluginInstalled(contractEvents.PluginInstalledPayload{Name: plugin.Name, Version: plugin.Manifest.Version}); err != nil {
-			logger.Warn("plugin.installed publish failed", "plugin", plugin.Name, "error", err)
-		}
-	}
 }
 
 // Start launches the producers under a child of ctx and announces
@@ -291,16 +270,118 @@ func (l *eventLifecycle) Start(ctx context.Context) error {
 
 	go storage.Run(eventCtx)
 
-	publishActivePluginEvents(l.reg, l.store, l.internal, l.logger)
-
 	_ = l.internal.PublishDaemonStarted(contractEvents.DaemonStartedPayload{
 		Version:        version,
-		UptimeMs:       time.Since(l.startedAt).Milliseconds(),
 		DeviceUptimeMs: readDeviceUptimeMs(),
+		DeviceRebooted: l.readDeviceRebooted(),
 	})
 	l.started = true
 
 	return nil
+}
+
+func (l *eventLifecycle) readDeviceRebooted() *bool {
+	readBootID := l.deviceBootID
+
+	if readBootID == nil {
+		readBootID = readDeviceBootID
+	}
+
+	bootID, err := readBootID()
+	if err != nil {
+		return nil
+	}
+
+	return persistAndCompareDeviceBootID(l.dataDir, bootID)
+}
+
+func readDeviceBootID() (string, error) {
+	clock, err := telemetrysystem.NewOSClock()
+	if err != nil {
+		return "", err
+	}
+
+	bootID := clock.BootID()
+
+	return hex.EncodeToString(bootID[:]), nil
+}
+
+func persistAndCompareDeviceBootID(dataDir string, currentID string) *bool {
+	return persistAndCompareDeviceBootIDWithWriter(dataDir, currentID, writeDeviceBootID)
+}
+
+func persistAndCompareDeviceBootIDWithWriter(dataDir string, currentID string, write func(path string, value string) error) *bool {
+	if dataDir == "" || !validDeviceBootID(currentID) {
+		return nil
+	}
+
+	path := filepath.Join(dataDir, "device-boot-id")
+	previous, readErr := os.ReadFile(path)
+	previousID := strings.TrimSpace(string(previous))
+	known := readErr == nil && validDeviceBootID(previousID)
+
+	if known && previousID == currentID {
+		rebooted := false
+
+		return &rebooted
+	}
+
+	if err := write(path, currentID); err != nil || !known {
+		return nil
+	}
+
+	rebooted := true
+
+	return &rebooted
+}
+
+func validDeviceBootID(value string) bool {
+	decoded, err := hex.DecodeString(value)
+
+	return err == nil && len(decoded) == 16 && value == strings.ToLower(value)
+}
+
+func writeDeviceBootID(path string, value string) error {
+	dir := filepath.Dir(path)
+
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+
+	file, err := os.CreateTemp(dir, ".device-boot-id-*")
+	if err != nil {
+		return err
+	}
+
+	tempPath := file.Name()
+
+	defer func() {
+		_ = os.Remove(tempPath)
+	}()
+
+	if err := file.Chmod(0o600); err != nil {
+		_ = file.Close()
+
+		return err
+	}
+
+	if _, err := io.WriteString(file, value+"\n"); err != nil {
+		_ = file.Close()
+
+		return err
+	}
+
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+
+		return err
+	}
+
+	if err := file.Close(); err != nil {
+		return err
+	}
+
+	return os.Rename(tempPath, path)
 }
 
 func readDeviceUptimeMs() *int64 {

@@ -529,12 +529,14 @@ func mergeStoredRow(series *seriesState, pair *bucketPair, stored diskRow) {
 
 			previous := fields[index]
 			previousLastTimeMs := pair.gaugeLastTime(stored.key, index)
+
 			fields[index].Merge(value)
 
 			if previous.Count > 0 && stored.timeMs < previousLastTimeMs {
 				fields[index].Last = previous.Last
 			} else {
 				fields[index].Last = value.Last
+
 				pair.setGaugeLastTime(stored.key, index, stored.timeMs)
 			}
 		}
@@ -558,9 +560,56 @@ func (s *storeState) restoreCounterBaselines() error {
 	return s.restoreCounterBaselinesFor(nil)
 }
 
+func (s *storeState) reconcileUnanchoredCounterBaselines(offsetMs int64) {
+	cutoff := s.cfg.BootNowMs() + offsetMs - keyActiveFor.Milliseconds()
+
+	for _, series := range s.series {
+		for key, baseline := range series.restoredBaselines {
+			first, sampled := series.firstUnanchored[key]
+
+			if sampled {
+				delta := agg.CounterDelta{Sums: make([]uint64, len(first.values))}
+
+				if baseline.lastSeen >= first.bootMs+offsetMs-keyActiveFor.Milliseconds() {
+					tracker := agg.NewCounterTracker()
+
+					tracker.SetBaseline(key, baseline.values)
+
+					delta = tracker.Apply(key, first.values)
+				}
+
+				series.counterBoot.Add(first.bootMs, key, delta)
+
+				continue
+			}
+
+			if baseline.lastSeen < cutoff || (series.keyed && len(series.activeKeys) >= series.maxKeys) {
+				continue
+			}
+
+			lastSeenBoot := baseline.lastSeen - offsetMs
+
+			series.tracker.SetBaseline(key, baseline.values)
+
+			series.lastCounterSeen[key] = lastSeenBoot
+
+			if series.keyed {
+				series.activeKeys[key] = lastSeenBoot
+			}
+		}
+
+		series.restoredBaselines = nil
+		series.firstUnanchored = nil
+	}
+}
+
 func (s *storeState) restoreCounterBaselinesFor(only map[*seriesState]struct{}) error {
 	nowMs := s.cfg.BootNowMs() + s.offsetMs
 	cutoff := nowMs - keyActiveFor.Milliseconds()
+
+	if !s.anchored {
+		cutoff = math.MinInt64
+	}
 
 	for _, series := range s.series {
 		if only != nil {
@@ -573,6 +622,8 @@ func (s *storeState) restoreCounterBaselinesFor(only map[*seriesState]struct{}) 
 		series.changedBaselines = make(map[string][]uint64)
 		series.changedBaselineTimes = make(map[string]int64)
 		series.lastCounterSeen = make(map[string]int64)
+		series.restoredBaselines = make(map[string]counterBaseline)
+		series.firstUnanchored = make(map[string]counterObservation)
 
 		if series.kind == agg.KindCounter {
 			series.tracker = agg.NewCounterTracker()
@@ -582,14 +633,25 @@ func (s *storeState) restoreCounterBaselinesFor(only map[*seriesState]struct{}) 
 			continue
 		}
 
+		if !s.anchored && series.kind != agg.KindCounter {
+			continue
+		}
+
 		baseTier, _ := (agg.Spec{Kind: series.kind, StepMs: series.stepMs}).BaseTier()
 		paths, err := s.tierPaths(series, baseTier)
 		if err != nil {
 			return err
 		}
 
+		if !s.anchored && len(paths) > 0 {
+			if newest, parseErr := segmentStartFromName(baseTier, filepath.Base(paths[len(paths)-1])); parseErr == nil {
+				cutoff = newest - keyActiveFor.Milliseconds()
+			}
+		}
+
 		latest := make(map[string]int64)
 		baselines := make(map[string][]uint64)
+		baselineTimes := make(map[string]int64)
 
 		for _, path := range paths {
 			segmentStartMs, parseErr := segmentStartFromName(baseTier, filepath.Base(path))
@@ -664,7 +726,7 @@ func (s *storeState) restoreCounterBaselinesFor(only map[*seriesState]struct{}) 
 
 						if timeMs >= latest[key] && timeMs >= cutoff {
 							baselines[key] = append([]uint64(nil), baseline.Values...)
-							series.lastCounterSeen[key] = timeMs
+							baselineTimes[key] = timeMs
 						}
 					}
 				}
@@ -682,16 +744,24 @@ func (s *storeState) restoreCounterBaselinesFor(only map[*seriesState]struct{}) 
 			}
 		}
 
-		for key, timeMs := range latest {
-			if timeMs >= cutoff && series.keyed {
-				series.activeKeys[key] = timeMs
+		if s.anchored {
+			for key, timeMs := range latest {
+				if timeMs >= cutoff && series.keyed {
+					series.activeKeys[key] = timeMs
+				}
 			}
-		}
 
-		if series.kind == agg.KindCounter {
 			for key, values := range baselines {
-				if series.lastCounterSeen[key] >= cutoff {
+				if baselineTimes[key] >= cutoff {
+					series.lastCounterSeen[key] = baselineTimes[key]
+
 					series.tracker.SetBaseline(key, values)
+				}
+			}
+		} else {
+			for key, values := range baselines {
+				series.restoredBaselines[key] = counterBaseline{
+					values: append([]uint64(nil), values...), lastSeen: baselineTimes[key],
 				}
 			}
 		}

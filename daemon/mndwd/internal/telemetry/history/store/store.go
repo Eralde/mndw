@@ -90,6 +90,7 @@ type storeState struct {
 	pluginDropped    map[string]DroppedCounts
 	eventCounts      map[string]uint64
 	lastSampleFlush  int64
+	openedBootMs     int64
 	retryAtBootMs    int64
 	pendingEvents    []queuedEvent
 	nextEventID      uint64
@@ -466,6 +467,7 @@ func newStoreState(cfg Config, prepared map[string]*seriesState) (*storeState, e
 		return nil, err
 	}
 
+	openedBootMs := cfg.BootNowMs()
 	state := &storeState{
 		cfg:             cfg,
 		dir:             dir,
@@ -474,7 +476,8 @@ func newStoreState(cfg Config, prepared map[string]*seriesState) (*storeState, e
 		writers:         make(map[string]segmentHandle),
 		pluginDropped:   make(map[string]DroppedCounts),
 		eventCounts:     make(map[string]uint64),
-		lastSampleFlush: cfg.BootNowMs(),
+		lastSampleFlush: openedBootMs,
+		openedBootMs:    openedBootMs,
 		limitBytes:      cfg.LimitBytes,
 	}
 
@@ -814,8 +817,10 @@ func (s *storeState) setClockAnchor(anchored bool, offsetMs int64) error {
 	s.anchored = true
 	s.offsetMs = offsetMs
 
+	s.reconcileUnanchoredCounterBaselines(offsetMs)
+
 	for _, series := range s.series {
-		series.anchor(offsetMs)
+		series.anchor(offsetMs, s.openedBootMs+offsetMs)
 
 		for key, lastSeen := range series.activeKeys {
 			series.activeKeys[key] = lastSeen + offsetMs
@@ -992,13 +997,11 @@ func (s *storeState) setSeries(declarations []SeriesDeclaration) error {
 		}
 	}
 
-	if s.anchored {
-		for key, next := range prepared {
-			current := s.series[key]
+	for key, next := range prepared {
+		current := s.series[key]
 
-			if current == nil || !sameSeriesLayout(current, next) {
-				restoreSeries[next] = struct{}{}
-			}
+		if current == nil || !sameSeriesLayout(current, next) {
+			restoreSeries[next] = struct{}{}
 		}
 	}
 

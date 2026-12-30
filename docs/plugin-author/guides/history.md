@@ -143,10 +143,18 @@ at which the call arrives. You may write more often than the step: the samples o
   in Lua). That is not the same as 0, see [No value and 0](#no-value-and-0). A sample in which every field is `null`
   is refused, and a field that is left out is refused too.
 - A counter sample holds the **total so far**, as the device reports it, a whole number from 0 to 2^53. The store
-  keeps the last total of each key and records the difference. The first sample of a key only sets the starting point:
-  it adds 0. A total that is lower than the one before is a reset, for example when an interface was restarted: the
-  new total counts as gained, and the bucket gets `reset: true`. After mndw or the device restarts, the first sample of
-  each key only sets the starting point again. What was counted in between is missing, and `reset` stays `false`.
+  keeps the last total of each key, on disk too, and records the difference:
+  - The first sample of a key, and the first one after more than 24 hours without a sample of that key, only sets the
+    starting point: it adds 0.
+  - A total that is lower than the stored one is a reset, for example when an interface was restarted or the device
+    rebooted and counts from 0 again: the new total counts in full as gained, and the bucket gets `reset: true`.
+  - Any other sample adds the difference to the stored total, all in the bucket of that sample. This holds after mndw or
+    the device restarts too, so a chart can show one high bucket after a pause. If a rebooted device is already above
+    the stored total when its first sample comes, only the difference counts and `reset` stays `false`.
+
+  When the pause is longer than a step, the buckets before the high one are empty (`sum` is `null`). A page that draws
+  a rate can divide the high bucket by the pause and its own step, or leave it out of the scale of the chart and say
+  that it covers a pause.
 
 **Events.** An event has a `type` that the series declares. It may have a `key` and a number `value`. `agoMs`, from 0
 to 600,000, says that it happened that many milliseconds ago, for the case where you learn about it late. A series

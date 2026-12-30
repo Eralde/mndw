@@ -206,6 +206,7 @@ func TestFlushBatchingAndEventDeadline(t *testing.T) {
 func TestEmptyUnitRoundTripsAndUnwritableSeriesDoesNotTakeStoreDown(t *testing.T) {
 	const baseMs int64 = 1_800_000_000_000
 	clock := &fakeBootClock{}
+
 	clock.Set(baseMs)
 
 	offset := int64(0)
@@ -520,20 +521,25 @@ func TestQueryRejectsOverCapBeforeReadingSegments(t *testing.T) {
 func TestLastUsesNewestBucketBeforeAndAfterFlush(t *testing.T) {
 	clock := &fakeBootClock{}
 	baseMs := agg.BucketStart(1_800_000_000_000, agg.Step5m)
+
 	clock.Set(baseMs)
+
 	offset := int64(0)
 	store := openTestStore(t, testConfig(t, clock, &offset, gaugeDeclaration("probe")))
 
 	for minute := int64(0); minute < 5; minute++ {
 		clock.Set(baseMs + minute*agg.Step1m)
+
 		if err := enqueueSamples(store, "probe", "health", []Sample{{Values: map[string]float64{"up": float64(minute + 1), "rtt": 0}}}); err != nil {
 			t.Fatalf("EnqueueSamples(minute %d) error = %v", minute, err)
 		}
 	}
+
 	clock.Set(baseMs + agg.Step5m)
 
 	query := func(stage string) {
 		t.Helper()
+
 		for attempt := 0; attempt < 80; attempt++ {
 			result, err := store.Query(context.Background(), "probe", "health", QueryOptions{
 				FromMs: baseMs, ToMs: baseMs + agg.Step5m, StepMs: agg.Step5m, Fields: []string{"up"},
@@ -545,18 +551,22 @@ func TestLastUsesNewestBucketBeforeAndAfterFlush(t *testing.T) {
 	}
 
 	query("before flush")
+
 	if _, err := store.call(context.Background(), func(state *storeState) (any, error) {
 		return nil, state.flushSamples()
 	}); err != nil {
 		t.Fatalf("flushSamples() error = %v", err)
 	}
+
 	query("after flush")
 }
 
 func TestLastUsesNewestSegmentTimeWithOutOfOrderRowsAndNull(t *testing.T) {
 	baseMs := agg.BucketStart(1_800_000_000_000, agg.Step5m)
 	clock := &fakeBootClock{}
+
 	clock.Set(baseMs + agg.Step5m)
+
 	offset := int64(0)
 	config := testConfig(t, clock, &offset, gaugeDeclaration("probe"))
 	segmentStartMs := segmentStart(agg.Tier0, baseMs)
@@ -574,10 +584,12 @@ func TestLastUsesNewestSegmentTimeWithOutOfOrderRowsAndNull(t *testing.T) {
 			Gauge:   []segment.GaugeValue{{}, {Average: 3, Minimum: 3, Maximum: 3, Last: 3, Count: 1}},
 		},
 	}
+
 	writeGaugeTestSegment(t, config.Dir, "probe", "health", agg.Tier0, segmentStartMs,
 		[]segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}},
 		segment.Block{Rows: rows},
 	)
+
 	store := openTestStore(t, config)
 
 	result, err := store.Query(context.Background(), "probe", "health", QueryOptions{
@@ -596,10 +608,13 @@ func TestLastUsesNewestSegmentTimeWithOutOfOrderRowsAndNull(t *testing.T) {
 func TestLastSameBucketLaterSegmentAndPendingPartsWin(t *testing.T) {
 	baseMs := agg.BucketStart(1_800_000_000_000, agg.Step1m)
 	clock := &fakeBootClock{}
+
 	clock.Set(baseMs + 30_000)
+
 	offset := int64(0)
 	config := testConfig(t, clock, &offset, gaugeDeclaration("probe"))
 	segmentStartMs := segmentStart(agg.Tier0, baseMs)
+
 	writeGaugeTestSegment(t, config.Dir, "probe", "health", agg.Tier0, segmentStartMs,
 		[]segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}},
 		segment.Block{Rows: []segment.Row{{
@@ -611,7 +626,9 @@ func TestLastSameBucketLaterSegmentAndPendingPartsWin(t *testing.T) {
 			Gauge:   []segment.GaugeValue{{Average: 2, Minimum: 2, Maximum: 2, Last: 2, Count: 1}, {Average: 0, Minimum: 0, Maximum: 0, Last: 0, Count: 1}},
 		}}},
 	)
+
 	store := openTestStore(t, config)
+
 	if err := enqueueSamples(store, "probe", "health", []Sample{{Values: map[string]float64{"up": 3, "rtt": 0}}}); err != nil {
 		t.Fatalf("EnqueueSamples() error = %v", err)
 	}
@@ -637,6 +654,7 @@ func TestQueryStreamsOnlySelectedKeyRows(t *testing.T) {
 	walk := func(visit func(diskRow) error) error {
 		for index := 0; index < rowCount; index++ {
 			key := fmt.Sprintf("other-%d", index%64)
+
 			if index == rowCount/2 {
 				key = "wanted"
 				sharedGauge[0] = segment.GaugeValue{Average: 73, Minimum: 73, Maximum: 73, Last: 73, Count: 1}
@@ -657,6 +675,7 @@ func TestQueryStreamsOnlySelectedKeyRows(t *testing.T) {
 	}
 	err := mergeSelectedRows(series, agg.Step1m, []string{"wanted"}, []int{0}, walk, func(row ReadRow) error {
 		selected++
+
 		mergeReadRow(merged, row, agg.KindGauge)
 
 		return nil
@@ -668,6 +687,7 @@ func TestQueryStreamsOnlySelectedKeyRows(t *testing.T) {
 	if selected != 1 || len(merged) != 1 {
 		t.Fatalf("merged %d selected rows into %d buckets, want one", selected, len(merged))
 	}
+
 	for _, row := range merged {
 		if row.Gauge[0].Last != 73 {
 			t.Fatalf("selected key row = %+v, want the streamed value 73", row.Gauge[0])
@@ -1969,7 +1989,7 @@ func TestClockAnchorRepairsPriorBootHour(t *testing.T) {
 	baseTotal, upperTotal := counterTierTotals(t, store, baseMs, baseMs+time.Hour.Milliseconds(), agg.Step5m, agg.Step1h)
 
 	if baseTotal != 50 || upperTotal != 50 {
-		t.Fatalf("hour 12 immediately after anchor = T1 %d, T2 %d, want both 50", baseTotal, upperTotal)
+		t.Fatalf("hour 12 immediately after anchor = T1 %d, T2 %d, want both 50 before reboot reset time", baseTotal, upperTotal)
 	}
 
 	clock.Set(baseMs + 95*time.Minute.Milliseconds() - newOffset)
@@ -1984,7 +2004,7 @@ func TestClockAnchorRepairsPriorBootHour(t *testing.T) {
 		t.Fatalf("post-anchor flush error = %v", err)
 	}
 
-	assertCounterTierTotals(t, store, baseMs, 70)
+	assertCounterTierTotals(t, store, baseMs, 80)
 
 	if err := store.Close(context.Background()); err != nil {
 		t.Fatalf("post-reboot Close() error = %v", err)
@@ -1993,7 +2013,7 @@ func TestClockAnchorRepairsPriorBootHour(t *testing.T) {
 	config.ClockOffsetMs = &newOffset
 	store = openTestStore(t, config)
 
-	assertCounterTierTotals(t, store, baseMs, 70)
+	assertCounterTierTotals(t, store, baseMs, 80)
 }
 
 func TestClockAnchorDoesNotDoubleCountPendingSameHour(t *testing.T) {
@@ -2052,7 +2072,7 @@ func TestClockAnchorDoesNotDoubleCountPendingSameHour(t *testing.T) {
 		t.Fatalf("SetClockAnchor() error = %v", err)
 	}
 
-	assertCounterTierTotals(t, store, baseMs, 80)
+	assertCounterTierTotals(t, store, baseMs, 90)
 }
 
 func TestClockAnchorRepairsMinuteToFiveMinuteBucket(t *testing.T) {
@@ -2109,8 +2129,8 @@ func TestClockAnchorRepairsMinuteToFiveMinuteBucket(t *testing.T) {
 
 	baseTotal, upperTotal := counterTierTotals(t, store, baseMs, baseMs+5*time.Minute.Milliseconds(), agg.Step1m, agg.Step5m)
 
-	if baseTotal != 80 || upperTotal != 80 {
-		t.Fatalf("first 5-minute bucket after anchor = T0 %d, T1 %d, want both 80", baseTotal, upperTotal)
+	if baseTotal != 90 || upperTotal != 90 {
+		t.Fatalf("first 5-minute bucket after anchor = T0 %d, T1 %d, want both 90 including reboot reset", baseTotal, upperTotal)
 	}
 }
 
@@ -3273,6 +3293,7 @@ func writeGaugeTestSegment(
 	blocks ...segment.Block,
 ) string {
 	t.Helper()
+
 	stamp := time.UnixMilli(segmentStartMs).UTC()
 	var name string
 
@@ -3287,6 +3308,7 @@ func writeGaugeTestSegment(
 	}
 
 	path := filepath.Join(root, "history", pluginID, seriesID, tierName(tier), name)
+
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -3306,14 +3328,17 @@ func writeGaugeTestSegment(
 	for _, block := range blocks {
 		if err := file.Append(block); err != nil {
 			_ = file.Close()
+
 			t.Fatalf("append gauge test block: %v", err)
 		}
 	}
 
 	if err := file.Sync(); err != nil {
 		_ = file.Close()
+
 		t.Fatalf("sync gauge test segment: %v", err)
 	}
+
 	if err := file.Close(); err != nil {
 		t.Fatalf("close gauge test segment: %v", err)
 	}

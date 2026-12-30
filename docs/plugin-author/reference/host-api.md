@@ -736,7 +736,8 @@ Run the check from the plugin directory:
 mndw test-backend . --scenario check/scenario.json -- node --test check/history.test.js
 ```
 
-For a keyed counter, write cumulative values and query the key:
+For a keyed counter, write cumulative values and query the key. The store records the difference between each total and
+the one before; the [History guide](/guides/history#write-from-a-backend) has the rules for restarts and resets.
 
 <!-- lua-example: history-query -->
 ```lua

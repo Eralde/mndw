@@ -32,11 +32,23 @@ type seriesState struct {
 	changedBaselines     map[string][]uint64
 	changedBaselineTimes map[string]int64
 	lastCounterSeen      map[string]int64
+	restoredBaselines    map[string]counterBaseline
+	firstUnanchored      map[string]counterObservation
 	gaugeBoot            *agg.GaugeBuffer
 	counterBoot          *agg.CounterBuffer
 	buckets              map[agg.Tier]map[int64]*bucketPair
 	upperWatermarks      map[agg.Tier]int64
 	pendingUpper         map[agg.Tier]map[int64]struct{}
+}
+
+type counterBaseline struct {
+	values   []uint64
+	lastSeen int64
+}
+
+type counterObservation struct {
+	bootMs int64
+	values []uint64
 }
 
 func newSeriesState(declaration SeriesDeclaration, cellBudget int) (*seriesState, error) {
@@ -52,6 +64,8 @@ func newSeriesState(declaration SeriesDeclaration, cellBudget int) (*seriesState
 		changedBaselines:     make(map[string][]uint64),
 		changedBaselineTimes: make(map[string]int64),
 		lastCounterSeen:      make(map[string]int64),
+		restoredBaselines:    make(map[string]counterBaseline),
+		firstUnanchored:      make(map[string]counterObservation),
 		buckets:              make(map[agg.Tier]map[int64]*bucketPair),
 		upperWatermarks:      make(map[agg.Tier]int64),
 		pendingUpper:         make(map[agg.Tier]map[int64]struct{}),
@@ -170,7 +184,18 @@ func (s *seriesState) addUnanchored(bootMs int64, key string, gauges []float64, 
 		return
 	}
 
-	s.counterBoot.Add(bootMs, key, s.tracker.Apply(key, counters))
+	delta := s.tracker.Apply(key, counters)
+
+	if _, hasRestoredBaseline := s.restoredBaselines[key]; hasRestoredBaseline {
+		if _, seen := s.firstUnanchored[key]; !seen {
+			// The clock anchor decides whether this disk baseline is still active.
+			s.firstUnanchored[key] = counterObservation{bootMs: bootMs, values: append([]uint64(nil), counters...)}
+
+			return
+		}
+	}
+
+	s.counterBoot.Add(bootMs, key, delta)
 
 	s.lastCounterSeen[key] = bootMs
 }
@@ -259,7 +284,7 @@ func (s *seriesState) bucket(tier agg.Tier, start int64) *bucketPair {
 	return pair
 }
 
-func (s *seriesState) anchor(offsetMs int64) {
+func (s *seriesState) anchor(offsetMs, openedMs int64) {
 	if s.kind == agg.KindEvent {
 		return
 	}
@@ -267,7 +292,7 @@ func (s *seriesState) anchor(offsetMs int64) {
 	if s.kind == agg.KindGauge {
 		for _, bucket := range s.gaugeBoot.Anchor(offsetMs) {
 			baseTier, _ := (agg.Spec{Kind: s.kind, StepMs: s.stepMs}).BaseTier()
-			start := agg.BucketStart(bucket.StartMs, baseTier.StepMs())
+			start := agg.BucketStart(max(bucket.StartMs, openedMs), baseTier.StepMs())
 			target := s.bucket(baseTier, start)
 			copyBucket := bucket
 			copyBucket.StartMs = start
@@ -286,7 +311,7 @@ func (s *seriesState) anchor(offsetMs int64) {
 	baseStarts := make(map[string]int64)
 
 	for _, bucket := range s.counterBoot.Anchor(offsetMs) {
-		start := agg.BucketStart(bucket.StartMs, baseTier.StepMs())
+		start := agg.BucketStart(max(bucket.StartMs, openedMs), baseTier.StepMs())
 		target := s.bucket(baseTier, start)
 		copyBucket := bucket
 		copyBucket.StartMs = start
@@ -301,13 +326,14 @@ func (s *seriesState) anchor(offsetMs int64) {
 	}
 
 	for key, values := range s.tracker.Baselines() {
-		s.changedBaselines[key] = values
+		start, sampled := baseStarts[key]
 
-		if start, ok := baseStarts[key]; ok {
-			s.changedBaselineTimes[key] = start
-		} else {
-			s.changedBaselineTimes[key] = s.lastCounterSeen[key] + offsetMs
+		if !sampled {
+			continue
 		}
+
+		s.changedBaselines[key] = values
+		s.changedBaselineTimes[key] = start
 	}
 }
 

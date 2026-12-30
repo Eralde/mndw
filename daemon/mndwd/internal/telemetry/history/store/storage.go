@@ -75,11 +75,11 @@ func (s *storeState) recover() error {
 		return err
 	}
 
-	if s.anchored {
-		if err := s.restoreCounterBaselines(); err != nil {
-			return err
-		}
+	if err := s.restoreCounterBaselines(); err != nil {
+		return err
+	}
 
+	if s.anchored {
 		if err := s.catchUpUpperBuckets(s.cfg.BootNowMs() + s.offsetMs); err != nil {
 			return err
 		}
@@ -483,6 +483,8 @@ func (s *storeState) appendSamples() error {
 	}
 
 	paths := sortedBatchPaths(batchByPath)
+
+	sort.Sort(sort.Reverse(sort.StringSlice(paths)))
 
 	for _, path := range paths {
 		batch := batchByPath[path]

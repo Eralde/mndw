@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"mndwd/internal/telemetry/history/agg"
 	"mndwd/internal/telemetry/history/segment"
 )
@@ -200,7 +198,7 @@ func (s *storeState) discardLegacyPendingEvents() error {
 
 	for _, path := range directories {
 		if err := os.Remove(path); err != nil {
-			if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ENOTEMPTY) || errors.Is(err, unix.EEXIST) {
+			if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrExist) {
 				continue
 			}
 
@@ -1017,16 +1015,6 @@ func (s *storeState) validateEventRows(segmentStartMs int64, rows []segment.Row)
 	}
 
 	return nil
-}
-
-func freeBytes(path string) (uint64, error) {
-	var stats unix.Statfs_t
-
-	if err := unix.Statfs(path, &stats); err != nil {
-		return 0, err
-	}
-
-	return uint64(stats.Bavail) * uint64(stats.Bsize), nil
 }
 
 func (s *storeState) reopen() error {

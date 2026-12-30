@@ -7,15 +7,17 @@
   "description": "Exercises the Nim native guest through the real mndwd host.",
   "route": "/backend-nim-smoke",
   "entry": "index.js",
-  "capabilities": ["exec:./lines.sh"],
+  "capabilities": ["exec:./lines.sh", "events:wan"],
   "backend": {
     "kind": "service",
     "protocolVersion": 1,
     "runtime": "native-guest",
-    "hostServices": {"process": 1},
+    "hostServices": {"process": 1, "events": 1},
     "command": "backend/backend-nim-smoke",
     "routes": [
       {"id": "state", "transport": "http", "method": "GET", "path": "state"},
+      {"id": "late", "transport": "http", "method": "GET", "path": "late"},
+      {"id": "probe", "transport": "http", "method": "GET", "path": "probe"},
       {"id": "stream", "transport": "websocket", "path": "stream", "maxMessageBytes": 4096}
     ]
   }

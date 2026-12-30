@@ -360,6 +360,13 @@ var
   startedAt = getMonoTime()
   activeRuns = 0
   totalRuns = 0
+  eventCount = 0
+  eventResyncs = 0
+  eventClosed = false
+  eventsError = ""
+  lateSubscribeDone = false
+  lateSubscribeCanceled = false
+  rootBackend: Backend
   last = newJNull()
 
 proc elapsedMs(since: MonoTime): int64 =
@@ -659,6 +666,12 @@ proc state(request: Request): Future[Response] {.async.} =
     "uptimeSeconds": elapsedMs(startedAt) div 1000,
     "activeRuns": activeRuns,
     "totalRuns": totalRuns,
+    "eventCount": eventCount,
+    "eventResyncs": eventResyncs,
+    "eventClosed": eventClosed,
+    "eventsError": eventsError,
+    "lateSubscribeDone": lateSubscribeDone,
+    "lateSubscribeCanceled": lateSubscribeCanceled,
     "rssKb": rssKb(),
     "last": last,
   }
@@ -723,13 +736,79 @@ proc stream(connection: Connection) {.async.} =
         releaseSlot(reserved)
         await sendError(connection, "MISSING_TOOL", "The line program was not found")
 
+proc readEvents(backend: Backend): Future[void] {.async.} =
+  try:
+    let subscription = await backend.events().subscribe(@["wan"], after = some("smoke-before"))
+    while true:
+      let next = await subscription.next()
+      if next.isNone:
+        continue
+
+      case next.get.kind
+      of eventsItemEvent:
+        inc eventCount
+        await subscription.close()
+        let closed = await subscription.next()
+        eventClosed = closed.isSome and closed.get.kind == eventsItemClosed
+        return
+      of eventsItemResync:
+        inc eventResyncs
+      of eventsItemClosed, eventsItemCanceled:
+        eventClosed = true
+        return
+  except CatchableError as error:
+    eventsError = error.msg
+
+proc observeLateSubscribe(events: EventsService): Future[void] {.async.} =
+  try:
+    let subscription = await events.subscribe(@["wan"])
+    let item = await subscription.next()
+    lateSubscribeCanceled = item.isSome and item.get.kind == eventsItemCanceled
+  except HostError as error:
+    lateSubscribeCanceled = error.code == hcCanceled
+  except CatchableError as error:
+    eventsError = error.msg
+  lateSubscribeDone = true
+
+proc lateSubscribe(request: Request): Future[Response] {.async.} =
+  asyncCheck observeLateSubscribe(request.events())
+  return Response(
+    status: 202,
+    headers: %*{"content-type": @["application/json"]},
+    body: "{\"started\":true}",
+  )
+
+proc probeEvents(request: Request): Future[Response] {.async.} =
+  discard request
+  try:
+    let subscription = await rootBackend.events().subscribe(@["wan"])
+    await subscription.close()
+    while true:
+      let item = await subscription.next()
+      if item.isSome and item.get.kind == eventsItemClosed:
+        return Response(status: 200, headers: %*{"content-type": @["application/json"]}, body: "{\"ok\":true}")
+      if item.isSome and item.get.kind == eventsItemCanceled:
+        return Response(status: 500, headers: %*{"content-type": @["application/json"]}, body: "{\"ok\":false}")
+  except HostError as error:
+    if error.code == hcLimit:
+      return Response(status: 409, headers: %*{"content-type": @["application/json"]}, body: "{\"ok\":false}")
+    return Response(status: 500, headers: %*{"content-type": @["application/json"]}, body: "{\"ok\":false}")
+  except CatchableError:
+    return Response(status: 500, headers: %*{"content-type": @["application/json"]}, body: "{\"ok\":false}")
+  return Response(status: 500, headers: %*{"content-type": @["application/json"]}, body: "{\"ok\":false}")
+
 proc initialize(backend: Backend): Future[void] {.async.} =
   parseArguments(hostArguments(backend), pluginDirectory(backend))
 
 when isMainModule:
   let service = newBackend()
+  rootBackend = service
   service.http("state", state)
+  service.http("late", lateSubscribe)
+  service.http("probe", probeEvents)
   service.websocket("stream", stream)
+  service.onReady(proc(backend: Backend): Future[void] {.async.} =
+    asyncCheck readEvents(backend))
   service.run(initialize)
 ```
 
@@ -901,6 +980,143 @@ there. [Calls to the host](#calls-to-the-host) lists the codes. The [History gui
 each one means for a history call and what to do. A read answer can be 256 KiB of JSON.
 Nim holds the text and the tree that `parseJson` builds from it at the same time, so ask only for the keys, fields and
 range that you need.
+
+## Events
+
+Declare `"events": 1` in `hostServices` and an `events:` capability such as `events:wan`. Add `"storage": 1` to
+`hostServices` too, because this example saves its cursor. This needs mndw 0.9; an older mndw does not start the plugin.
+The person approves the topics. `backend.events().subscribe` takes the topics and an optional `after` id. Keep the last
+handled event id in storage and pass it after a plugin restart. The returned subscription lists the granted `topics` and
+any `dropped` topics. Nim asks for one event at a time.
+
+`next()` waits for one item. `EventsItem.kind` is `eventsItemEvent`, `eventsItemResync`, `eventsItemClosed` or
+`eventsItemCanceled`. An event is the event object, with its `id`, `ts`, `topic`, `source` and `payload`; unknown fields
+stay there. On `eventsItemResync`, read the device state again. `reason` is `started` or `cursor_expired`. Only one
+`next` may wait at a time; a second raises `HostError` with `busy`. `next(timeoutMs)` returns `none` on timeout and
+keeps the event for the next call.
+
+A failed subscribe or `eventsItemClosed` means the host ended the subscription and freed its slot. Pause 60 seconds
+before subscribing again. `eventsItemCanceled` means the task scope ended, the plugin is stopping, or the host
+connection ended; end the loop. A failed call is caught inside the reader below, so it cannot make a retry loop spin.
+
+At startup, read the saved id from storage and pass it as `some(id)`. Pass `none(string)` the first time. The complete
+program saves changed ids at most once a minute and again at shutdown. It waits 60 seconds after a closed stream or a
+refused subscribe:
+
+<!-- docs-check: file packages/nim-mndw-backend/tests/docs_events_example_test.nim -->
+```nim
+import std/[asyncdispatch, json, monotimes, options, strutils, times]
+import mndw/backend
+
+const cursorName = "last-event-id.json"
+
+var
+  lastEventId = ""
+  savedEventId = ""
+  lastSavedAt = getMonoTime()
+  savingCursor = false
+  saveAgain = false
+  stopping = false
+
+proc saveCursor(backend: Backend, force = false): Future[void] {.async.} =
+  if lastEventId.len == 0 or lastEventId == savedEventId:
+    return
+  if not force and getMonoTime() - lastSavedAt < initDuration(minutes = 1):
+    return
+  if savingCursor:
+    saveAgain = true
+    return
+
+  savingCursor = true
+  saveAgain = false
+  let snapshot = lastEventId
+  var wrote = false
+  try:
+    await backend.storage().put(cursorName, $(%*{"id": snapshot}))
+    savedEventId = snapshot
+    lastSavedAt = getMonoTime()
+    wrote = true
+  except CatchableError as error:
+    stderr.writeLine("events storage save failed: " & error.msg)
+  savingCursor = false
+  if wrote and (saveAgain or (stopping and lastEventId != savedEventId)):
+    await saveCursor(backend, force = true)
+
+proc readCurrentWanState() =
+  stderr.writeLine("events cursor expired; read current WAN state")
+
+proc readWanEvents(backend: Backend): Future[void] {.async.} =
+  while not stopping:
+    var subscription: EventsSubscription
+    try:
+      let after = if lastEventId.len > 0: some(lastEventId) else: none(string)
+      subscription = await backend.events().subscribe(@["wan"], after = after)
+    except CatchableError as error:
+      stderr.writeLine("events subscribe failed: " & error.msg)
+      await sleepAsync(60_000)
+      continue
+
+    try:
+      while not stopping:
+        let next = await subscription.next()
+        if next.isNone:
+          continue
+        let item = next.get
+        case item.kind
+        of eventsItemEvent:
+          # Handle the event before advancing the cursor.
+          stderr.writeLine("event " & item.event["topic"].getStr)
+          if item.event.hasKey("id") and item.event["id"].kind == JString:
+            lastEventId = item.event["id"].getStr
+            await saveCursor(backend)
+        of eventsItemResync:
+          if item.reason == "cursor_expired":
+            readCurrentWanState()
+        of eventsItemClosed:
+          await sleepAsync(60_000)
+          break
+        of eventsItemCanceled:
+          return
+    except CatchableError as error:
+      stderr.writeLine("events read failed: " & error.msg)
+      if subscription.isOpen:
+        try:
+          await subscription.close()
+        except CatchableError as closeError:
+          stderr.writeLine("events close failed: " & closeError.msg)
+      await sleepAsync(60_000)
+
+proc loadCursor(backend: Backend): Future[void] {.async.} =
+  try:
+    let document = parseJson(await backend.storage().get(cursorName))
+    if document.kind == JObject and document.hasKey("id") and document["id"].kind == JString:
+      lastEventId = document["id"].getStr
+      savedEventId = lastEventId
+  except HostError as error:
+    if error.code != hcNotFound:
+      stderr.writeLine("events cursor load failed: " & error.msg)
+  except CatchableError as error:
+    stderr.writeLine("events cursor load failed: " & error.msg)
+  lastSavedAt = getMonoTime()
+  discard backend.every(60_000, proc() = asyncCheck saveCursor(backend))
+  asyncCheck readWanEvents(backend)
+
+when isMainModule and not defined(mndwBackendTests):
+  let service = newBackend()
+  service.onReady(proc(backend: Backend): Future[void] {.async.} =
+    await loadCursor(backend)
+  )
+  service.onShutdown(proc(backend: Backend, deadlineMs: int64, reason: string): Future[void] {.async.} =
+    discard deadlineMs
+    discard reason
+    stopping = true
+    await saveCursor(backend, force = true)
+  )
+  service.run()
+```
+
+`subscribe` without `after` starts with `resync: started`, then reads new events. With a saved id, it continues after
+that event. If the id expired, `resync: cursor_expired` arrives before the retained events.
 
 ## Timers
 

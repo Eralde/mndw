@@ -1192,3 +1192,24 @@ These are all the codes a call can return. They are the same for Lua and native 
 | `internal` | Something failed in the host. The message says what. | any call that reaches the host; `rci.request` when the session service answered with an error word that has no code of its own |
 
 The WebSocket close codes are numbers, not error codes: `ws:receive` returns them after `nil`.
+
+## Events in C, C++ and Nim
+
+Native backends need `"events": 1` in `hostServices` and an `events:` capability. Add `"storage": 1` to
+`hostServices` when saving the cursor. This needs mndw 0.9; an older mndw does not start the plugin. The approved
+topics are top-level roots. `after` is the id of the last event handled; save it in storage and pass it to the next
+subscription after a plugin restart. C++, Nim, and Lua request one event at a time. The low-level C call keeps a
+`window` argument; use `1` for the same behavior.
+
+| Backend | Subscribe and read |
+| --- | --- |
+| C | `mndw_core_events_subscribe` starts a stream. Read `MNDW_DATA_EVENT` or `MNDW_DATA_RESYNC` from `MNDW_STREAM_EVENTS`; call `mndw_core_stream_consumed` after taking each item. Use `mndw_core_events_unsubscribe` to stop. |
+| C++ | `Plugin::events_subscribe` takes `EventsSpec` with `topics` and optional `after`. The result gives `EventsSubscription`, including granted `topics` and optional `dropped`. Call `next` once per item. |
+| Nim | `backend.events().subscribe(topics, after = some(id))` returns an `EventsSubscription`. `next` returns an `Option[EventsItem]`; `none` means the supplied timeout elapsed. |
+
+`resync` is not a failure. `started` means the subscription begins with new events only. `cursor_expired` means some
+events may be missing; read the device state again, then continue with the retained events. `closed` means the host or
+the plugin ended the subscription and freed its slot. `canceled` means the plugin stopped or the host connection ended;
+Lua and Nim also report it when the subscription's task scope ends. One reader may wait at a time; a second returns
+`busy`. A slow reader returns no credit, so the host does not read ahead. Examples are in the
+[C and C++ guide](/guides/cpp-backend#events-in-c) and the [Nim guide](/guides/nim-backend#events).

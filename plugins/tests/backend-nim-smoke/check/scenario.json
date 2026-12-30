@@ -1,0 +1,6 @@
+{
+  "program": "mndw-nim-smoke",
+  "ring": [
+    {"id": "smoke-event-1", "ts": 1, "topic": "wan.connected", "source": "test", "payload": {"interface": "smoke0"}}
+  ]
+}

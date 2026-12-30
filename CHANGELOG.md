@@ -194,6 +194,8 @@ A part with nothing in it is left out.
   C++. They work like `mndw.events` in Lua: topics, a saved event id to continue from, `resync`, and one event at a
   time, so a slow plugin is not flooded. The [C and C++
   guide](https://eralde.github.io/mndw/guides/cpp-backend#events-in-c) has whole programs.
+- Nim backends can read the events of mndw with `backend.events().subscribe(topics, after)` and `next`, with the same
+  rules. The [Nim guide](https://eralde.github.io/mndw/guides/nim-backend#events) has a whole program.
 - Lua backends can send a message for people with `mndw.events.publish({key = …, level = …, text = …})`: it goes to
   the event log and to Notifier. It needs only `"events": 1` in `hostServices`. `bad_request` and `limit` mean mndw
   refused it (the message names the field and the rule), `closed` and `busy` that it was not sent, `timeout` that it

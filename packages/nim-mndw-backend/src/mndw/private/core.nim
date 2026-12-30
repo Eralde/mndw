@@ -131,9 +131,16 @@ const
   CoreEventEnd* = 10'u32
   CoreStreamWebSocket* = 1'u32
   CoreStreamProcess* = 2'u32
+  CoreStreamEvents* = 3'u32
   CoreDataText* = 1'u32
   CoreDataBinary* = 2'u32
   CoreDataOutput* = 3'u32
+  CoreDataEvent* = 4'u32
+  CoreDataResync* = 5'u32
+  CoreResyncStarted* = 1'u32
+  CoreResyncCursorExpired* = 2'u32
+  CoreCloseEventsUnsubscribed* = 4'u32
+  CoreCloseEventsClosed* = 5'u32
   CoreStatusProtocol = 103'i32
   CoreStatusMemory = 104'i32
   CoreStatusFailed = 105'i32
@@ -166,6 +173,11 @@ proc cCoreWsSend(core: ptr MndwCoreHandle, sid: uint64, dataKind: uint32, bytes:
 proc cCoreWsClose(core: ptr MndwCoreHandle, sid: uint64, closeCode: uint32, reason: cstring,
     reasonLen: csize_t): int32 {.importc: "mndw_core_ws_close", header: "mndw_core.h".}
 proc cCoreStreamConsumed(core: ptr MndwCoreHandle, sid: uint64): int32 {.importc: "mndw_core_stream_consumed", header: "mndw_core.h".}
+proc cCoreEventsSubscribe(core: ptr MndwCoreHandle, topics: ptr CoreString, topicCount: csize_t, after: cstring,
+    afterLen: csize_t, window: uint32, tag: uint64, callId: ptr uint64): int32
+    {.importc: "mndw_core_events_subscribe", header: "mndw_core.h".}
+proc cCoreEventsUnsubscribe(core: ptr MndwCoreHandle, sid: uint64, tag: uint64, callId: ptr uint64): int32
+    {.importc: "mndw_core_events_unsubscribe", header: "mndw_core.h".}
 proc cCoreCancel(core: ptr MndwCoreHandle, callId: uint64): int32 {.importc: "mndw_core_cancel", header: "mndw_core.h".}
 proc cCoreStorageGet(core: ptr MndwCoreHandle, name: cstring, nameLen: csize_t, tag: uint64,
     callId: ptr uint64): int32 {.importc: "mndw_core_storage_get", header: "mndw_core.h".}
@@ -495,6 +507,25 @@ proc processSignal*(core: Core, sid: uint64, signal: uint32, tag: uint64): uint6
     raise newException(IOError, "mndw core is closed")
   var callId: uint64
   core.checkStatus("mndw_core_process_signal", cCoreProcessSignal(core.handle, sid, signal, tag, addr callId))
+  return callId
+
+proc eventsSubscribe*(core: Core, topics: seq[string], after: Option[string], window: uint32, tag: uint64): uint64 =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  var callId: uint64
+  let rawTopics = coreStrings(topics)
+  let rawAfter = if after.isSome: stringValue(after.get) else: CoreString()
+  let topicsPointer = if rawTopics.len == 0: nil else: addr rawTopics[0]
+  core.checkStatus("mndw_core_events_subscribe", cCoreEventsSubscribe(core.handle,
+    topicsPointer, csize_t(rawTopics.len),
+    cast[cstring](rawAfter.data), rawAfter.len, window, tag, addr callId))
+  return callId
+
+proc eventsUnsubscribe*(core: Core, sid: uint64, tag: uint64): uint64 =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  var callId: uint64
+  core.checkStatus("mndw_core_events_unsubscribe", cCoreEventsUnsubscribe(core.handle, sid, tag, addr callId))
   return callId
 
 proc ready*(core: Core) =

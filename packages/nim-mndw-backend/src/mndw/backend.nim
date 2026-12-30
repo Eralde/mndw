@@ -3,6 +3,7 @@ from std/posix import SIGINT, SIGTERM, SIG_IGN, signal
 import mndw/private/[core, errors, scopes, streams, timers]
 import mndw/process
 import mndw/history
+import mndw/events
 import mndw/rci
 import mndw/storage
 
@@ -11,6 +12,8 @@ export process except StreamRegistrar, ProcessStartResponseHandler, ProcessStart
   ProcessStreamConsumedAction, newProcessService
 export rci except newRciService
 export history except newHistoryService
+export events except newEventsService, EventsResponseHandler, EventsSubscribeCall, EventsUnsubscribeCall,
+  EventsRegistrar, EventsConsumeAction, receiveData, receiveClosed
 export storage except newStorageService
 export streams except Stream, StreamSendAction, StreamCloseAction, StreamConsumedAction, newStream,
   closeHeaderValue, closePayloadValue, onClose, receiveData, receiveClosed, receive
@@ -21,12 +24,14 @@ type
   TransportWriter = proc(bytes: string): Future[int] {.closure.}
   CoreCallOwner = enum
     coreStorageCall, coreRciCall, coreHistoryCall, coreTimerSetCall, coreTimerCancelCall,
-    coreProcessStartCall, coreProcessCaptureCall, coreProcessStopCall, coreProcessSignalCall
+    coreProcessStartCall, coreProcessCaptureCall, coreProcessStopCall, coreProcessSignalCall,
+    coreEventsSubscribeCall, coreEventsUnsubscribeCall
   CoreCallEntry = ref object
     callId: uint64
     owner: CoreCallOwner
     future: Future[CoreEvent]
     processStartResponseHandler: ProcessStartResponseHandler
+    eventsSubscribeResponseHandler: EventsResponseHandler
   CoreCallScopeState = ref object
     canceled: bool
   ReadLoopWake = ref object
@@ -44,8 +49,10 @@ type
     httpRoutes: Table[string, HttpRoute]
     websocketRoutes: Table[string, WebSocketRoute]
     streams: Table[int64, Stream]
+    eventSubscriptions: Table[int64, EventsSubscription]
     processTags: Table[int64, uint64]
     websocketTags: Table[int64, uint64]
+    eventTags: Table[int64, uint64]
     nextTag: uint64
     shutdownReasonValue: string
     requestScopes: Table[int64, Scope]
@@ -117,8 +124,10 @@ proc newBackendWithTransport(reader: TransportReader, writer: TransportWriter): 
     httpRoutes: initTable[string, HttpRoute](),
     websocketRoutes: initTable[string, WebSocketRoute](),
     streams: initTable[int64, Stream](),
+    eventSubscriptions: initTable[int64, EventsSubscription](),
     processTags: initTable[int64, uint64](),
     websocketTags: initTable[int64, uint64](),
+    eventTags: initTable[int64, uint64](),
     nextTag: 1'u64,
     shutdownReasonValue: "stop",
     requestScopes: initTable[int64, Scope](),
@@ -427,6 +436,10 @@ proc coreCallOwner(operation: string): CoreCallOwner =
     return coreProcessStopCall
   of "process.signal":
     return coreProcessSignalCall
+  of "events.subscribe":
+    return coreEventsSubscribeCall
+  of "events.unsubscribe":
+    return coreEventsUnsubscribeCall
   else:
     raise newException(ProtocolError, "unsupported core call operation: " & operation)
 
@@ -496,6 +509,19 @@ proc issueCoreCall(backend: Backend, operation: string, fields: JsonNode, payloa
     of "TERM": return backend.core.processSignal(uint64(sid), CoreSignalTerm, tag)
     of "KILL": return backend.core.processSignal(uint64(sid), CoreSignalKill, tag)
     else: raise backendError("bad_request", "process signal must be TERM or KILL")
+  of "events.subscribe":
+    let topics = coreStringArray(fields, "topics")
+    let after = if fields.hasKey("after"):
+      some(requiredString(fields, "after"))
+    else:
+      none(string)
+    let window = optionalCoreInteger(fields, "window", 0, high(uint32).int64)
+    return backend.core.eventsSubscribe(topics, after, uint32(window), tag)
+  of "events.unsubscribe":
+    let sid = requiredCoreInteger(fields, "sid")
+    if sid <= 0:
+      raise backendError("bad_request", "events.unsubscribe sid is out of range")
+    return backend.core.eventsUnsubscribe(uint64(sid), tag)
   else:
     raise newException(ProtocolError, "unsupported core call operation: " & operation)
 
@@ -529,7 +555,8 @@ proc registerCoreCallScopeClose(backend: Backend, scope: Scope, tag: uint64,
   )
 
 proc startCoreCall(backend: Backend, operation: string, fields: JsonNode, payload: string,
-    scope: Scope, processStartResponseHandler: ProcessStartResponseHandler = nil): Future[CoreEvent] {.async.} =
+    scope: Scope, processStartResponseHandler: ProcessStartResponseHandler = nil,
+    eventsSubscribeResponseHandler: EventsResponseHandler = nil): Future[CoreEvent] {.async.} =
   if backend.closed:
     raise backendError("closed", "host connection closed")
   if fields.isNil or fields.kind != JObject:
@@ -552,6 +579,7 @@ proc startCoreCall(backend: Backend, operation: string, fields: JsonNode, payloa
     owner: owner,
     future: newFuture[CoreEvent]("mndw core call " & $tag),
     processStartResponseHandler: processStartResponseHandler,
+    eventsSubscribeResponseHandler: eventsSubscribeResponseHandler,
   )
   let scopeState = CoreCallScopeState()
   var scopeCallbackId = 0'u64
@@ -602,6 +630,12 @@ proc closeCoreCalls(backend: Backend, error: ref Exception) =
   backend.coreCalls.clear()
   backend.coreCallIds.clear()
 
+proc dropEventsSubscription(backend: Backend, sid: uint64): Future[void] {.async.} =
+  try:
+    discard await backend.startCoreCall("events.unsubscribe", %*{"sid": sid}, "", nil)
+  except CatchableError:
+    discard
+
 proc handleCoreEvent(backend: Backend, event: sink CoreEvent) =
   case event.kind
   of CoreEventCallResult:
@@ -614,6 +648,8 @@ proc handleCoreEvent(backend: Backend, event: sink CoreEvent) =
     let entry = backend.coreCalls[tag]
     backend.coreCalls.del(tag)
     if entry.future.finished:
+      if entry.owner == coreEventsSubscribeCall and event.code == CoreStatusOk and event.sid != 0:
+        asyncCheck backend.dropEventsSubscription(event.sid)
       return
     case entry.owner
     of coreProcessStartCall:
@@ -628,8 +664,20 @@ proc handleCoreEvent(backend: Backend, event: sink CoreEvent) =
           entry.future.fail(error)
           raise
       entry.future.complete(move(event))
+    of coreEventsSubscribeCall:
+      if event.code != CoreStatusOk:
+        let code = coreStatusName(event.code)
+        entry.future.fail(backendError(code, if event.message.len == 0: code else: event.message))
+        return
+      if not entry.eventsSubscribeResponseHandler.isNil:
+        try:
+          entry.eventsSubscribeResponseHandler(event)
+        except CatchableError as error:
+          entry.future.fail(error)
+          raise
+      entry.future.complete(move(event))
     of coreStorageCall, coreRciCall, coreHistoryCall, coreTimerSetCall, coreTimerCancelCall,
-        coreProcessCaptureCall, coreProcessStopCall, coreProcessSignalCall:
+        coreProcessCaptureCall, coreProcessStopCall, coreProcessSignalCall, coreEventsUnsubscribeCall:
       if event.code == CoreStatusOk:
         entry.future.complete(move(event))
       else:
@@ -810,6 +858,9 @@ proc streamTag(backend: Backend, streamKind: uint32, streamId: int64): Option[ui
   of CoreStreamProcess:
     if backend.processTags.hasKey(streamId):
       return some(backend.processTags[streamId])
+  of CoreStreamEvents:
+    if backend.eventTags.hasKey(streamId):
+      return some(backend.eventTags[streamId])
   else:
     discard
   return none(uint64)
@@ -821,6 +872,19 @@ proc dispatchCoreStreamEvent(backend: Backend, event: sink CoreEvent): Future[vo
     return
   let streamId = int64(event.sid)
   let tag = backend.streamTag(event.streamKind, streamId)
+  if event.streamKind == CoreStreamEvents:
+    if not backend.eventSubscriptions.hasKey(streamId) or tag.isNone or tag.get != event.tag:
+      if event.kind == CoreEventStreamData:
+        await backend.consumeStreamCore(event.sid)
+      return
+    let subscription = backend.eventSubscriptions[streamId]
+    if event.kind == CoreEventStreamData:
+      await subscription.receiveData(event)
+    elif event.kind == CoreEventStreamClosed:
+      subscription.receiveClosed(event)
+      backend.eventSubscriptions.del(streamId)
+      backend.eventTags.del(streamId)
+    return
   if event.kind == CoreEventStreamData:
     # Core events are FIFO; queued events for a closed sid precede a later registration that reuses it.
     if not backend.streams.hasKey(streamId) or tag.isNone or tag.get != event.tag:
@@ -1014,6 +1078,36 @@ proc process*(request: Request): ProcessService =
 
 proc process*(connection: Connection): ProcessService =
   connection.backend.processService(connection.scope)
+
+proc eventsService(backend: Backend, scope: Scope): EventsService =
+  let startCall: EventsSubscribeCall = proc(fields: JsonNode,
+      onResponse: EventsResponseHandler): Future[CoreEvent] {.closure.} =
+    backend.startCoreCall("events.subscribe", fields, "", scope,
+      eventsSubscribeResponseHandler = onResponse)
+  let unsubscribeCall: EventsUnsubscribeCall = proc(sid: uint64): Future[CoreEvent] {.closure.} =
+    backend.startCoreCall("events.unsubscribe", %*{"sid": sid}, "", nil)
+  let register: EventsRegistrar = proc(subscription: EventsSubscription, tag: uint64) =
+    let streamId = int64(subscription.sid)
+    if backend.eventSubscriptions.hasKey(streamId):
+      raise newException(ProtocolError, "events stream id is already registered")
+    backend.eventSubscriptions[streamId] = subscription
+    backend.eventTags[streamId] = tag
+  let consumedAction: EventsConsumeAction = proc(streamId: uint64): Future[void] {.closure.} =
+    backend.consumeStreamCore(streamId)
+  newEventsService(startCall, unsubscribeCall, register, consumedAction, scope)
+
+when defined(mndwBackendTests):
+  proc eventSubscriptionCountForTest*(backend: Backend): int =
+    backend.eventSubscriptions.len
+
+proc events*(backend: Backend): EventsService =
+  backend.eventsService(backend.scope)
+
+proc events*(request: Request): EventsService =
+  request.backend.eventsService(request.scope)
+
+proc events*(connection: Connection): EventsService =
+  connection.backend.eventsService(connection.scope)
 
 proc startProcess*(backend: Backend, spec: ProcessSpec): Future[Process] =
   backend.process().start(spec)

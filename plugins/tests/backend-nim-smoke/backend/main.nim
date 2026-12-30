@@ -25,6 +25,13 @@ var
   startedAt = getMonoTime()
   activeRuns = 0
   totalRuns = 0
+  eventCount = 0
+  eventResyncs = 0
+  eventClosed = false
+  eventsError = ""
+  lateSubscribeDone = false
+  lateSubscribeCanceled = false
+  rootBackend: Backend
   last = newJNull()
 
 proc elapsedMs(since: MonoTime): int64 =
@@ -241,6 +248,12 @@ proc state(request: Request): Future[Response] {.async.} =
     "uptimeSeconds": elapsedMs(startedAt) div 1000,
     "activeRuns": activeRuns,
     "totalRuns": totalRuns,
+    "eventCount": eventCount,
+    "eventResyncs": eventResyncs,
+    "eventClosed": eventClosed,
+    "eventsError": eventsError,
+    "lateSubscribeDone": lateSubscribeDone,
+    "lateSubscribeCanceled": lateSubscribeCanceled,
     "rssKb": rssKb(),
     "last": last,
   }
@@ -305,11 +318,77 @@ proc stream(connection: Connection) {.async.} =
         releaseSlot(reserved)
         await sendError(connection, "MISSING_TOOL", "The line program was not found")
 
+proc readEvents(backend: Backend): Future[void] {.async.} =
+  try:
+    let subscription = await backend.events().subscribe(@["wan"], after = some("smoke-before"))
+    while true:
+      let next = await subscription.next()
+      if next.isNone:
+        continue
+
+      case next.get.kind
+      of eventsItemEvent:
+        inc eventCount
+        await subscription.close()
+        let closed = await subscription.next()
+        eventClosed = closed.isSome and closed.get.kind == eventsItemClosed
+        return
+      of eventsItemResync:
+        inc eventResyncs
+      of eventsItemClosed, eventsItemCanceled:
+        eventClosed = true
+        return
+  except CatchableError as error:
+    eventsError = error.msg
+
+proc observeLateSubscribe(events: EventsService): Future[void] {.async.} =
+  try:
+    let subscription = await events.subscribe(@["wan"])
+    let item = await subscription.next()
+    lateSubscribeCanceled = item.isSome and item.get.kind == eventsItemCanceled
+  except HostError as error:
+    lateSubscribeCanceled = error.code == hcCanceled
+  except CatchableError as error:
+    eventsError = error.msg
+  lateSubscribeDone = true
+
+proc lateSubscribe(request: Request): Future[Response] {.async.} =
+  asyncCheck observeLateSubscribe(request.events())
+  return Response(
+    status: 202,
+    headers: %*{"content-type": @["application/json"]},
+    body: "{\"started\":true}",
+  )
+
+proc probeEvents(request: Request): Future[Response] {.async.} =
+  discard request
+  try:
+    let subscription = await rootBackend.events().subscribe(@["wan"])
+    await subscription.close()
+    while true:
+      let item = await subscription.next()
+      if item.isSome and item.get.kind == eventsItemClosed:
+        return Response(status: 200, headers: %*{"content-type": @["application/json"]}, body: "{\"ok\":true}")
+      if item.isSome and item.get.kind == eventsItemCanceled:
+        return Response(status: 500, headers: %*{"content-type": @["application/json"]}, body: "{\"ok\":false}")
+  except HostError as error:
+    if error.code == hcLimit:
+      return Response(status: 409, headers: %*{"content-type": @["application/json"]}, body: "{\"ok\":false}")
+    return Response(status: 500, headers: %*{"content-type": @["application/json"]}, body: "{\"ok\":false}")
+  except CatchableError:
+    return Response(status: 500, headers: %*{"content-type": @["application/json"]}, body: "{\"ok\":false}")
+  return Response(status: 500, headers: %*{"content-type": @["application/json"]}, body: "{\"ok\":false}")
+
 proc initialize(backend: Backend): Future[void] {.async.} =
   parseArguments(hostArguments(backend), pluginDirectory(backend))
 
 when isMainModule:
   let service = newBackend()
+  rootBackend = service
   service.http("state", state)
+  service.http("late", lateSubscribe)
+  service.http("probe", probeEvents)
   service.websocket("stream", stream)
+  service.onReady(proc(backend: Backend): Future[void] {.async.} =
+    asyncCheck readEvents(backend))
   service.run(initialize)

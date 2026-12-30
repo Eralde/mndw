@@ -283,3 +283,9 @@ device owner.
 The dashboard needs Chrome or Edge 97, Firefox 108 or Safari 16.4. On an older browser, update the browser: older Chrome
 and Edge, Firefox before 108 and Safari before 16.4 cannot start the dashboard in any mode. `report` helps only with
 Chrome or Edge 89 to 96, which start it but refuse the login while scripts are blocked.
+
+## Events for C, C++ and Nim backends
+
+Version 0.9 lets a C, C++ or Nim backend read mndw events. Nothing changes for a backend that does not use this
+service. It needs `"events": 1` in `hostServices` and an `events:` capability. An older mndw does not start a plugin
+that lists the service. See the [C, C++ and Nim reference](/reference/host-api#events-in-c-c-and-nim).

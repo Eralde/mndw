@@ -11,6 +11,11 @@ const LargeFixtureTimeoutMs = 10_000
 type RecordingWriter = ref object
   frames: seq[Frame]
   changed: Future[void]
+type FrameGate = ref object
+  frames: seq[Frame]
+  nextIndex: int
+  changed: Future[void]
+  ended: bool
 
 proc queuedReader(frames: seq[Frame]): FrameReader =
   var index = 0
@@ -20,6 +25,33 @@ proc queuedReader(frames: seq[Frame]): FrameReader =
     let frame = frames[index]
     index += 1
     return some(frame)
+
+proc gatedReader(gate: FrameGate): FrameReader =
+  result = proc(): Future[Option[Frame]] {.async.} =
+    while gate.nextIndex >= gate.frames.len and not gate.ended:
+      gate.changed = newFuture[void]("gated host frame")
+      await gate.changed
+    if gate.nextIndex >= gate.frames.len:
+      return none(Frame)
+    let frame = gate.frames[gate.nextIndex]
+    inc gate.nextIndex
+    return some(frame)
+
+proc pushFrame(gate: FrameGate, frame: Frame) =
+  gate.frames.add(frame)
+  if not gate.changed.isNil and not gate.changed.finished:
+    gate.changed.complete()
+
+proc endFrames(gate: FrameGate) =
+  gate.ended = true
+  if not gate.changed.isNil and not gate.changed.finished:
+    gate.changed.complete()
+
+proc ignoreLateSubscribe(pending: Future[EventsSubscription]): Future[void] {.async.} =
+  try:
+    discard await pending
+  except CatchableError:
+    discard
 
 proc recordingWriter(recorder: RecordingWriter): FrameWriter =
   result = proc(frame: Frame): Future[void] {.async.} =
@@ -78,6 +110,62 @@ proc checkGuestFixtures(recorder: RecordingWriter, name: string) =
   check recorder.frames.mapIt(encodeFrame(it)) == fixtureWires(name, "guest")
 
 suite "host storage, RCI, and history services":
+  test "closed events subscriptions leave no backend registration":
+    let recorder = RecordingWriter()
+    let gate = FrameGate(frames: @[Frame(header: %*{"proto": 1, "t": "hello"})])
+    let backend = newBackend(gatedReader(gate), recordingWriter(recorder))
+    waitFor backend.handshake()
+    recorder.frames.setLen(0)
+    let read = backend.readLoop()
+
+    let pending = backend.events().subscribe(@["wan"])
+    waitFor waitForFrames(recorder, 1)
+    gate.pushFrame(Frame(header: %*{"id": 1, "sid": 25, "t": "ok", "topics": @["wan"]}))
+    let subscription = waitFor pending
+    check backend.eventSubscriptionCountForTest == 1
+
+    let closing = subscription.close()
+    waitFor waitForFrames(recorder, 2)
+    gate.pushFrame(Frame(header: %*{"id": 2, "t": "ok"}))
+    waitFor closing
+    gate.pushFrame(Frame(header: %*{"reason": "unsubscribed", "sid": 25, "t": "close"}))
+    gate.endFrames()
+
+    check waitFor withTimeout(read, TestTimeoutMs)
+    check backend.eventSubscriptionCountForTest == 0
+
+  test "late events subscribe success is unsubscribed after its HTTP scope closes":
+    let recorder = RecordingWriter()
+    let gate = FrameGate(frames: @[Frame(header: %*{"proto": 1, "t": "hello"})])
+    let backend = newBackend(gatedReader(gate), recordingWriter(recorder))
+    backend.http("late", proc(request: Request): Future[Response] {.async.} =
+      let pending = request.events().subscribe(@["wan"])
+      asyncCheck ignoreLateSubscribe(pending)
+      return Response(status: 200, headers: newJObject())
+    )
+    waitFor backend.handshake()
+    recorder.frames.setLen(0)
+    let read = backend.readLoop()
+    check not gate.changed.isNil
+    discard getGlobalDispatcher()
+    gate.pushFrame(Frame(header: %*{
+      "headers": {}, "id": 80, "method": "GET", "op": "http.request", "query": "", "route": "late", "t": "call",
+    }))
+
+    waitFor waitForFrames(recorder, 1)
+    check recorder.frames.anyIt(it.header.hasKey("op") and it.header["op"].getStr == "events.subscribe")
+    gate.pushFrame(Frame(header: %*{"id": 1, "sid": 25, "t": "ok", "topics": @["wan"]}))
+
+    let beforeUnsubscribe = recorder.frames.len
+    waitFor waitForFrames(recorder, beforeUnsubscribe + 1)
+    check recorder.frames.anyIt(it.header.hasKey("op") and it.header["op"].getStr == "events.unsubscribe" and
+      it.header.hasKey("sid") and it.header["sid"].getInt == 25)
+    gate.pushFrame(Frame(header: %*{"id": 2, "t": "ok"}))
+    gate.pushFrame(Frame(header: %*{"reason": "unsubscribed", "sid": 25, "t": "close"}))
+    gate.endFrames()
+
+    check waitFor withTimeout(read, TestTimeoutMs)
+
   test "storage calls match the shared fixture and preserve not_found":
     let recorder = RecordingWriter()
     let backend = readyBackend(fixtureFrames("storage-calls", "host"), recorder)

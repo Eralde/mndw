@@ -42,3 +42,82 @@ suite "Nim SDK shared-core protocol probe":
       check closed.get.streamKind == CoreStreamWebSocket
       check closed.get.closeCode == 1009
       check closed.get.reason == 0
+
+  test "events stream replays the shared transcript with deferred credit":
+    let core = newCore()
+    defer: core.destroy()
+
+    core.receive(encodeFrame(Frame(header: %*{
+      "args": newJArray(),
+      "capabilities": newJArray(),
+      "plugin": {"dataDir": "/data/test", "dir": "/plugins/test", "id": "test"},
+      "proto": 1,
+      "services": {"events": 1},
+      "t": "hello",
+    })))
+    discard core.nextEventDeferred()
+    core.ready()
+    discard core.takeOutput()
+
+    let guestFrames = fixtureFrames("events-stream", "guest")
+    let hostFrames = fixtureFrames("events-stream", "host")
+    check guestFrames.len == 6
+    check hostFrames.len == 7
+
+    discard core.eventsSubscribe(@["wan"], some("missing"), 1, 1)
+    check core.takeOutput() == @[guestFrames[0]]
+
+    core.receive(hostFrames[0])
+    let subscribed = core.nextEvent()
+    check subscribed.isSome and subscribed.get.kind == CoreEventCallResult
+    if subscribed.isSome:
+      check subscribed.get.sid == 1
+      check subscribed.get.code == CoreStatusOk
+
+    core.receive(hostFrames[1])
+    let resync = core.nextEvent()
+    check resync.isSome and resync.get.streamKind == CoreStreamEvents
+    if resync.isSome:
+      check resync.get.kind == CoreEventStreamData
+      check resync.get.dataKind == CoreDataResync
+      check resync.get.reason == CoreResyncCursorExpired
+      check resync.get.payload == """{"reason":"cursor_expired","type":"resync"}"""
+    check core.takeOutput().len == 0
+    core.streamConsumed(1)
+    check core.takeOutput() == @[guestFrames[1]]
+
+    core.receive(hostFrames[2])
+    let first = core.nextEvent()
+    check first.isSome and first.get.kind == CoreEventStreamData
+    if first.isSome:
+      check first.get.dataKind == CoreDataEvent
+      check parseJson(first.get.payload)["event"]["id"].getStr == "01J5KZ00000000000000000000"
+    core.streamConsumed(1)
+    check core.takeOutput() == @[guestFrames[2]]
+
+    core.receive(hostFrames[3])
+    let second = core.nextEvent()
+    check second.isSome and second.get.kind == CoreEventStreamData
+    if second.isSome:
+      check parseJson(second.get.payload)["event"]["payload"]["future"].getBool
+    core.streamConsumed(1)
+    check core.takeOutput() == @[guestFrames[3]]
+
+    discard core.eventsSubscribe(@["wifi"], none(string), 1, 2)
+    check core.takeOutput() == @[guestFrames[4]]
+    core.receive(hostFrames[4])
+    let refused = core.nextEvent()
+    check refused.isSome and refused.get.kind == CoreEventCallResult
+    if refused.isSome:
+      check refused.get.code == CoreStatusNotPermitted
+
+    discard core.eventsUnsubscribe(1, 3)
+    check core.takeOutput() == @[guestFrames[5]]
+    core.receive(hostFrames[5])
+    let unsubscribed = core.nextEvent()
+    check unsubscribed.isSome and unsubscribed.get.kind == CoreEventCallResult
+    core.receive(hostFrames[6])
+    let closed = core.nextEvent()
+    check closed.isSome and closed.get.kind == CoreEventStreamClosed
+    if closed.isSome:
+      check closed.get.reason == CoreCloseEventsUnsubscribed

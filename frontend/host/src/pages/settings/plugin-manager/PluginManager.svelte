@@ -101,17 +101,16 @@ let deletePackagesByName = $state<Record<string, string[]>>({});
 let deletePackagesLoadingName = $state<string | null>(null);
 let deletePackagesErrorName = $state<string | null>(null);
 let reloadPrompt = $state(false);
-let areaDragging = $state(false);
 let uploader: {
-  submit: (file: File) => void;
+  chooseFile: () => void;
   isBusy: () => boolean;
-  isOpen: () => boolean;
-  reveal: () => Promise<void>;
   install: (start: () => Promise<UploadResult>) => Promise<{error?: string}>;
 } | undefined = $state();
 let uploadBusy = $state(false);
+// A chosen file is on its way, from the first byte to the end of its approval: "Add plugin" is off meanwhile.
+let fileBusy = $state(false);
 // The "Update all" dialog is open, from its first look to its last: the install buttons and the catalog are off
-// meanwhile. The upload block is not: a file dropped there is its own install, and the daemon locks each plugin.
+// meanwhile.
 let updateAllOpen = $state(false);
 // Set when the dialog is closed mid-run or the page is left: the run ends after the plugin it is on.
 let updateAllStop = false;
@@ -386,8 +385,11 @@ async function readAfterCheck(opening: boolean): Promise<void> {
   }
 }
 
-/** `reloadCatalog: false` is for a caller that has just read the stored catalog itself. */
-async function refresh(options: {reloadCatalog?: boolean} = {}): Promise<boolean> {
+/**
+ * `reloadCatalog: false` is for a caller that has just read the stored catalog itself. `quiet: true` is for a caller
+ * whose own line already tells the person what happened: a list that cannot be read adds no second alert then.
+ */
+async function refresh(options: {reloadCatalog?: boolean; quiet?: boolean} = {}): Promise<boolean> {
   const request = ++latestRequest;
   const refusedToken = ++refusedRequest;
   let reloadRequired = false;
@@ -423,7 +425,10 @@ async function refresh(options: {reloadCatalog?: boolean} = {}): Promise<boolean
     }
   } catch (caught) {
     if (request === latestRequest) {
-      refreshError = formatError(caught);
+      if (options.quiet !== true) {
+        refreshError = formatError(caught);
+      }
+
       loading = false;
     }
   }
@@ -432,8 +437,8 @@ async function refresh(options: {reloadCatalog?: boolean} = {}): Promise<boolean
   return reloadRequired;
 }
 
-async function refreshAfterMutation(): Promise<void> {
-  if (await refresh()) {
+async function refreshAfterMutation(options: {quiet?: boolean} = {}): Promise<void> {
+  if (await refresh(options)) {
     reloadPrompt = true;
   }
 }
@@ -900,6 +905,11 @@ async function openApprovalWithDetails(
   // One approval on the screen: an upload that ends while "Add plugin" is open closes it, as a catalog install does.
   await closeAddDialog();
 
+  // The same when the approval of another plugin is open: this one is left waiting, as a closed approval leaves it.
+  if (reviewDialogOpen) {
+    return undefined;
+  }
+
   const details: CatalogDetails | undefined = installingFrom?.name === entry.name
     ? catalogDetails(installingFrom)
     : undefined;
@@ -988,7 +998,8 @@ function tellInstallError(plugin: RepositoryCatalogPlugin, message: string): voi
 }
 
 function openAddPlugin(): void {
-  if (addSession !== null) {
+  // The button stays focusable while a file is on its way (see its style), so a press has to be ignored here.
+  if (addSession !== null || fileBusy) {
     return;
   }
 
@@ -996,13 +1007,19 @@ function openAddPlugin(): void {
     model: CatalogState;
     client: MgmtClient;
     onInstall: (plugin: RepositoryCatalogPlugin) => void;
+    onChooseFile: () => void;
     close: (result: undefined) => void;
   }>(
     services.hostOverlay,
     AddPluginDialog,
     {
       title: hostT('settings.plugin-manager.add-plugin'),
-      props: {model: catalogState, client, onInstall: (plugin) => void installFromDialog(plugin)},
+      props: {
+        model: catalogState,
+        client,
+        onInstall: (plugin) => void installFromDialog(plugin),
+        onChooseFile: () => uploader?.chooseFile(),
+      },
       context: createHostServicesContext(services),
     },
   );
@@ -1028,66 +1045,19 @@ function carriesFiles(event: DragEvent): boolean {
   return Array.from(event.dataTransfer?.types ?? []).includes('Files');
 }
 
-// The open dropzone handles its own drops; the area only takes what lands next to it.
-function insideDropzone(event: Event): boolean {
-  return event.target instanceof Element && event.target.closest('mndw-dropzone') !== null;
-}
-
-function onAreaDragOver(event: DragEvent): void {
-  if (!carriesFiles(event)) {
-    return;
-  }
-
-  if (insideDropzone(event)) {
-    areaDragging = false;
-
+/**
+ * A file dropped on the page must not make the browser leave mndw to open it: while this tab is shown, a drop that
+ * nothing else took does nothing, and the cursor says so.
+ */
+function keepFileDropsOut(event: DragEvent): void {
+  if (event.defaultPrevented || !carriesFiles(event)) {
     return;
   }
 
   event.preventDefault();
 
-  // Like the disabled dropzone: no highlight and a "not allowed" cursor while an upload is running.
-  if (uploader?.isBusy() === true) {
-    if (event.dataTransfer) {
-      event.dataTransfer.dropEffect = 'none';
-    }
-
-    areaDragging = false;
-
-    return;
-  }
-
-  // An open dropzone is the one visible target; the list area still takes a drop but adds no frame of its own.
-  areaDragging = uploader?.isOpen() !== true;
-}
-
-function onAreaDragLeave(event: DragEvent): void {
-  const area = event.currentTarget as HTMLElement;
-
-  if (event.relatedTarget instanceof Node && area.contains(event.relatedTarget)) {
-    return;
-  }
-
-  areaDragging = false;
-}
-
-function onAreaDrop(event: DragEvent): void {
-  areaDragging = false;
-
-  if (insideDropzone(event)) {
-    return;
-  }
-
-  const file = event.dataTransfer?.files?.[0];
-
-  if (file === undefined) {
-    return;
-  }
-
-  event.preventDefault();
-
-  if (uploader?.isBusy() !== true && !updateAllOpen) {
-    uploader?.submit(file);
+  if (event.type === 'dragover' && event.dataTransfer) {
+    event.dataTransfer.dropEffect = 'none';
   }
 }
 
@@ -1284,8 +1254,16 @@ onDestroy(() => {
 });
 
 onMount(() => {
+  window.addEventListener('dragover', keepFileDropsOut);
+  window.addEventListener('drop', keepFileDropsOut);
+
   void load();
   void loadRuntime();
+
+  return () => {
+    window.removeEventListener('dragover', keepFileDropsOut);
+    window.removeEventListener('drop', keepFileDropsOut);
+  };
 });
 </script>
 
@@ -1297,6 +1275,7 @@ onMount(() => {
     bind:this={addButton}
     class="mndw-plugin-manager__add"
     variant="secondary"
+    aria-disabled={fileBusy ? 'true' : undefined}
     onclick={openAddPlugin}
   >
     <mndw-icon
@@ -1305,6 +1284,24 @@ onMount(() => {
     ></mndw-icon>
     {hostT('settings.plugin-manager.add-plugin')}
   </mndw-button>
+
+  <PluginUpload
+    bind:this={uploader}
+    {onUploaded}
+    backendTarget={runtimeLimits?.backendTarget}
+    uploadFile={(file) => client.uploadPlugin(file)}
+    {onInstalled}
+    onApprove={approve}
+    onDeny={deny}
+    onDismiss={dismissed}
+    onBusyChange={(busy) => (uploadBusy = busy)}
+    onFileBusyChange={(busy) => (fileBusy = busy)}
+    onFileChosen={closeAddDialog}
+    onConnectionLost={() => void refreshAfterMutation({quiet: true})}
+    chooseDisabled={uploadBusy || updateAllOpen}
+    focusAnchor={() => addButton}
+    openApproval={openApprovalWithDetails}
+  />
 
   {#if reloadPrompt}
     <div
@@ -1327,231 +1324,206 @@ onMount(() => {
     </div>
   {/if}
 
-  <!-- A file dropped anywhere on the plugin list area uploads, like a drop on the dropzone. The area is framed
-       only while the dropzone is collapsed and so cannot show the target itself. -->
-  <div
-    class="mndw-plugin-list-area"
-    class:mndw-plugin-list-area--dragging={areaDragging}
-    role="presentation"
-    ondragenter={onAreaDragOver}
-    ondragover={onAreaDragOver}
-    ondragleave={onAreaDragLeave}
-    ondrop={onAreaDrop}
-  >
-    <PluginUpload
-      bind:this={uploader}
-      {onUploaded}
-      backendTarget={runtimeLimits?.backendTarget}
-      uploadFile={(file) => client.uploadPlugin(file)}
-      {onInstalled}
-      onApprove={approve}
-      onDeny={deny}
-      onDismiss={dismissed}
-      onBusyChange={(busy) => (uploadBusy = busy)}
-      openApproval={openApprovalWithDetails}
-    />
-
-    {#if loading}
-      <mndw-spinner
-        class="mndw-plugin-manager__loading"
-        label={hostT('settings.plugin-manager.loading')}
-      ></mndw-spinner>
-    {:else if loadError}
+  {#if loading}
+    <mndw-spinner
+      class="mndw-plugin-manager__loading"
+      label={hostT('settings.plugin-manager.loading')}
+    ></mndw-spinner>
+  {:else if loadError}
+    <div
+      class="mndw-alert mndw-alert--danger mndw-plugin-manager__notice"
+      role="alert"
+    >
+      <p>{loadError}</p>
+      <mndw-button
+        variant="secondary"
+        onclick={() => void load()}
+      >
+        {hostT('settings.plugin-manager.retry')}
+      </mndw-button>
+    </div>
+  {:else}
+    {#if refreshError}
       <div
         class="mndw-alert mndw-alert--danger mndw-plugin-manager__notice"
         role="alert"
       >
-        <p>{loadError}</p>
+        <span>{refreshError}</span>
         <mndw-button
           variant="secondary"
-          onclick={() => void load()}
+          onclick={() => void refresh()}
         >
           {hostT('settings.plugin-manager.retry')}
         </mndw-button>
+        <mndw-button
+          variant="ghost"
+          onclick={() => (refreshError = '')}
+        >
+          {hostT('settings.plugin-manager.dismiss')}
+        </mndw-button>
       </div>
-    {:else}
-      {#if refreshError}
-        <div
-          class="mndw-alert mndw-alert--danger mndw-plugin-manager__notice"
-          role="alert"
-        >
-          <span>{refreshError}</span>
-          <mndw-button
-            variant="secondary"
-            onclick={() => void refresh()}
-          >
-            {hostT('settings.plugin-manager.retry')}
-          </mndw-button>
-          <mndw-button
-            variant="ghost"
-            onclick={() => (refreshError = '')}
-          >
-            {hostT('settings.plugin-manager.dismiss')}
-          </mndw-button>
-        </div>
-      {/if}
-
-      {#if deleteDataNotice !== ''}
-        <div
-          class="mndw-alert mndw-alert--warning mndw-plugin-manager__notice"
-          role="alert"
-        >
-          <span>{deleteDataNotice}</span>
-          <mndw-button
-            variant="ghost"
-            onclick={() => (deleteDataNotice = '')}
-          >
-            {hostT('settings.plugin-manager.dismiss')}
-          </mndw-button>
-        </div>
-      {/if}
-
-      {#if deleteHistoryNotice !== ''}
-        <div
-          class="mndw-alert mndw-alert--info mndw-plugin-manager__notice"
-          role="status"
-        >
-          <span>{deleteHistoryNotice}</span>
-          <mndw-button
-            variant="ghost"
-            onclick={() => (deleteHistoryNotice = '')}
-          >
-            {hostT('settings.plugin-manager.dismiss')}
-          </mndw-button>
-        </div>
-      {/if}
-
-      {#if deleteCleanupNotice !== ''}
-        <div
-          class="mndw-alert mndw-alert--warning mndw-plugin-manager__notice"
-          role="alert"
-        >
-          <span>{deleteCleanupNotice}</span>
-          <mndw-button
-            variant="ghost"
-            onclick={() => (deleteCleanupNotice = '')}
-          >
-            {hostT('settings.plugin-manager.dismiss')}
-          </mndw-button>
-        </div>
-      {/if}
-
-      {#if deletePackagesNotice !== ''}
-        <div
-          class={`mndw-alert mndw-alert--${deletePackagesNoticeTone} mndw-plugin-manager__notice`}
-          role="status"
-        >
-          <span>{deletePackagesNotice}</span>
-          <mndw-button
-            variant="ghost"
-            onclick={() => (deletePackagesNotice = '')}
-          >
-            {hostT('settings.plugin-manager.dismiss')}
-          </mndw-button>
-        </div>
-      {/if}
-
-      <mndw-accordion class="mndw-plugin-diagnostics">
-        <mndw-accordion-item heading-level={3}>
-          <span slot="title">{hostT('settings.plugin-manager.backend-status')}</span>
-          <div class="mndw-plugin-diagnostics__panel">
-            {#if runtimeLimits || backendRows.length > 0}
-              <dl class="mndw-backend-status">
-                {#if runtimeLimits}
-                  <dt>{hostT('settings.plugin-manager.one-off-runs')}</dt>
-                  <dd>
-                    {
-                      hostT(
-                        'settings.plugin-manager.one-off-runs-value',
-                        {
-                          current: runtimeLimits.currentExec,
-                          total: runtimeLimits.maxConcurrentExecTotal,
-                          perPlugin: runtimeLimits.maxConcurrentExecPerPlugin,
-                        },
-                      )
-                    }
-                  </dd>
-                  <dt>{hostT('settings.plugin-manager.long-running')}</dt>
-                  <dd>
-                    {
-                      hostT(
-                        'settings.plugin-manager.long-running-value',
-                        {
-                          current: runtimeLimits.reservedServices,
-                          total: runtimeLimits.maxSupervisedServices,
-                        },
-                      )
-                    }
-                  </dd>
-                  <dt>{hostT('settings.plugin-manager.protocol-versions')}</dt>
-                  <dd>{runtimeLimits.supportedServiceProtocols.join(', ')}</dd>
-                {/if}
-                {#each backendRows as row, index (row.name)}
-                  <dt class:mndw-backend-status__group-start={index === 0 && runtimeLimits !== null}>{row.label}</dt>
-                  <dd class:mndw-backend-status__group-start={index === 0 && runtimeLimits !== null}>
-                    {#each row.lines as line, lineIndex (lineIndex)}
-                      <span class="mndw-backend-status__line">{line}</span>
-                    {/each}
-                  </dd>
-                {/each}
-              </dl>
-            {/if}
-            {#if !runtimeLimits && runtimeError}
-              <p>
-                {
-                  hostT(
-                    'settings.plugin-manager.runtime-status-unavailable',
-                    {
-                      error: runtimeError,
-                    },
-                  )
-                }
-              </p>
-            {/if}
-          </div>
-        </mndw-accordion-item>
-      </mndw-accordion>
-
-      <InstalledPluginList
-        bind:this={list}
-        items={plugins}
-        {refused}
-        {confirmingName}
-        {deletePackagesByName}
-        {deletePackagesLoadingName}
-        {deletePackagesErrorName}
-        {rowStateFor}
-        {capabilityVisible}
-        {capabilityAvailable}
-        {controllerSupport}
-        onEnable={(name) => mutate(name, {kind: 'enable'}, () => client.enablePlugin(name))}
-        onDisable={(name) =>
-        mutate(
-          name,
-          {kind: 'disable'},
-          () => client.disablePlugin(name),
-        )}
-        onCapabilityChange={(name, capability, enabled) =>
-        mutate(
-          name,
-          {kind: 'capability', capability, enabled},
-          () => client.setPluginCapability(name, capability, enabled),
-        )}
-        onRestart={(name) => mutate(name, {kind: 'restart'}, () => client.restartPlugin(name))}
-        onDelete={remove}
-        onRequestConfirm={requestDeleteConfirm}
-        onCancelConfirm={cancelDeleteConfirm}
-        onRequestUpload={() => void uploader?.reveal()}
-        onRefresh={() => void refresh()}
-        onKeepNotice={keepNotice}
-        onReview={(name) => void review(name)}
-        onDeleteRefused={(name, deleteData) => void removeRefused(name, deleteData)}
-        onUpdate={(name, version) => installFromCatalog(name, version)}
-        installBusy={uploadBusy || updateAllOpen}
-        onUpdateAll={openUpdateAll}
-      />
     {/if}
-  </div>
+
+    {#if deleteDataNotice !== ''}
+      <div
+        class="mndw-alert mndw-alert--warning mndw-plugin-manager__notice"
+        role="alert"
+      >
+        <span>{deleteDataNotice}</span>
+        <mndw-button
+          variant="ghost"
+          onclick={() => (deleteDataNotice = '')}
+        >
+          {hostT('settings.plugin-manager.dismiss')}
+        </mndw-button>
+      </div>
+    {/if}
+
+    {#if deleteHistoryNotice !== ''}
+      <div
+        class="mndw-alert mndw-alert--info mndw-plugin-manager__notice"
+        role="status"
+      >
+        <span>{deleteHistoryNotice}</span>
+        <mndw-button
+          variant="ghost"
+          onclick={() => (deleteHistoryNotice = '')}
+        >
+          {hostT('settings.plugin-manager.dismiss')}
+        </mndw-button>
+      </div>
+    {/if}
+
+    {#if deleteCleanupNotice !== ''}
+      <div
+        class="mndw-alert mndw-alert--warning mndw-plugin-manager__notice"
+        role="alert"
+      >
+        <span>{deleteCleanupNotice}</span>
+        <mndw-button
+          variant="ghost"
+          onclick={() => (deleteCleanupNotice = '')}
+        >
+          {hostT('settings.plugin-manager.dismiss')}
+        </mndw-button>
+      </div>
+    {/if}
+
+    {#if deletePackagesNotice !== ''}
+      <div
+        class={`mndw-alert mndw-alert--${deletePackagesNoticeTone} mndw-plugin-manager__notice`}
+        role="status"
+      >
+        <span>{deletePackagesNotice}</span>
+        <mndw-button
+          variant="ghost"
+          onclick={() => (deletePackagesNotice = '')}
+        >
+          {hostT('settings.plugin-manager.dismiss')}
+        </mndw-button>
+      </div>
+    {/if}
+
+    <mndw-accordion class="mndw-plugin-diagnostics">
+      <mndw-accordion-item heading-level={3}>
+        <span slot="title">{hostT('settings.plugin-manager.backend-status')}</span>
+        <div class="mndw-plugin-diagnostics__panel">
+          {#if runtimeLimits || backendRows.length > 0}
+            <dl class="mndw-backend-status">
+              {#if runtimeLimits}
+                <dt>{hostT('settings.plugin-manager.one-off-runs')}</dt>
+                <dd>
+                  {
+                    hostT(
+                      'settings.plugin-manager.one-off-runs-value',
+                      {
+                        current: runtimeLimits.currentExec,
+                        total: runtimeLimits.maxConcurrentExecTotal,
+                        perPlugin: runtimeLimits.maxConcurrentExecPerPlugin,
+                      },
+                    )
+                  }
+                </dd>
+                <dt>{hostT('settings.plugin-manager.long-running')}</dt>
+                <dd>
+                  {
+                    hostT(
+                      'settings.plugin-manager.long-running-value',
+                      {
+                        current: runtimeLimits.reservedServices,
+                        total: runtimeLimits.maxSupervisedServices,
+                      },
+                    )
+                  }
+                </dd>
+                <dt>{hostT('settings.plugin-manager.protocol-versions')}</dt>
+                <dd>{runtimeLimits.supportedServiceProtocols.join(', ')}</dd>
+              {/if}
+              {#each backendRows as row, index (row.name)}
+                <dt class:mndw-backend-status__group-start={index === 0 && runtimeLimits !== null}>{row.label}</dt>
+                <dd class:mndw-backend-status__group-start={index === 0 && runtimeLimits !== null}>
+                  {#each row.lines as line, lineIndex (lineIndex)}
+                    <span class="mndw-backend-status__line">{line}</span>
+                  {/each}
+                </dd>
+              {/each}
+            </dl>
+          {/if}
+          {#if !runtimeLimits && runtimeError}
+            <p>
+              {
+                hostT(
+                  'settings.plugin-manager.runtime-status-unavailable',
+                  {
+                    error: runtimeError,
+                  },
+                )
+              }
+            </p>
+          {/if}
+        </div>
+      </mndw-accordion-item>
+    </mndw-accordion>
+
+    <InstalledPluginList
+      bind:this={list}
+      items={plugins}
+      {refused}
+      {confirmingName}
+      {deletePackagesByName}
+      {deletePackagesLoadingName}
+      {deletePackagesErrorName}
+      {rowStateFor}
+      {capabilityVisible}
+      {capabilityAvailable}
+      {controllerSupport}
+      onEnable={(name) => mutate(name, {kind: 'enable'}, () => client.enablePlugin(name))}
+      onDisable={(name) =>
+      mutate(
+        name,
+        {kind: 'disable'},
+        () => client.disablePlugin(name),
+      )}
+      onCapabilityChange={(name, capability, enabled) =>
+      mutate(
+        name,
+        {kind: 'capability', capability, enabled},
+        () => client.setPluginCapability(name, capability, enabled),
+      )}
+      onRestart={(name) => mutate(name, {kind: 'restart'}, () => client.restartPlugin(name))}
+      onDelete={remove}
+      onRequestConfirm={requestDeleteConfirm}
+      onCancelConfirm={cancelDeleteConfirm}
+      onAddPlugin={openAddPlugin}
+      onRefresh={() => void refresh()}
+      onKeepNotice={keepNotice}
+      onReview={(name) => void review(name)}
+      onDeleteRefused={(name, deleteData) => void removeRefused(name, deleteData)}
+      onUpdate={(name, version) => installFromCatalog(name, version)}
+      installBusy={uploadBusy || updateAllOpen}
+      onUpdateAll={openUpdateAll}
+    />
+  {/if}
 </section>
 
 <style>
@@ -1572,17 +1544,10 @@ onMount(() => {
   justify-self: start;
 }
 
-.mndw-plugin-list-area {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--mndw-space-4);
-  border-radius: var(--mndw-radius-md);
-}
-
-.mndw-plugin-list-area--dragging {
-  outline: 2px dashed var(--mndw-accent);
-  outline-offset: var(--mndw-space-2);
-  background: var(--mndw-info-bg);
+/* Off while a file is on its way, but still focusable: focus must not be lost when the button is pressed or waits. */
+.mndw-plugin-manager__add[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .mndw-reload {

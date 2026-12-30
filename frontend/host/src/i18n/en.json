@@ -4,7 +4,7 @@
     "error": "Something went wrong.",
     "plugin-load-error": "Couldn't load plugins.",
     "daemon-updated": "mndw was updated. Reload the page to use the new version.",
-    "live-updates-unavailable": "Live updates are unavailable: too many tabs and browsers are connected to this device. Close one and they will resume on their own."
+    "live-updates-unavailable": "Live updates are unavailable: too many tabs and browsers are connected to this router. Close one and they will resume on their own."
   },
   "nav": {
     "toggle-menu": "Toggle menu",
@@ -312,7 +312,6 @@
     "plugin-risk-warning-intro": "Plugins run with full access.",
     "plugin-risk-warning-page": "A plugin page runs in this dashboard and can call the device API; if it has a backend, that backend runs on the device as root.",
     "plugin-risk-warning-trust": "Manifest capabilities describe what the plugin asks for; they are not a sandbox. Install plugins only from authors you trust.",
-    "upload-plugin-zip": "Upload plugin ZIP",
     "diagnostics-description": "Download recent daemon and plugin runtime state for troubleshooting.",
     "download-diagnostics": "Download diagnostics",
     "downloading": "Downloading…",
@@ -320,6 +319,12 @@
     "plugin-manager": {
       "title": "Plugin manager",
       "add-plugin": "Add plugin",
+      "install-from-file": "Install from file",
+      "upload-progress": "Uploading {filename}…",
+      "upload-error": "{filename}: {error}",
+      "choose-another-file": "Choose another file",
+      "upload-name-taken": "The file was not accepted: a plugin with this name is built into mndw or still waits for approval. Approve or deny the waiting one first.",
+      "upload-connection-lost": "The connection to the device broke during the upload. Check the list: if the plugin is not there, choose the file again.",
       "plugin-updated-notice": "A newer plugin version is installed. Reload to use it.",
       "reload-now": "Reload now",
       "later": "Later",
@@ -367,7 +372,6 @@
       "websocket": "{count, plural, one {# websocket} other {# websockets}}",
       "persistent-rci-read": "Persistent RCI read",
       "persistent-rci-write": "Persistent RCI write",
-      "upload-open": "Upload plugin",
       "search-label": "Search plugins",
       "search-placeholder": "Search by name, description or ID",
       "no-matches": "No plugins match the search.",
@@ -474,11 +478,6 @@
       "events-storage": "drives and storage",
       "events-plugin": "mndw and plugins",
       "events-device": "device state",
-      "upload-title": "Upload a plugin",
-      "upload-hint": "Drag a plugin ZIP here or",
-      "upload-browse": "Browse",
-      "uploading": "Uploading plugin…",
-      "waiting-approval": "Waiting for approval…",
       "installed-success": "Installed “{label}”.",
       "approved-success": "Approved “{label}”.",
       "updated-success": "Updated “{label}” to {version}.",
@@ -604,7 +603,7 @@
       "zip-too-large": "The ZIP file exceeds the {limit} upload limit.",
       "upload-limit-unit": "MiB",
       "upload-limit-unknown": "configured",
-      "upload-target-mismatch": "{filename} targets {archiveTarget}, but this device reports {deviceTarget}. Choose the matching archive.",
+      "upload-target-mismatch": "The archive is for {archiveTarget}, but this device is {deviceTarget}. Choose the matching archive.",
       "backend-next-attempt": "Next attempt at {time}",
       "backend-recent-stderr": "Recent error output",
       "backend-last-exit": "Last exit: {exit}"

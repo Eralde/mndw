@@ -15,6 +15,8 @@ interface Props {
   client: Pick<MgmtClient, 'getRepository' | 'setRepositorySettings'>;
   /** Starts the install of one catalog plugin; the page runs it, so it goes on when this dialog is closed. */
   onInstall: (plugin: RepositoryCatalogPlugin) => void;
+  /** Opens the browser's file dialog; the page takes the file, so the choice goes on when this dialog is closed. */
+  onChooseFile: () => void;
   close: (result: undefined) => void;
 }
 
@@ -23,7 +25,7 @@ const SEARCH_FROM_COUNT = 8;
 
 // The host modal hands every dialog its `close`; this one is closed by the page and by the layer's own button.
 // eslint-disable-next-line svelte/no-unused-props
-let {model, client, onInstall}: Props = $props();
+let {model, client, onInstall, onChooseFile}: Props = $props();
 const services = getHostServices();
 const hostT = services.locale.hostT;
 const KEY = 'settings.plugin-manager.catalog';
@@ -261,6 +263,20 @@ function onSearch(event: Event): void {
   </div>
 
   <div class="mndw-add__footer">
+    <!-- Always there, also with no repository: a file needs none. Off while another install or upload runs. -->
+    <mndw-button
+      class="mndw-add__file"
+      variant="secondary"
+      disabled={model.busy || model.installing !== null}
+      onclick={onChooseFile}
+    >
+      <mndw-icon
+        name="upload"
+        aria-hidden="true"
+      ></mndw-icon>
+      {hostT('settings.plugin-manager.install-from-file')}
+    </mndw-button>
+
     <!-- One small line: when it was checked, and the two things to do about it. It wraps between the parts; the dot
          that separates two parts stays at the end of the first and is not read aloud. -->
     <div class="mndw-add__bar">
@@ -479,6 +495,10 @@ function onSearch(event: Event): void {
   display: grid;
   gap: var(--mndw-space-2);
   padding-top: var(--mndw-space-2);
+}
+
+.mndw-add__file {
+  justify-self: start;
 }
 
 .mndw-add__bar {

@@ -122,12 +122,12 @@ describe('locale service', () => {
   it('translates synchronously and formats with the committed locale', async () => {
     service.initLocale();
 
-    expect(service.hostT('settings.upload-plugin-zip')).toBe('Upload plugin ZIP');
+    expect(service.hostT('settings.plugin-manager.add-plugin')).toBe('Add plugin');
 
     await service.setLocale('ru');
 
     expect(service.hostT('app.loading')).toBe('Загрузка…');
-    expect(service.hostT('settings.upload-plugin-zip')).toBe('Загрузить ZIP плагина');
+    expect(service.hostT('settings.plugin-manager.add-plugin')).toBe('Добавить плагин');
     expect(service.hostFormatNumber(1234.5)).toContain('1');
     expect(service.hostFormatNumber(1234.5)).toContain('234');
     expect(service.hostFormatDate(new Date('2026-01-02T03:04:00Z'), {timeZone: 'UTC'})).toContain('2026');

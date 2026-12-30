@@ -33,6 +33,7 @@ interface Mounted {
   refreshRepository: Mock<() => Promise<unknown>>;
   setRepositorySettings: Mock<(settings: unknown) => Promise<RepositoryStatus>>;
   onInstall: Mock<(plugin: {name: string; version: string}) => void>;
+  onChooseFile: Mock<() => void>;
   onChecked: Mock<() => void>;
 }
 
@@ -51,6 +52,7 @@ async function mountDialog(
   const refreshRepository = vi.fn(() => Promise.resolve({}));
   const setRepositorySettings = vi.fn((_settings: unknown) => Promise.resolve(status));
   const onInstall = vi.fn((_plugin: {name: string; version: string}) => undefined);
+  const onChooseFile = vi.fn();
   const onChecked = vi.fn();
   const target = document.createElement('div');
 
@@ -77,7 +79,7 @@ async function mountDialog(
     {
       target,
       context,
-      props: {model: state, client, onInstall, close: () => undefined},
+      props: {model: state, client, onInstall, onChooseFile, close: () => undefined},
     },
   );
 
@@ -85,7 +87,7 @@ async function mountDialog(
   await vi.waitFor(() => expect(target.querySelector('.mndw-add__check-now')?.hasAttribute('disabled')).toBe(false));
 
   return {component, target, state, getRepositoryCatalog, refreshRepository, setRepositorySettings, onInstall,
-    onChecked};
+    onChooseFile, onChecked};
 }
 
 const toggle = (target: HTMLElement): HTMLElement => {
@@ -149,6 +151,65 @@ describe('AddPluginDialog', () => {
     expect(row?.querySelector('a, .mndw-badge')).toBeNull();
 
     void unmount(component);
+  });
+
+  describe('install from a file', () => {
+    const fileButton = (target: HTMLElement): (HTMLElement & {disabled: boolean}) | null =>
+      target.querySelector('.mndw-add__file');
+
+    it('offers the button above the small line, named as the person reads it', async () => {
+      const {component, target} = await mountDialog(['sample-widget']);
+      const file = fileButton(target);
+
+      expect(file?.textContent?.trim()).toBe('Install from file');
+      expect(file?.disabled).toBe(false);
+      expect(file?.compareDocumentPosition(target.querySelector('.mndw-add__bar') as Node)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+
+      void unmount(component);
+    });
+
+    it.each(['not-configured', 'unreachable', 'invalid'] as const)(
+      'is there with the repository answer %s and with an empty catalog',
+      async (result) => {
+        const {component, target} = await mountDialog([], {result});
+
+        expect(fileButton(target)).not.toBeNull();
+
+        void unmount(component);
+      },
+    );
+
+    it('asks the page for the file dialog on a press', async () => {
+      const {component, target, onChooseFile} = await mountDialog(['sample-widget']);
+
+      fileButton(target)?.click();
+
+      expect(onChooseFile).toHaveBeenCalledOnce();
+
+      void unmount(component);
+    });
+
+    it('is off while another upload or update runs, and presses nothing', async () => {
+      const {component, target} = await mountDialog(['sample-widget'], {busy: true});
+
+      expect(fileButton(target)?.disabled).toBe(true);
+
+      void unmount(component);
+    });
+
+    it('is off while a plugin from the catalog installs', async () => {
+      const {component, target, state} = await mountDialog(['sample-widget']);
+
+      state.installing = 'sample-widget';
+
+      flushSync();
+
+      expect(fileButton(target)?.disabled).toBe(true);
+
+      void unmount(component);
+    });
   });
 
   it('turns every install button off while another upload or install runs', async () => {

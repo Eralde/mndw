@@ -71,7 +71,7 @@ interface Props {
   /** Opens the "Update all" dialog for the plan; resolves when the dialog and its run are over. */
   onUpdateAll?: (plan: UpdateAllPlan) => Promise<void>;
   /** Reveals the upload block; the empty state's action asks for it instead of navigating to an anchor. */
-  onRequestUpload?: () => void;
+  onAddPlugin?: () => void;
 }
 
 const TOUCH_EVENTS = ['focusin', 'pointerdown', 'keydown'];
@@ -165,7 +165,7 @@ let {
   onUpdate = () => Promise.resolve({}),
   installBusy = false,
   onUpdateAll = () => Promise.resolve(),
-  onRequestUpload,
+  onAddPlugin,
 }: Props = $props();
 
 let retryingPlugins = $state<Record<string, PluginLoadFailureKind>>({});
@@ -636,9 +636,9 @@ $effect(() => {
       <mndw-button
         slot="action"
         variant="primary"
-        onclick={() => onRequestUpload?.()}
+        onclick={() => onAddPlugin?.()}
       >
-        {hostT('settings.upload-plugin-zip')}
+        {hostT('settings.plugin-manager.add-plugin')}
       </mndw-button>
     </mndw-empty-state>
   {:else}

@@ -138,7 +138,7 @@ function mountInstalledPluginList(props: Partial<{
   onUpdate: (name: string, version: string) => Promise<{error?: string}>;
   installBusy: boolean;
   onUpdateAll: (plan: UpdateAllPlan) => Promise<void>;
-  onRequestUpload: () => void;
+  onAddPlugin: () => void;
 }> = {}): {component: ReturnType<typeof mount>; target: HTMLElement} {
   const target = document.createElement('div');
 
@@ -318,9 +318,9 @@ describe('InstalledPluginList', () => {
     document.body.innerHTML = '';
   });
 
-  it('shows a shared empty state whose action asks for the upload block', async () => {
-    const onRequestUpload = vi.fn();
-    const {component, target} = mountInstalledPluginList({items: [], onRequestUpload});
+  it('shows a shared empty state whose action asks for the dialog "Add plugin"', async () => {
+    const onAddPlugin = vi.fn();
+    const {component, target} = mountInstalledPluginList({items: [], onAddPlugin});
 
     expect(target.textContent).toContain('Installed plugins');
 
@@ -334,11 +334,11 @@ describe('InstalledPluginList', () => {
 
     const action = emptyState?.querySelector<HTMLElement>('mndw-button');
 
-    expect(action?.textContent).toContain('Upload plugin ZIP');
+    expect(action?.textContent).toContain('Add plugin');
 
     action?.click();
 
-    expect(onRequestUpload).toHaveBeenCalledOnce();
+    expect(onAddPlugin).toHaveBeenCalledOnce();
 
     void unmount(component);
   });

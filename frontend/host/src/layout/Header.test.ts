@@ -25,6 +25,7 @@ import {appState} from '../state/app.svelte.js';
 import {createHostServices} from '../host-services.js';
 import {createHostServicesContext} from '../host-services-context.js';
 import {addGroup} from './menu/menu-layout.js';
+import {FALLBACK_DEVICE_INFO} from '../constants.js';
 import {hintOf, isHiddenFromAssistiveTech} from '../testing/tooltip-hint.js';
 
 const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
@@ -131,6 +132,7 @@ afterEach(() => {
   appState.localeSwitchPending = false;
   appState.mobileSidebarOpen = false;
   appState.desktopSidebarCollapsed = false;
+  appState.deviceInfo = null;
 
   restoreMatchMedia();
 
@@ -813,5 +815,73 @@ describe('Header menu toggle', () => {
     await expectExpanded('false');
 
     await unmount(component);
+  });
+});
+
+describe('Header device name', () => {
+  const FULL_NAME = 'Keenetic Giga Home Office Gateway Second Floor Guest Wing';
+
+  function mountWithName(deviceName: string | null, fitsInRow: boolean): {target: HTMLElement; stop: () => void} {
+    appState.deviceInfo = deviceName === null ? null : {...FALLBACK_DEVICE_INFO, deviceName};
+
+    // happy-dom does no layout: the sizes stand for a row with room or without it.
+    const clientWidth = fitsInRow ? 300 : 120;
+
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {configurable: true, get: () => 300});
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {configurable: true, get: () => clientWidth});
+
+    const target = document.createElement('div');
+
+    document.body.appendChild(target);
+
+    const component = mount(
+      Header,
+      {
+        target,
+        context: createHostServicesContext(createHostServices()),
+      },
+    );
+
+    flushSync();
+
+    return {
+      target,
+      stop: () => {
+        void unmount(component);
+
+        Reflect.deleteProperty(HTMLElement.prototype, 'scrollWidth');
+        Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
+      },
+    };
+  }
+
+  it('shows the name in full, with no hint and no extra tab stop, while it fits', () => {
+    const {target, stop} = mountWithName(FULL_NAME, true);
+    const name = target.querySelector('.mndw-header__device');
+
+    expect(name?.textContent).toBe(FULL_NAME);
+    expect(name?.hasAttribute('tabindex')).toBe(false);
+    expect(hintOf(name)).toBe('');
+
+    stop();
+  });
+
+  it('lets a cut name be read in full: a hint with the whole name and a focusable name for keyboard and touch', () => {
+    const {target, stop} = mountWithName(FULL_NAME, false);
+    const name = target.querySelector('.mndw-header__device');
+
+    expect(name?.getAttribute('tabindex')).toBe('0');
+    expect(hintOf(name)).toBe(FULL_NAME);
+
+    stop();
+  });
+
+  it('shows no name, and leaves no empty tab stop, before the device name is known', () => {
+    const {target, stop} = mountWithName(null, false);
+
+    expect(target.querySelector('.mndw-header__device')).toBeNull();
+    expect(target.querySelector('.mndw-header__brand')).not.toBeNull();
+
+    stop();
   });
 });

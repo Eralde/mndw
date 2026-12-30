@@ -98,6 +98,7 @@ h4 {
 
 .mndw-header {
   display: flex;
+  gap: 0.75rem;
   justify-content: space-between;
   align-items: center;
   padding: 0.5rem 1rem;
@@ -105,19 +106,86 @@ h4 {
   background: var(--mndw-surface);
 }
 
+/* The left block gives way first, so the right controls and the logout button stay on screen and the bar keeps one
+   line: a long device name is cut, not wrapped onto a second line. */
 .mndw-header__left {
   display: flex;
+  flex: 1 1 auto;
   gap: 0.75rem;
   align-items: center;
+  min-width: 0;
 }
 
+/* The mark and word are quieter than the device name: the name tells which device this is, the logo only which app. */
 .mndw-header__brand {
+  --mndw-logo-height: 1.25rem;
+
   display: inline-flex;
+  flex: 0 0 auto;
+}
+
+/* The logo as one line of inline boxes: there a replaced element can be lowered by `vertical-align`, which a flex item
+   cannot (its baseline is its bottom edge). The letters of the mark and of the word end 8 of 64 above the bottom of
+   their boxes, so both boxes hang that share below the baseline and the baseline of the logo is the baseline of the
+   letters, whatever the logo height is. */
+.mndw-header__brand .mndw-logo {
+  display: block;
+  height: auto;
+  font-size: 0;
+  line-height: 0;
+}
+
+.mndw-header__brand .mndw-logo .mndw-logo__mark,
+.mndw-header__brand .mndw-logo .mndw-logo__word {
+  display: inline-block;
+  vertical-align: calc(var(--mndw-logo-height) * -0.125);
+  height: var(--mndw-logo-height);
+}
+
+.mndw-header__brand .mndw-logo .mndw-logo__word {
+  fill: var(--mndw-text-subtle);
+}
+
+/* The word and the name stand on one baseline: both are baseline-aligned here, so a change of the logo height or of the
+   font moves them together. The group is as high as the logo (see `.mndw-header__device-hint`) and centered in the
+   header, so the mark sits on the header's middle line. */
+.mndw-header__identity {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 0.75rem;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.mndw-header__divider {
+  align-self: stretch;
+  border-inline-start: 1px solid var(--mndw-border);
+}
+
+/* The name takes part in the baseline alignment but not in the height of the group: a negative margin box taller than
+   any screen leaves only the logo to set how high the group is, so the group is as high as the logo, whatever the
+   font and the line height of the name are. The name still paints at its own place on the shared baseline. Without it
+   the name's line, longer than the logo's on both sides of the baseline, would push the mark off the header's middle
+   line. */
+.mndw-header__device-hint {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-block: -100vh;
 }
 
 .mndw-header__device {
-  color: var(--mndw-text-subtle);
-  font: var(--mndw-type-caption);
+  display: block;
+  overflow: hidden;
+  color: var(--mndw-text);
+  font: var(--mndw-type-heading-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mndw-header__device:focus-visible {
+  outline: var(--mndw-focus-w) solid var(--mndw-focus-ring);
+  outline-offset: 0.125rem;
 }
 
 .mndw-header__menu-toggle {
@@ -133,6 +201,7 @@ h4 {
 
 .mndw-header__right {
   display: flex;
+  flex: 0 0 auto;
   gap: 0.75rem;
   align-items: center;
 }
@@ -149,6 +218,10 @@ h4 {
 
 .mndw-header__logout {
   display: inline-block;
+}
+
+.mndw-header__logout-label {
+  white-space: nowrap;
 }
 
 .mndw-header__logout::part(button) {
@@ -221,36 +294,26 @@ h4 {
 /* 720px matches MOBILE_BREAKPOINT_PX in layout/breakpoint.ts. */
 @media (max-width: 720px) {
   .mndw-header {
+    gap: 0.5rem;
     overflow: hidden;
     height: var(--mndw-header-height);
   }
 
-  .mndw-header {
+  .mndw-header__left,
+  .mndw-header__identity {
     gap: 0.5rem;
   }
 
-  /* The left block gives way first, so the right controls and the logout button stay on screen. */
-  .mndw-header__left {
-    flex: 1 1 auto;
-    gap: 0.5rem;
-    min-width: 0;
-  }
-
-  .mndw-header__menu-toggle,
-  .mndw-header__brand {
+  .mndw-header__menu-toggle {
     flex: 0 0 auto;
   }
 
+  /* A step down from the desktop size so a short name still fits beside the controls of a 360px screen. */
   .mndw-header__device {
-    flex: 0 1 auto;
-    overflow: hidden;
-    min-width: 0;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font: var(--mndw-type-heading-3);
   }
 
   .mndw-header__right {
-    flex: 0 0 auto;
     gap: 0.25rem;
   }
 
@@ -304,10 +367,24 @@ h4 {
   }
 }
 
-/* On a narrow phone the mark alone keeps the room for the device name. The logo stays one named image. */
+/* On a narrow phone the mark alone keeps the room for the device name. The logo stays one named image. With no word
+   there is no baseline to share and no room for the divider: the name is centered with the mark. */
 @media (max-width: 480px) {
   .mndw-header__brand > .mndw-logo > .mndw-logo__word {
     display: none;
+  }
+
+  .mndw-header__identity {
+    align-items: center;
+  }
+
+  .mndw-header__divider {
+    display: none;
+  }
+
+  /* Centered with the mark, the name keeps its own height. */
+  .mndw-header__device-hint {
+    margin-block: 0;
   }
 }
 

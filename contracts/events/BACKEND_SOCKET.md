@@ -1,8 +1,55 @@
 # Backend event socket
 
-Service backends that declare one or more `events:` capabilities connect to the Unix socket in
-`MNDW_EVENTS_SOCKET` and speak the `/ws/events` JSON text-frame protocol. The socket is private to one plugin. No browser
-Origin or device login session is used on this Unix socket.
+Every enabled service backend receives the Unix socket in `MNDW_EVENTS_SOCKET` and speaks the `/ws/events` JSON
+text-frame protocol in mndw 0.9. The socket is private to one plugin. The `events:` capability grants subscription
+access to its declared topics; it is not required to publish. This applies to every service runtime, including hosted
+Lua, Nim, C, and C++ services, whose plugin host receives the socket path. Page-only plugins and `exec` backends have
+no service process or event socket. No browser Origin or device login session is used on this Unix socket.
+
+## Publish a notice (mndw 0.9)
+
+An enabled service backend may publish a human-readable notice through this socket, with or without an `events:`
+capability. The daemon associates the socket with one plugin and supplies both `plugin` and `label`; clients must not
+send either field.
+The `label` is the plugin's localized manifest label for `i18n.defaultLocale`, falling back to manifest `label`, so
+event identity is stable across readers with different languages. mndwd removes characters refused by the text rules,
+truncates the remainder to 160 whole Unicode code points, and uses the plugin ID, truncated to 160 code points, if
+nothing remains. A subscription without an `events:` grant gets `TOPIC_NOT_GRANTED`. Host-runtime plugins can also
+publish through the host service `events`.
+Page-only plugins and `exec` backends cannot publish.
+
+```json
+{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Backup failed: disk not found","texts":{"en":"Backup failed: disk not found","ru":"Копия не сохранена: диск не найден"}}}
+```
+
+`key` is 1–64 lowercase ASCII characters: it starts with a letter, then contains lowercase letters or digits, with
+optional single `.`, `_`, or `-` separators between nonempty alphanumeric segments. `level` is `info`, `warning`, or
+`error`. `texts` keys are lowercase tags made from a 2–8-letter language subtag and optional hyphen-separated 1–8
+character alphanumeric subtags; unknown keys are accepted and ignored by readers without a matching locale.
+
+**Author limit:** `text` and each translation: up to 240 characters; the whole notice: up to 4 KiB.
+
+Optional `texts` maps language tags such as `en`, `ru`, and `pt-br` to translations; readers ignore unknown tags and
+show `text` when they have no translation. TypeScript counts spread string code points and Go counts UTF-8 runes, so
+both count a supplementary character such as an emoji as one. `text`, `label`, and each translation reject C0/C1
+controls, line separators (U+2028, U+2029), and bidi embeddings, overrides, and isolates (U+202A–U+202E,
+U+2066–U+2069); CR and LF are refused. ZWJ, ZWNJ, LRM, and RLM remain allowed.
+Invalid UTF-8 bytes and JSON lone-surrogate escapes become U+FFFD before validation; stored event text is valid UTF-8.
+
+An accepted notice is answered with:
+
+```json
+{"type":"published"}
+```
+
+mndwd accepts at most 10 notices per plugin per minute. A request over that limit gets `LIMIT`; a malformed message,
+invalid notice, or client-supplied `plugin` or `label` gets `INVALID_MESSAGE`. Both use the existing error frame shape.
+The fixtures are [error-publish-limit.golden.json](fixtures/error-publish-limit.golden.json) and
+[error-publish-invalid-message.golden.json](fixtures/error-publish-invalid-message.golden.json).
+
+A daemon that has the socket but predates publish answers with
+`{"type":"error","code":"INVALID_MESSAGE","message":"unsupported message type \"publish\""}` and keeps the
+socket open. mndw 0.9 includes publish; no host-runtime service is excluded by its runtime.
 
 ## Grants and subscriptions
 

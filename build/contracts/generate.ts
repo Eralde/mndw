@@ -494,6 +494,16 @@ export const goType = (schema: JsonSchema, path: string): string => {
   }
 
   if (schemaType === 'object') {
+    const additionalProperties = schema.additionalProperties;
+
+    if (typeof additionalProperties === 'object' && additionalProperties !== null) {
+      const additionalPropertiesPath = `${path}.additionalProperties`;
+
+      return `map[string]${
+        goType(asJsonSchema(additionalProperties, additionalPropertiesPath), additionalPropertiesPath)
+      }`;
+    }
+
     return 'json.RawMessage';
   }
 
@@ -529,7 +539,10 @@ function renderGoEvents(document: JsonSchema): string {
       const schema = asJsonSchema(rawSchema, `payload field ${row.topic}.${name}`);
       const path = `payload field ${row.topic}.${name}`;
       const optional = !row.required.has(name);
-      const type = optional ? `*${goType(schema, path)}` : goType(schema, path);
+      const fieldType = goType(schema, path);
+      const isMap = schema.type === 'object' && typeof schema.additionalProperties === 'object'
+        && schema.additionalProperties !== null;
+      const type = optional && !isMap ? `*${fieldType}` : fieldType;
       const jsonTag = optional ? `${name},omitempty` : name;
 
       return `\t${goFieldName(name).padEnd(20)} ${type.padEnd(18)} \`json:"${jsonTag}"\``;

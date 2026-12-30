@@ -173,6 +173,38 @@ func TestInternalPublisherEmitsTypedPayloads(t *testing.T) {
 	}
 }
 
+func TestPluginNoticeWorstCaseWithAllMndwTranslationsFitsPayloadLimit(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("fixtures", "valid", "plugin-notice-worst-case.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var event contractEvents.Event
+
+	if err := json.Unmarshal(raw, &event); err != nil {
+		t.Fatal(err)
+	}
+
+	var payload contractEvents.PluginNoticePayload
+
+	if err := json.Unmarshal(event.Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(encoded) != 3926 {
+		t.Fatalf("worst-case notice payload bytes = %d, want 3926", len(encoded))
+	}
+
+	if len(encoded) > MaxEventPayloadBytes {
+		t.Fatalf("worst-case notice payload bytes = %d, max %d", len(encoded), MaxEventPayloadBytes)
+	}
+}
+
 func TestInternalPublisherRejectsOversizedPayloadsByFamily(t *testing.T) {
 	large := strings.Repeat("x", MaxEventPayloadBytes)
 	tests := []struct {
@@ -231,7 +263,7 @@ func TestInternalPublisherUsesFixedClock(t *testing.T) {
 	}
 }
 
-func TestEncodePayloadMatchesEveryContractFixture(t *testing.T) {
+func TestEncodePayloadMatchesDaemonInternalFixtures(t *testing.T) {
 	payloadTypes := map[contractEvents.Topic]reflect.Type{
 		contractEvents.TopicWanConnected:              reflect.TypeOf(contractEvents.WanConnectedPayload{}),
 		contractEvents.TopicWanDisconnected:           reflect.TypeOf(contractEvents.WanDisconnectedPayload{}),
@@ -292,6 +324,11 @@ func TestEncodePayloadMatchesEveryContractFixture(t *testing.T) {
 
 		if err := json.Unmarshal(raw, &fixture); err != nil {
 			t.Fatalf("decode %s: %v", entry.Name(), err)
+		}
+
+		// plugin.notice is published by a backend; it is not an internal publisher input.
+		if fixture.Topic == contractEvents.TopicPluginNotice {
+			continue
 		}
 
 		payloadType, ok := payloadTypes[fixture.Topic]

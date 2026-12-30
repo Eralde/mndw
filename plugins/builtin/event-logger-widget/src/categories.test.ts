@@ -33,6 +33,7 @@ const EXPECTED_CATEGORIES = {
   'plugin.installed': 'mndw',
   'plugin.removed': 'mndw',
   'plugin.approved': 'mndw',
+  'plugin.notice': 'mndw',
   'plugin.started': 'mndw',
   'plugin.stopped': 'mndw',
   'daemon.started': 'mndw',

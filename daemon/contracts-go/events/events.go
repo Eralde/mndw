@@ -43,6 +43,7 @@ const (
 	TopicPluginInstalled           Topic = "plugin.installed"
 	TopicPluginRemoved             Topic = "plugin.removed"
 	TopicPluginApproved            Topic = "plugin.approved"
+	TopicPluginNotice              Topic = "plugin.notice"
 	TopicPluginStarted             Topic = "plugin.started"
 	TopicPluginStopped             Topic = "plugin.stopped"
 	TopicDaemonStarted             Topic = "daemon.started"
@@ -243,6 +244,15 @@ type PluginRemovedPayload struct {
 type PluginApprovedPayload struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
+}
+
+type PluginNoticePayload struct {
+	Plugin string            `json:"plugin"`
+	Label  string            `json:"label"`
+	Key    string            `json:"key"`
+	Level  string            `json:"level"`
+	Text   string            `json:"text"`
+	Texts  map[string]string `json:"texts,omitempty"`
 }
 
 type PluginStartedPayload struct {

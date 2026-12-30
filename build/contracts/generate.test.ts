@@ -184,6 +184,10 @@ const testUnsupportedGoSchemas = (): void => {
   ];
 
   assert.equal(goType({enum: ['one', 'two']}, 'payload field test.value'), 'string');
+  assert.equal(
+    goType({type: 'object', additionalProperties: {type: 'string'}}, 'payload field test.texts'),
+    'map[string]string',
+  );
 
   for (const schema of unsupportedSchemas) {
     assert.throws(

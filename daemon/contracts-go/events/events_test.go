@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 var fixtureULID = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`)
@@ -28,8 +30,8 @@ func TestValidFixturesDecodeAsEvents(t *testing.T) {
 
 	sort.Strings(files)
 
-	if len(files) != 50 {
-		t.Fatalf("valid event fixture count = %d, want 50", len(files))
+	if len(files) != 53 {
+		t.Fatalf("valid event fixture count = %d, want 53", len(files))
 	}
 
 	seenTopics := make(map[Topic]bool, len(files))
@@ -54,8 +56,113 @@ func TestValidFixturesDecodeAsEvents(t *testing.T) {
 		seenTopics[event.Topic] = true
 	}
 
-	if len(seenTopics) != 36 {
-		t.Fatalf("fixture topics = %d, want 36", len(seenTopics))
+	if len(seenTopics) != 37 {
+		t.Fatalf("fixture topics = %d, want 37", len(seenTopics))
+	}
+}
+
+func TestPluginNoticeFixturesCountUnicodeCodePointsAndBytes(t *testing.T) {
+	fixtureRoot := filepath.Join("..", "..", "..", "contracts", "events", "fixtures")
+	cases := []struct {
+		name           string
+		textCodePoints int
+		translation    int
+		language       string
+		payloadBytes   int
+	}{
+		{name: "valid/plugin-notice-max-text.json", textCodePoints: 240, translation: 240, language: "en"},
+		{name: "valid/plugin-notice-max-payload.json", textCodePoints: 240, translation: 240, language: "en", payloadBytes: 4 * 1024},
+		{name: "valid/plugin-notice-worst-case.json", textCodePoints: 240, translation: 240, language: "en", payloadBytes: 3926},
+		{name: "invalid/plugin-notice-text-too-long.json", textCodePoints: 241},
+		{name: "invalid/plugin-notice-translation-too-long.json", textCodePoints: 13, translation: 241, language: "fr"},
+		{name: "invalid/plugin-notice-payload-too-large.json", textCodePoints: 240, translation: 240, language: "en", payloadBytes: 4*1024 + 1},
+	}
+
+	for _, testCase := range cases {
+		raw, err := os.ReadFile(filepath.Join(fixtureRoot, testCase.name))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var event Event
+
+		if err := json.Unmarshal(raw, &event); err != nil {
+			t.Fatalf("decode %s: %v", testCase.name, err)
+		}
+
+		if event.Topic != TopicPluginNotice || event.Source != SourceInternal {
+			t.Fatalf("fixture %s topic/source = %q/%q, want %q/%q", testCase.name, event.Topic, event.Source, TopicPluginNotice, SourceInternal)
+		}
+
+		var payload PluginNoticePayload
+
+		if err := json.Unmarshal(event.Payload, &payload); err != nil {
+			t.Fatalf("decode %s payload: %v", testCase.name, err)
+		}
+
+		if count := utf8.RuneCountInString(payload.Text); count != testCase.textCodePoints {
+			t.Fatalf("fixture %s text has %d Unicode code points, want %d", testCase.name, count, testCase.textCodePoints)
+		}
+
+		if testCase.name == "valid/plugin-notice-max-text.json" || testCase.name == "invalid/plugin-notice-text-too-long.json" {
+			if !strings.Contains(payload.Text, "я") || strings.Count(payload.Text, "🙂") != 1 {
+				t.Fatalf("fixture %s text must contain Cyrillic and exactly one emoji", testCase.name)
+			}
+		}
+
+		if testCase.translation > 0 {
+			if payload.Texts == nil {
+				t.Fatalf("fixture %s has no translations", testCase.name)
+			}
+
+			if count := utf8.RuneCountInString(payload.Texts[testCase.language]); count != testCase.translation {
+				t.Fatalf("fixture %s English translation has %d Unicode code points, want %d", testCase.name, count, testCase.translation)
+			}
+		}
+
+		if testCase.payloadBytes > 0 {
+			encoded, err := json.Marshal(payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if len(encoded) != testCase.payloadBytes {
+				t.Fatalf("fixture %s payload bytes = %d, want %d", testCase.name, len(encoded), testCase.payloadBytes)
+			}
+		}
+	}
+}
+
+func TestPluginNoticeWorstCaseWithAllMndwTranslationsFitsPayloadLimit(t *testing.T) {
+	fixturePath := filepath.Join("..", "..", "..", "contracts", "events", "fixtures", "valid", "plugin-notice-worst-case.json")
+	raw, err := os.ReadFile(fixturePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var event Event
+
+	if err := json.Unmarshal(raw, &event); err != nil {
+		t.Fatal(err)
+	}
+
+	var payload PluginNoticePayload
+
+	if err := json.Unmarshal(event.Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(encoded) != 3926 {
+		t.Fatalf("worst-case notice payload bytes = %d, want 3926", len(encoded))
+	}
+
+	if len(encoded) > 4*1024 {
+		t.Fatalf("worst-case notice payload bytes = %d, max %d", len(encoded), 4*1024)
 	}
 }
 
@@ -210,6 +317,70 @@ func TestInvalidFixturesFailEnvelopeAndBoundChecks(t *testing.T) {
 					}
 				}
 			})
+
+			valid = false
+		}
+
+		if strings.HasPrefix(entry.Name(), "plugin-notice-") {
+			var payload PluginNoticePayload
+
+			if err := json.Unmarshal(envelope.Payload, &payload); err != nil {
+				t.Fatalf("decode invalid fixture %s payload: %v", entry.Name(), err)
+			}
+
+			switch entry.Name() {
+			case "plugin-notice-text-too-long.json":
+				if count := utf8.RuneCountInString(payload.Text); count != 241 {
+					t.Fatalf("invalid fixture text has %d Unicode code points, want 241", count)
+				}
+			case "plugin-notice-translation-too-long.json":
+				if payload.Texts == nil {
+					t.Fatalf("decode invalid fixture %s translations", entry.Name())
+				}
+
+				if count := utf8.RuneCountInString(payload.Texts["fr"]); count != 241 {
+					t.Fatalf("invalid fixture translation has %d Unicode code points, want 241", count)
+				}
+			case "plugin-notice-invalid-language.json":
+				if payload.Texts == nil {
+					t.Fatalf("decode invalid fixture %s translations", entry.Name())
+				}
+
+				if _, present := payload.Texts["EN"]; !present {
+					t.Fatalf("invalid fixture %s is missing uppercase language key", entry.Name())
+				}
+			case "plugin-notice-translation-control.json":
+				if payload.Texts == nil {
+					t.Fatalf("decode invalid fixture %s translations", entry.Name())
+				}
+
+				translation := payload.Texts["ru"]
+
+				if !strings.Contains(translation, "\n") {
+					t.Fatalf("invalid fixture %s has no line break", entry.Name())
+				}
+
+				for _, codePoint := range []rune{0x202a, 0x202e, 0x2066, 0x2069} {
+					if !strings.ContainsRune(translation, codePoint) {
+						t.Fatalf("invalid fixture %s has no bidi boundary U+%04X", entry.Name(), codePoint)
+					}
+				}
+			case "plugin-notice-label-too-long.json":
+				if count := utf8.RuneCountInString(payload.Label); count != 161 {
+					t.Fatalf("invalid fixture label has %d Unicode code points, want 161", count)
+				}
+			case "plugin-notice-payload-too-large.json":
+				encoded, err := json.Marshal(payload)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if len(encoded) != 4*1024+1 {
+					t.Fatalf("invalid fixture payload bytes = %d, want %d", len(encoded), 4*1024+1)
+				}
+			default:
+				t.Fatalf("plugin notice invalid fixture %s is not classified", entry.Name())
+			}
 
 			valid = false
 		}

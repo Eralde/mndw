@@ -38,6 +38,7 @@ const CATEGORY_BY_TOPIC: Readonly<Record<EventTopic, EventCategory>> = {
   'plugin.installed': 'mndw',
   'plugin.removed': 'mndw',
   'plugin.approved': 'mndw',
+  'plugin.notice': 'mndw',
   'plugin.started': 'mndw',
   'plugin.stopped': 'mndw',
   'daemon.started': 'mndw',

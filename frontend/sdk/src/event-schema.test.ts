@@ -51,8 +51,8 @@ describe('event contract', () => {
     const fixtures = readEventFixtures('valid');
     const topics = eventFixtureTopics('valid');
 
-    expect(fixtures).toHaveLength(50);
-    expect(topics.size).toBe(36);
+    expect(fixtures).toHaveLength(53);
+    expect(topics.size).toBe(37);
 
     for (const fixture of fixtures) {
       expect(eventSchema.parse(fixture)).toEqual(fixture);
@@ -206,12 +206,182 @@ describe('event contract', () => {
     expect(() => eventCapabilitySchema.parse('events:wan,')).toThrow();
   });
 
+  it('counts notice text, labels, and translations as Unicode code points', () => {
+    const validText = JSON.parse(readFileSync(
+      new URL('../fixtures/events/valid/plugin-notice-max-text.json', import.meta.url),
+      'utf8',
+    )) as Extract<MndwEvent, {topic: 'plugin.notice'}>;
+    const invalidText = JSON.parse(readFileSync(
+      new URL('../fixtures/events/invalid/plugin-notice-text-too-long.json', import.meta.url),
+      'utf8',
+    )) as Extract<MndwEvent, {topic: 'plugin.notice'}>;
+    const invalidTranslation = JSON.parse(readFileSync(
+      new URL('../fixtures/events/invalid/plugin-notice-translation-too-long.json', import.meta.url),
+      'utf8',
+    )) as Extract<MndwEvent, {topic: 'plugin.notice'}>;
+
+    expect([...validText.payload.label]).toHaveLength(160);
+    expect([...validText.payload.text]).toHaveLength(240);
+    expect(validText.payload.text).toBe(`${'я'.repeat(239)}🙂`);
+    expect([...(validText.payload.texts?.en ?? '')]).toHaveLength(240);
+    expect([...(validText.payload.texts?.ru ?? '')]).toHaveLength(240);
+    expect(eventSchema.parse(validText)).toEqual(validText);
+
+    expect([...invalidText.payload.text]).toHaveLength(241);
+    expect(invalidText.payload.text).toBe(`${validText.payload.text}я`);
+    expect(eventSchema.safeParse(invalidText).success).toBe(false);
+    expect([...(invalidTranslation.payload.texts?.fr ?? '')]).toHaveLength(241);
+    expect(eventSchema.safeParse(invalidTranslation).success).toBe(false);
+  });
+
+  it('accepts unknown lowercase language tags and rejects malformed tags', () => {
+    const notice = validEvent(
+      'plugin.notice',
+      'internal',
+      {
+        plugin: 'device-backup',
+        label: 'Device Backup',
+        key: 'backup.failed',
+        level: 'error',
+        text: 'Backup failed',
+        texts: {'fr': 'La sauvegarde a échoué', 'pt-br': 'Falha no backup'},
+      },
+    );
+
+    expect(eventSchema.parse(notice)).toEqual(notice);
+
+    for (const language of ['EN', 'en_US', 'e', 'en--us']) {
+      const payload = {...notice.payload, texts: {[language]: 'Translation'}};
+
+      expect(eventSchema.safeParse({...notice, payload}).success, `language ${language}`).toBe(false);
+    }
+  });
+
+  it('requires daemon-owned plugin and label fields in the notice event', () => {
+    const event = validEvent(
+      'plugin.notice',
+      'internal',
+      {plugin: 'device-backup', label: 'Device Backup', key: 'backup.failed', level: 'error', text: 'Backup failed'},
+    );
+
+    expect(eventSchema.parse(event)).toEqual(event);
+    expect(eventSchema.safeParse({...event, payload: {...event.payload, plugin: undefined}}).success).toBe(false);
+    expect(eventSchema.safeParse({...event, payload: {...event.payload, label: ''}}).success).toBe(false);
+    expect(eventSchema.safeParse({...event, payload: {...event.payload, label: 'x'.repeat(161)}}).success).toBe(false);
+    expect(eventSchema.safeParse({...event, payload: {...event.payload, label: undefined}}).success).toBe(false);
+    expect(eventSchema.safeParse({...event, payload: {...event.payload, extra: true}}).success).toBe(false);
+  });
+
+  it('rejects notice controls and bidi characters in every human-readable field', () => {
+    const notice = (field: 'label' | 'text' | 'texts'): Extract<MndwEvent, {topic: 'plugin.notice'}> => {
+      const payload: Record<string, unknown> = {
+        plugin: 'device-backup',
+        label: 'Device Backup',
+        key: 'backup.failed',
+        level: 'error',
+        text: 'Backup failed',
+      };
+
+      if (field === 'texts') {
+        payload.texts = {ru: 'Копия не сохранена'};
+      }
+
+      return validEvent('plugin.notice', 'internal', payload) as Extract<MndwEvent, {topic: 'plugin.notice'}>;
+    };
+
+    for (const value of ['\n', '\r', '\u0085', '\u2028', '\u202a', '\u202e', '\u2066', '\u2069']) {
+      for (const field of ['label', 'text', 'texts'] as const) {
+        const event = notice(field);
+        const payload = {...event.payload};
+
+        if (field === 'texts') {
+          payload.texts = {ru: value};
+        } else {
+          payload[field] = value;
+        }
+
+        expect(eventSchema.safeParse({...event, payload}).success, `${field} ${JSON.stringify(value)}`).toBe(false);
+      }
+    }
+  });
+
+  it('accepts a notice at the 4 KiB payload boundary and rejects one byte over', () => {
+    const largest = JSON.parse(readFileSync(
+      new URL('../fixtures/events/valid/plugin-notice-max-payload.json', import.meta.url),
+      'utf8',
+    )) as Extract<MndwEvent, {topic: 'plugin.notice'}>;
+    const oversized = JSON.parse(readFileSync(
+      new URL('../fixtures/events/invalid/plugin-notice-payload-too-large.json', import.meta.url),
+      'utf8',
+    )) as Extract<MndwEvent, {topic: 'plugin.notice'}>;
+
+    expect(new TextEncoder().encode(JSON.stringify(largest.payload)).length).toBe(MaxEventPayloadBytes);
+    expect(eventSchema.parse(largest)).toEqual(largest);
+    expect(new TextEncoder().encode(JSON.stringify(oversized.payload)).length).toBe(MaxEventPayloadBytes + 1);
+    expect(eventSchema.safeParse(oversized).success).toBe(false);
+  });
+
+  it('keeps the largest mndw-language texts within the Go JSON payload limit', () => {
+    const notice = JSON.parse(readFileSync(
+      new URL('../fixtures/events/valid/plugin-notice-worst-case.json', import.meta.url),
+      'utf8',
+    )) as Extract<MndwEvent, {topic: 'plugin.notice'}>;
+    const encodedBytes = new TextEncoder().encode(JSON.stringify(notice.payload)).length;
+
+    expect([...notice.payload.label]).toHaveLength(160);
+    expect(notice.payload.plugin).toHaveLength(255);
+    expect(notice.payload.key).toHaveLength(64);
+    expect([...notice.payload.text]).toHaveLength(240);
+    expect([...(notice.payload.texts?.en ?? '')]).toHaveLength(240);
+    expect([...(notice.payload.texts?.ru ?? '')]).toHaveLength(240);
+    expect(encodedBytes).toBe(3926);
+    expect(encodedBytes).toBeLessThan(MaxEventPayloadBytes);
+    expect(eventSchema.parse(notice)).toEqual(notice);
+  });
+
+  it('counts Go JSON HTML escapes in the payload byte limit', () => {
+    const notice = validEvent(
+      'plugin.notice',
+      'internal',
+      {
+        plugin: 'device-backup',
+        label: '<'.repeat(160),
+        key: 'backup.failed',
+        level: 'error',
+        text: '<'.repeat(240),
+        texts: {en: '<'.repeat(240), ru: '<'.repeat(240)},
+      },
+    );
+
+    expect(eventSchema.safeParse(notice).success).toBe(false);
+  });
+
+  it('pins the publish limit and invalid-message error fixtures', () => {
+    const limit = JSON.parse(readFileSync(
+      new URL('../fixtures/events/error-publish-limit.golden.json', import.meta.url),
+      'utf8',
+    )) as Record<string, unknown>;
+    const invalidMessage = JSON.parse(readFileSync(
+      new URL('../fixtures/events/error-publish-invalid-message.golden.json', import.meta.url),
+      'utf8',
+    )) as Record<string, unknown>;
+
+    expect(limit).toEqual({type: 'error', code: 'LIMIT', message: 'plugin notice rate limit exceeded'});
+    expect(invalidMessage).toEqual({type: 'error', code: 'INVALID_MESSAGE', message: 'invalid publish message'});
+  });
+
   it('generates a JSON Schema document from the runtime schema', () => {
     const document = createEventSchemaDocument();
 
     expect(document.$schema).toBe('https://json-schema.org/draft/2020-12/schema');
     expect(document.title).toBe('mndw unified event');
-    expect(JSON.stringify(document)).toContain('daemon.updated');
+
+    const serialized = JSON.stringify(document);
+
+    expect(serialized).toContain('daemon.updated');
+    expect(serialized).toContain('plugin.notice');
+    expect(serialized).toContain('"maxLength":240');
+    expect(serialized).toContain('"maxLength":160');
   });
 
   it('throws when the event schema contains an unrepresentable Zod type', () => {

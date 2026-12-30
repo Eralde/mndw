@@ -5,6 +5,67 @@ const ulidSchema = z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/);
 const nonEmptyString = z.string().min(1);
 const integer = z.number().int();
 const nonNegativeInteger = integer.nonnegative();
+const PLUGIN_NOTICE_TEXT_MAX_CODE_POINTS = 240;
+const PLUGIN_NOTICE_LABEL_MAX_CODE_POINTS = 160;
+const pluginNoticeTextPattern = String.raw`^[^\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]+$`;
+
+const hasPluginNoticeControl = (text: string): boolean => {
+  for (const character of text) {
+    const codePoint = character.codePointAt(0);
+
+    if (
+      codePoint !== undefined && (
+        codePoint <= 0x1f
+        || (codePoint >= 0x7f && codePoint <= 0x9f)
+        || codePoint === 0x2028
+        || codePoint === 0x2029
+        || (codePoint >= 0x202a && codePoint <= 0x202e)
+        || (codePoint >= 0x2066 && codePoint <= 0x2069)
+      )
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+const pluginNoticeTextSchema = (maxCodePoints: number): z.ZodType<string> => {
+  return z.string().min(1)
+    .superRefine((text, context) => {
+      if ([...text].length > maxCodePoints) {
+        context.addIssue({code: 'custom', message: `text exceeds ${maxCodePoints} Unicode code points`});
+      }
+
+      if (hasPluginNoticeControl(text)) {
+        context.addIssue({code: 'custom', message: 'text contains a control character or line separator'});
+      }
+    })
+    .meta({minLength: 1, maxLength: maxCodePoints, pattern: pluginNoticeTextPattern});
+};
+
+const pluginNoticeTextsSchema = z.record(
+  z.string().regex(/^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/)
+    .max(35),
+  pluginNoticeTextSchema(PLUGIN_NOTICE_TEXT_MAX_CODE_POINTS),
+);
+
+const jsonPayloadByteLength = (payload: unknown): number => {
+  const json = JSON.stringify(payload).replace(
+    /[<>&\u2028\u2029]/g,
+    (character) => {
+      const codePoint = character.codePointAt(0);
+
+      if (codePoint === undefined) {
+        return character;
+      }
+
+      return `\\u${codePoint.toString(16).padStart(4, '0')}`;
+    },
+  );
+
+  return new TextEncoder().encode(json).length;
+};
 
 export const MaxEventPayloadBytes = 4 * 1024;
 
@@ -269,6 +330,19 @@ export const eventSchema = z.union([
       version: nonEmptyString,
     }),
   ),
+  eventBranch(
+    'plugin.notice',
+    'internal',
+    stringPayload({
+      plugin: nonEmptyString,
+      label: pluginNoticeTextSchema(PLUGIN_NOTICE_LABEL_MAX_CODE_POINTS),
+      key: z.string().regex(/^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/)
+        .max(64),
+      level: z.enum(['info', 'warning', 'error']),
+      text: pluginNoticeTextSchema(PLUGIN_NOTICE_TEXT_MAX_CODE_POINTS),
+      texts: pluginNoticeTextsSchema.optional(),
+    }),
+  ),
   eventBranch('plugin.started', 'internal', stringPayload({name: nonEmptyString})),
   eventBranch(
     'plugin.stopped',
@@ -306,9 +380,9 @@ export const eventSchema = z.union([
   ),
   eventBranch('telemetry.gathering_changed', 'internal', z.object({enabled: z.boolean()}).strict()),
 ]).superRefine((event, context) => {
-  const encoded = new TextEncoder().encode(JSON.stringify(event.payload));
+  const encodedBytes = jsonPayloadByteLength(event.payload);
 
-  if (encoded.length > MaxEventPayloadBytes) {
+  if (encodedBytes > MaxEventPayloadBytes) {
     context.addIssue({code: 'custom', message: `payload exceeds ${MaxEventPayloadBytes} bytes`});
   }
 });

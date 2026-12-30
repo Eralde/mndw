@@ -156,14 +156,17 @@ func TestEventsPublishUsesMndwdsRulesAndFailsOnRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, refused := range []string{
-		`{"key":"Bad","level":"error","text":"x"}`,
-		`{"key":"k","level":"loud","text":"x"}`,
-		`{"key":"k","level":"info","text":"x","plugin":"other"}`,
+	for _, refused := range []struct {
+		notice  string
+		message string
+	}{
+		{`{"key":"Bad","level":"error","text":"x"}`, "key must contain 1 to 64 lowercase ASCII letters and digits"},
+		{`{"key":"k","level":"loud","text":"x"}`, "level must be info, warning or error"},
+		{`{"key":"k","level":"info","text":"x","plugin":"other"}`, "plugin is supplied by mndwd"},
 	} {
-		if err := service.Publish(context.Background(), []byte(refused)); services.CodeOf(err) != services.CodeBadRequest ||
-			!strings.Contains(err.Error(), "invalid publish message") {
-			t.Fatalf("publish %s = %v, want bad_request from the daemon's rules", refused, err)
+		if err := service.Publish(context.Background(), []byte(refused.notice)); services.CodeOf(err) != services.CodeBadRequest ||
+			!strings.Contains(err.Error(), refused.message) {
+			t.Fatalf("publish %s = %v, want bad_request with %q", refused.notice, err, refused.message)
 		}
 	}
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"sort"
 	"sync"
 	"unicode/utf8"
 
@@ -98,60 +99,118 @@ func fallbackLabel(pluginID, label string) string {
 func ParsePublish(frame []byte, pluginID, label string) ([]byte, error) {
 	var envelope map[string]json.RawMessage
 
-	if err := json.Unmarshal(frame, &envelope); err != nil || len(envelope) != 2 {
-		return nil, errors.New("invalid publish frame")
+	if err := json.Unmarshal(frame, &envelope); err != nil || envelope == nil {
+		return nil, errors.New("invalid publish message")
+	}
+
+	if _, exists := envelope["type"]; !exists {
+		return nil, errors.New("invalid publish message")
+	}
+
+	for field := range envelope {
+		if field != "type" && field != "notice" {
+			return nil, errors.New("invalid publish message")
+		}
 	}
 
 	var messageType string
 
 	if err := json.Unmarshal(envelope["type"], &messageType); err != nil || messageType != "publish" {
-		return nil, errors.New("invalid publish type")
+		return nil, errors.New("invalid publish message")
 	}
 
 	rawNotice, exists := envelope["notice"]
 
-	if !exists || bytes.Equal(bytes.TrimSpace(rawNotice), []byte("null")) {
-		return nil, errors.New("missing notice")
+	if !exists {
+		return nil, errors.New("notice is required")
+	}
+
+	if bytes.Equal(bytes.TrimSpace(rawNotice), []byte("null")) {
+		return nil, errors.New("notice must be an object")
 	}
 
 	var fields map[string]json.RawMessage
 
 	if err := json.Unmarshal(rawNotice, &fields); err != nil || fields == nil {
-		return nil, errors.New("invalid notice object")
+		return nil, errors.New("notice must be an object")
 	}
+
+	fieldNames := make([]string, 0, len(fields))
 
 	for field := range fields {
+		fieldNames = append(fieldNames, field)
+	}
+
+	sort.Strings(fieldNames)
+
+	for _, field := range fieldNames {
 		switch field {
 		case "key", "level", "text", "texts":
+		case "plugin":
+			return nil, errors.New("plugin is supplied by mndwd")
+		case "label":
+			return nil, errors.New("label is supplied by mndwd")
 		default:
-			return nil, errors.New("unsupported notice field")
+			return nil, errors.New("notice has an unsupported field")
 		}
-	}
-
-	for _, field := range []string{"key", "level", "text"} {
-		if _, exists := fields[field]; !exists {
-			return nil, errors.New("missing notice field")
-		}
-	}
-
-	if rawTexts, exists := fields["texts"]; exists && bytes.Equal(bytes.TrimSpace(rawTexts), []byte("null")) {
-		return nil, errors.New("invalid translations")
 	}
 
 	var notice struct {
-		Key   string            `json:"key"`
-		Level string            `json:"level"`
-		Text  string            `json:"text"`
-		Texts map[string]string `json:"texts,omitempty"`
+		Key   string
+		Level string
+		Text  string
+		Texts map[string]string
 	}
 
-	if err := json.Unmarshal(rawNotice, &notice); err != nil {
-		return nil, errors.New("invalid notice values")
+	for _, field := range []string{"key", "level", "text"} {
+		raw, exists := fields[field]
+
+		if !exists {
+			return nil, errors.New(field + " is required")
+		}
+
+		value, err := publishString(raw, field)
+		if err != nil {
+			return nil, err
+		}
+
+		switch field {
+		case "key":
+			notice.Key = value
+		case "level":
+			notice.Level = value
+		case "text":
+			notice.Text = value
+		}
 	}
 
-	if pluginID == "" || !validKey(notice.Key) || !validLevel(notice.Level) || !validText(notice.Text, MaxTextCodePoints) ||
-		!validTexts(notice.Texts) {
-		return nil, errors.New("notice failed contract checks")
+	if rawTexts, exists := fields["texts"]; exists {
+		texts, err := parsePublishTexts(rawTexts)
+		if err != nil {
+			return nil, err
+		}
+
+		notice.Texts = texts
+	}
+
+	if pluginID == "" {
+		return nil, errors.New("plugin ID is unavailable")
+	}
+
+	if !validKey(notice.Key) {
+		return nil, errors.New("key must contain 1 to 64 lowercase ASCII letters and digits, start with a letter, and use single '.', '_' or '-' separators")
+	}
+
+	if !validLevel(notice.Level) {
+		return nil, errors.New("level must be info, warning or error")
+	}
+
+	if err := validatePublishText("text", notice.Text); err != nil {
+		return nil, err
+	}
+
+	if err := validatePublishTexts(notice.Texts); err != nil {
+		return nil, err
 	}
 
 	payload := contractEvents.PluginNoticePayload{
@@ -165,7 +224,7 @@ func ParsePublish(frame []byte, pluginID, label string) ([]byte, error) {
 
 	encoded, err := json.Marshal(payload)
 	if err != nil || len(encoded) > MaxPayloadBytes {
-		return nil, errors.New("notice payload exceeds byte limit")
+		return nil, errors.New("notice exceeds the 4096 byte payload limit")
 	}
 
 	return encoded, nil
@@ -179,16 +238,76 @@ func validLevel(level string) bool {
 	return level == "info" || level == "warning" || level == "error"
 }
 
-func validTexts(texts map[string]string) bool {
-	for language, text := range texts {
-		if len(language) > 35 || !languagePattern.MatchString(language) || !validText(text, MaxTextCodePoints) {
-			return false
+func publishString(raw json.RawMessage, field string) (string, error) {
+	value := bytes.TrimSpace(raw)
+
+	if len(value) == 0 || value[0] != '"' {
+		return "", errors.New(field + " must be a string")
+	}
+
+	var text string
+
+	if err := json.Unmarshal(value, &text); err != nil {
+		return "", errors.New(field + " must be a string")
+	}
+
+	return text, nil
+}
+
+func parsePublishTexts(raw json.RawMessage) (map[string]string, error) {
+	value := bytes.TrimSpace(raw)
+
+	if len(value) == 0 || value[0] != '{' {
+		return nil, errors.New("texts must be an object of translations")
+	}
+
+	var texts map[string]string
+
+	if err := json.Unmarshal(value, &texts); err != nil {
+		return nil, errors.New("texts values must be strings")
+	}
+
+	return texts, nil
+}
+
+func validatePublishTexts(texts map[string]string) error {
+	languages := make([]string, 0, len(texts))
+
+	for language := range texts {
+		languages = append(languages, language)
+	}
+
+	sort.Strings(languages)
+
+	for _, language := range languages {
+		if len(language) > 35 {
+			return errors.New("texts language tag is longer than 35 characters")
+		}
+
+		if !languagePattern.MatchString(language) {
+			return errors.New("texts contains an invalid language tag")
+		}
+
+		if err := validatePublishText("texts."+language, texts[language]); err != nil {
+			return err
 		}
 	}
 
-	return true
+	return nil
 }
 
-func validText(text string, maxCodePoints int) bool {
-	return text != "" && utf8.RuneCountInString(text) <= maxCodePoints && events.CleanText(text, maxCodePoints) == text
+func validatePublishText(field, text string) error {
+	if text == "" {
+		return errors.New(field + " is empty")
+	}
+
+	if utf8.RuneCountInString(text) > MaxTextCodePoints {
+		return errors.New(field + " is longer than 240 characters")
+	}
+
+	if events.CleanText(text, MaxTextCodePoints) != text {
+		return errors.New(field + " contains a control, separator or bidirectional formatting character")
+	}
+
+	return nil
 }

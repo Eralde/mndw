@@ -111,9 +111,9 @@ func TestPublishPassesMndwdsRefusalsOn(t *testing.T) {
 	service := NewEvents(EventsConfig{SocketPath: path})
 
 	wantCode(t, service.Publish(context.Background(), []byte(`{"key":"Bad Key","level":"info","text":"x"}`)),
-		CodeBadRequest, "invalid publish message")
+		CodeBadRequest, "key must contain 1 to 64 lowercase ASCII letters and digits")
 	wantCode(t, service.Publish(context.Background(), []byte(`{"key":"k","level":"info","text":"x","plugin":"other"}`)),
-		CodeBadRequest, "invalid publish message")
+		CodeBadRequest, "plugin is supplied by mndwd")
 
 	for index := 0; index < 10; index++ {
 		if err := service.Publish(context.Background(), []byte(goodNotice)); err != nil {

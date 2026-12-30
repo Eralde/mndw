@@ -103,6 +103,12 @@ func TestServerPublishRejectsInvalidAndLimitedNoticesWithoutClosingSocket(t *tes
 	writeEventSocketFrame(t, connection, []byte(`{"type":"publish","notice":{"plugin":"other","key":"test","level":"info","text":"Rejected"}}`))
 	assertPublishError(t, connection, "error-publish-invalid-message.golden.json")
 
+	writeEventSocketFrame(t, connection, []byte(`{"type":"publish","notice":`))
+	assertPublishErrorMessage(t, connection, "message must be valid JSON")
+
+	writeEventSocketFrame(t, connection, []byte(`{"type":"future"}`))
+	assertPublishErrorMessage(t, connection, `unsupported message type "future"`)
+
 	for index := 0; index < noticeLimitPerMinute; index++ {
 		writeEventSocketFrame(t, connection, []byte(`{"type":"publish","notice":{"key":"test","level":"info","text":"Accepted"}}`))
 		assertPublished(t, connection)
@@ -445,6 +451,24 @@ func assertPublishError(t *testing.T, connection *websocket.Conn, fixture string
 
 	if response != want {
 		t.Fatalf("publish error response = %#v, want complete fixture %#v", response, want)
+	}
+}
+
+func assertPublishErrorMessage(t *testing.T, connection *websocket.Conn, wantMessage string) {
+	t.Helper()
+
+	var response struct {
+		Type    string `json:"type"`
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}
+
+	if err := json.Unmarshal(readEventSocketFrame(t, connection), &response); err != nil {
+		t.Fatal(err)
+	}
+
+	if response.Type != "error" || response.Code != "INVALID_MESSAGE" || response.Message != wantMessage {
+		t.Fatalf("publish error response = %#v, want INVALID_MESSAGE with %q", response, wantMessage)
 	}
 }
 

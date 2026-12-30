@@ -897,8 +897,8 @@ window, and it works while you read no events. The plugin needs a backend that r
 - The whole notice is at most 4 KiB. Another field is refused: mndw sets `plugin` and `label` itself.
 - mndw takes 10 notices a minute from one plugin. The 11th gets `limit`.
 
-mndw checks these rules, not the host. Its answer to a broken rule is `bad_request` with a short message that does not
-name the rule.
+mndw checks these rules, not the host. Its answer to a broken rule is `bad_request` with a short message naming the
+field and rule.
 
 **The code says whether the notice may be out.** `bad_request` and `limit` are mndw's answer: not published. `closed` and
 `busy` mean that nothing was sent: there is no event socket for the plugin or it cannot be reached, the plugin is

@@ -82,7 +82,7 @@ func TestLuaEventsPublishReturnsTrueOrTheCodeAndMessage(t *testing.T) {
 		case strings.Contains(string(notice), `"limit"`):
 			return &services.Error{Code: services.CodeLimit, Message: "plugin notice rate limit exceeded"}
 		case strings.Contains(string(notice), `"refused"`):
-			return &services.Error{Code: services.CodeBadRequest, Message: "invalid publish message"}
+			return &services.Error{Code: services.CodeBadRequest, Message: "texts.ru is empty"}
 		case strings.Contains(string(notice), `"lost"`):
 			return &services.Error{Code: services.CodeTimeout, Message: "no answer; it may have been published"}
 		}
@@ -118,7 +118,7 @@ end)
 	want := []string{
 		"true:nil:nil",
 		"nil:limit:limit: plugin notice rate limit exceeded",
-		"nil:bad_request:bad_request: invalid publish message",
+		"nil:bad_request:bad_request: texts.ru is empty",
 		"nil:timeout:timeout: no answer; it may have been published",
 		// A list is not a notice object; the service refuses it before it sends anything.
 		"bad_request:bad_request: a notice must be an object with key, level and text",

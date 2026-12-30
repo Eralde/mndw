@@ -1,5 +1,5 @@
 {
   "type": "error",
   "code": "INVALID_MESSAGE",
-  "message": "invalid publish message"
+  "message": "plugin is supplied by mndwd"
 }

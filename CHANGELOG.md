@@ -181,9 +181,10 @@ A part with nothing in it is left out.
   not start such a plugin. `mndw test-backend` plays events from the scenario file.
 - Lua backends can send a message for people with `mndw.events.publish({key = …, level = …, text = …})`: it goes to
   the event log and to Notifier. It needs only `"events": 1` in `hostServices`. `bad_request` and `limit` mean mndw
-  refused it, `closed` and `busy` that it was not sent, `timeout` that it may have been published. `mndw test-backend`
-  keeps the messages for your test. See the [guide](https://eralde.github.io/mndw/guides/lua-backend#send-a-notice).
-  The host protocol has the same call for native backends, `events.publish`.
+  refused it (the message names the field and the rule), `closed` and `busy` that it was not sent, `timeout` that it
+  may have been published. `mndw test-backend` keeps the messages for your test. See the
+  [guide](https://eralde.github.io/mndw/guides/lua-backend#send-a-notice). The host protocol has the same call for
+  native backends, `events.publish`.
 - Lua backends call `mndw.history.write_samples`, `mndw.history.write_event`, `mndw.history.query`,
   `mndw.history.events` and `mndw.history.status`. C and C++ backends call `mndw_core_history_write_samples`,
   `mndw_core_history_write_event`, `mndw_core_history_query`, `mndw_core_history_events` and

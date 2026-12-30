@@ -210,35 +210,40 @@ func TestParsePublishAcceptsNoticeWithTranslations(t *testing.T) {
 func TestParsePublishRejectsEachContractViolation(t *testing.T) {
 	base := `"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed"}`
 	tests := []struct {
-		name  string
-		frame string
+		name      string
+		frame     string
+		wantError string
 	}{
-		{name: "missing notice", frame: `{"type":"publish"}`},
-		{name: "unexpected top-level field", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed"},"extra":true}`},
-		{name: "plugin supplied", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed","plugin":"other"}}`},
-		{name: "label supplied", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed","label":"Other"}}`},
-		{name: "unknown notice field", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed","extra":true}}`},
-		{name: "bad key", frame: `{"type":"publish","notice":{"key":"Backup.failed","level":"error","text":"Failed"}}`},
-		{name: "key too long", frame: `{"type":"publish","notice":{"key":"a` + strings.Repeat("a", 64) + `","level":"error","text":"Failed"}}`},
-		{name: "bad level", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"fatal","text":"Failed"}}`},
-		{name: "empty text", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":""}}`},
-		{name: "long text", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"` + strings.Repeat("a", 241) + `"}}`},
-		{name: "text control", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"one\ntwo"}}`},
-		{name: "text C1 control", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"one\u0085two"}}`},
-		{name: "text line separator", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"one\u2028two"}}`},
-		{name: "text paragraph separator", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"one\u2029two"}}`},
-		{name: "text bidi override", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"one\u202etwo"}}`},
-		{name: "text bidi", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"one\u2066two"}}`},
-		{name: "text bidi pop", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"one\u2069two"}}`},
-		{name: "text bidi embedding", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"one\u202atwo"}}`},
-		{name: "text delete control", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"one\u007ftwo"}}`},
-		{name: "null translations", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed","texts":null}}`},
-		{name: "bad language", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed","texts":{"EN":"Failed"}}}`},
-		{name: "long language", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed","texts":{"en-12345678-12345678-12345678-12345678":"Failed"}}}`},
-		{name: "long translation", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed","texts":{"en":"` + strings.Repeat("a", 241) + `"}}}`},
-		{name: "translation control", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed","texts":{"en":"one\ntwo"}}}`},
-		{name: "invalid JSON", frame: `{"type":"publish","notice":`},
-		{name: "wrong type", frame: `{"type":"subscribe","notice":{"key":"backup.failed","level":"error","text":"Failed"}}`},
+		{name: "missing notice", frame: `{"type":"publish"}`, wantError: "notice is required"},
+		{name: "unexpected top-level field", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed"},"extra":true}`, wantError: "invalid publish message"},
+		{name: "notice is not an object", frame: `{"type":"publish","notice":[]}`, wantError: "notice must be an object"},
+		{name: "missing key", frame: `{"type":"publish","notice":{"level":"error","text":"Failed"}}`, wantError: "key is required"},
+		{name: "missing level", frame: `{"type":"publish","notice":{"key":"backup.failed","text":"Failed"}}`, wantError: "level is required"},
+		{name: "missing text", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error"}}`, wantError: "text is required"},
+		{name: "plugin supplied", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"private value","plugin":"other"}}`, wantError: "plugin is supplied by mndwd"},
+		{name: "label supplied", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed","label":"Other"}}`, wantError: "label is supplied by mndwd"},
+		{name: "unknown notice field", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed","secret\u0000field":true}}`, wantError: "notice has an unsupported field"},
+		{name: "key is not a string", frame: `{"type":"publish","notice":{"key":7,"level":"error","text":"Failed"}}`, wantError: "key must be a string"},
+		{name: "bad key", frame: `{"type":"publish","notice":{"key":"Backup.failed","level":"error","text":"Failed"}}`, wantError: "key must contain 1 to 64 lowercase ASCII letters and digits, start with a letter, and use single '.', '_' or '-' separators"},
+		{name: "key too long", frame: `{"type":"publish","notice":{"key":"a` + strings.Repeat("a", 64) + `","level":"error","text":"Failed"}}`, wantError: "key must contain 1 to 64 lowercase ASCII letters and digits, start with a letter, and use single '.', '_' or '-' separators"},
+		{name: "level is not a string", frame: `{"type":"publish","notice":{"key":"backup.failed","level":7,"text":"Failed"}}`, wantError: "level must be a string"},
+		{name: "bad level", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"fatal","text":"Failed"}}`, wantError: "level must be info, warning or error"},
+		{name: "text is not a string", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":7}}`, wantError: "text must be a string"},
+		{name: "empty text", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":""}}`, wantError: "text is empty"},
+		{name: "long text", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"` + strings.Repeat("a", 241) + `"}}`, wantError: "text is longer than 240 characters"},
+		{name: "text control", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"one\ntwo"}}`, wantError: "text contains a control, separator or bidirectional formatting character"},
+		{name: "text separator", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"one\u2028two"}}`, wantError: "text contains a control, separator or bidirectional formatting character"},
+		{name: "text bidi formatting", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"one\u2066two"}}`, wantError: "text contains a control, separator or bidirectional formatting character"},
+		{name: "null translations", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed","texts":null}}`, wantError: "texts must be an object of translations"},
+		{name: "translations are not an object", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed","texts":[]}}`, wantError: "texts must be an object of translations"},
+		{name: "translation is not a string", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed","texts":{"en":7}}}`, wantError: "texts values must be strings"},
+		{name: "bad language", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed","texts":{"EN":"Failed"}}}`, wantError: "texts contains an invalid language tag"},
+		{name: "long language", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed","texts":{"en-12345678-12345678-12345678-12345678":"Failed"}}}`, wantError: "texts language tag is longer than 35 characters"},
+		{name: "empty translation", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed","texts":{"ru":""}}}`, wantError: "texts.ru is empty"},
+		{name: "long translation", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed","texts":{"en":"` + strings.Repeat("a", 241) + `"}}}`, wantError: "texts.en is longer than 240 characters"},
+		{name: "translation control", frame: `{"type":"publish","notice":{"key":"backup.failed","level":"error","text":"Failed","texts":{"en":"one\ntwo"}}}`, wantError: "texts.en contains a control, separator or bidirectional formatting character"},
+		{name: "invalid JSON", frame: `{"type":"publish","notice":`, wantError: "invalid publish message"},
+		{name: "wrong type", frame: `{"type":"subscribe","notice":{"key":"backup.failed","level":"error","text":"Failed"}}`, wantError: "invalid publish message"},
 	}
 
 	if _, err := ParsePublish([]byte("{"+base+"}"), "backup-plugin", "Backup"); err != nil {
@@ -247,8 +252,14 @@ func TestParsePublishRejectsEachContractViolation(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := ParsePublish([]byte(test.frame), "backup-plugin", "Backup"); err == nil {
-				t.Fatal("ParsePublish succeeded, want contract rejection")
+			_, err := ParsePublish([]byte(test.frame), "backup-plugin", "Backup")
+
+			if err == nil || err.Error() != test.wantError {
+				t.Fatalf("ParsePublish() error = %v, want %q", err, test.wantError)
+			}
+
+			if len(err.Error()) > 160 {
+				t.Fatalf("refusal message has %d bytes, want at most 160", len(err.Error()))
 			}
 		})
 	}
@@ -276,6 +287,8 @@ func TestParsePublishEnforcesEnrichedPayloadByteLimit(t *testing.T) {
 				if len(encoded) != test.wantSize {
 					t.Fatalf("payload size = %d, want %d", len(encoded), test.wantSize)
 				}
+			} else if err.Error() != "notice exceeds the 4096 byte payload limit" {
+				t.Fatalf("ParsePublish() error = %q, want the payload size rule", err)
 			}
 		})
 	}

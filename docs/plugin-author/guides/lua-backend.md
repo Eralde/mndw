@@ -831,8 +831,7 @@ The whole notice may be up to 4 KiB, and it may have no other field. mndw adds t
 itself, so a notice cannot be sent in another plugin's name. mndw takes 10 notices a minute from one plugin and answers
 the 11th with `limit`. Send one notice for one thing, not one for every failed try.
 
-mndw checks every rule. A notice that breaks one gets `bad_request` and mndw's short message, which does not name the
-rule: compare the notice with the list above.
+mndw checks every rule. A notice that breaks one gets `bad_request` with a short message naming the field and rule.
 
 The failure tells you whether the notice may be out:
 
@@ -1114,7 +1113,7 @@ To test sending, call `mndw.events.publish` as usual: the test host checks the n
 plugin's name in `plugin` and `label`. `{"afterMs": 4000, "publishFails": "limit"}` makes the next notice after that
 time fail with `limit`, and `"closed"` makes it fail with `closed`; later notices go through. The test host does not
 count 10 notices a minute: ask for `limit` where you want to see it. Its answer to a notice that breaks a rule is
-`bad_request`, as mndw's is.
+`bad_request` with the same field-and-rule message as mndwd.
 
 ## Errors
 

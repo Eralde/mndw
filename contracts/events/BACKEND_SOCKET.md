@@ -46,6 +46,8 @@ At first start, the backend may start before its event socket is ready; retry th
 
 mndwd accepts at most 10 notices per plugin per minute. A request over that limit gets `LIMIT`; a malformed message,
 invalid notice, or client-supplied `plugin` or `label` gets `INVALID_MESSAGE`. Both use the existing error frame shape.
+An invalid notice gets a short message naming the field and rule; malformed frames and other message types keep their
+existing error messages.
 The fixtures are [error-publish-limit.golden.json](fixtures/error-publish-limit.golden.json) and
 [error-publish-invalid-message.golden.json](fixtures/error-publish-invalid-message.golden.json).
 

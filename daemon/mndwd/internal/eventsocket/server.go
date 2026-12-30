@@ -286,7 +286,7 @@ func (s *Server) Close() error {
 func (s *Server) publishNotice(frame []byte) (string, string) {
 	encoded, err := pluginnotice.ParsePublish(frame, s.pluginID, s.label)
 	if err != nil {
-		return "INVALID_MESSAGE", "invalid publish message"
+		return "INVALID_MESSAGE", err.Error()
 	}
 
 	s.mu.Lock()

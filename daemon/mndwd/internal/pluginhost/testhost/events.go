@@ -260,7 +260,7 @@ func (service *Events) Publish(ctx context.Context, notice []byte) error {
 	// when a plugin has no label.
 	encoded, err := pluginnotice.ParsePublish(frame, service.pluginID, service.pluginID)
 	if err != nil {
-		return &services.Error{Code: services.CodeBadRequest, Message: "invalid publish message"}
+		return &services.Error{Code: services.CodeBadRequest, Message: err.Error()}
 	}
 
 	service.notices = append(service.notices, json.RawMessage(encoded))

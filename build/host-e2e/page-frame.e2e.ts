@@ -305,3 +305,180 @@ test('uses dark theme colors after changing themes', async ({page}) => {
 
   expect(darkText).not.toBe(lightText);
 });
+
+interface Box {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  height: number;
+}
+
+async function openHeader(page: Page, query: string, width: number): Promise<void> {
+  await page.setViewportSize({width, height: 844});
+  await page.goto(`/page-frame.html?${query}`);
+  await expect(page.locator('.mndw-page-frame__header')).toBeVisible();
+}
+
+async function boxOf(page: Page, selector: string): Promise<Box> {
+  return page.locator(selector).first()
+    .evaluate((element) => {
+      const box = element.getBoundingClientRect();
+
+      return {top: box.top, bottom: box.bottom, left: box.left, right: box.right, height: box.height};
+    });
+}
+
+// The line a text stands on: an empty inline-block of no size rests on the baseline of its line, and as the last item of
+// a flex row of baselines it does the same.
+async function baselineOf(page: Page, selector: string): Promise<number> {
+  return page.locator(selector).first()
+    .evaluate((element) => {
+      const probe = document.createElement('i');
+
+      probe.style.cssText = 'display: inline-block; width: 0; height: 0';
+
+      element.append(probe);
+
+      const bottom = probe.getBoundingClientRect().bottom;
+
+      probe.remove();
+
+      return bottom;
+    });
+}
+
+const STATUS_NAMES = ['short', 'long', 'reason', 'placeholder'] as const;
+
+test.describe('the place of the status after the title', () => {
+  test('takes a line under the title in a narrow header, and the header is as high for every status', async ({page}) => {
+    const heights: number[] = [];
+
+    for (const status of STATUS_NAMES) {
+      await openHeader(page, `page=status&status=${status}`, 375);
+
+      const title = await boxOf(page, '.mndw-page-frame__title');
+      const badge = await boxOf(page, '.mndw-page-frame__slot .mndw-badge');
+      const header = await boxOf(page, '.mndw-page-frame__header');
+
+      expect(badge.top, status).toBeGreaterThanOrEqual(title.bottom - 0.5);
+      expect(badge.left, status).toBeCloseTo(title.left, 0);
+      expect(header.right, status).toBeLessThanOrEqual(375);
+
+      heights.push(header.height);
+    }
+
+    expect(new Set(heights.map((height) => Math.round(height))).size, heights.join(', ')).toBe(1);
+  });
+
+  test('stands beside the title on a baseline in a wide header, and the header is as high for every status', async ({page}) => {
+    const heights: number[] = [];
+
+    for (const status of STATUS_NAMES) {
+      await openHeader(page, `page=status&status=${status}`, 1280);
+
+      const title = await boxOf(page, '.mndw-page-frame__title');
+      const badge = await boxOf(page, '.mndw-page-frame__slot .mndw-badge');
+      const header = await boxOf(page, '.mndw-page-frame__header');
+
+      expect(badge.top, status).toBeLessThan(title.bottom);
+      expect(badge.left, status).toBeGreaterThanOrEqual(title.right);
+
+      const titleLine = await baselineOf(page, '.mndw-page-frame__title');
+      const badgeLine = await baselineOf(page, '.mndw-page-frame__slot .mndw-badge');
+
+      expect(Math.abs(titleLine - badgeLine), status).toBeLessThan(1);
+
+      heights.push(header.height);
+    }
+
+    expect(new Set(heights.map((height) => Math.round(height))).size, heights.join(', ')).toBe(1);
+  });
+
+  test('changes the place by the width of the header, not by the width of the screen', async ({page}) => {
+    await openHeader(page, 'page=status&status=short', 1000);
+
+    // The sidebar and the padding take a fixed part of the screen: 34rem of header is this much screen.
+    const wide = await boxOf(page, '.mndw-page-frame__header');
+    const taken = 1000 - Math.round(wide.right - wide.left);
+    const edge = 34 * 16;
+
+    await openHeader(page, 'page=status&status=short', edge + taken);
+
+    const title = await boxOf(page, '.mndw-page-frame__title');
+
+    expect((await boxOf(page, '.mndw-page-frame__slot .mndw-badge')).top).toBeGreaterThanOrEqual(title.bottom - 0.5);
+
+    await openHeader(page, 'page=status&status=short', edge + taken + 1);
+
+    expect((await boxOf(page, '.mndw-page-frame__slot .mndw-badge')).top).toBeLessThan(title.bottom);
+  });
+});
+
+test.describe('the header around the status after the title', () => {
+  test('keeps the actions of the header inside it, and the ⋯ menu opens over the page', async ({page}) => {
+    await openHeader(page, 'page=status&status=reason&actions=1', 320);
+    await expectVisibleActionsInsideHeader(page);
+
+    await page.getByRole('button', {name: 'More actions'}).click();
+    await expect(page.getByRole('menuitem').first()).toBeVisible();
+  });
+
+  // The inline actions and the `⋯` button, counted after the header has settled.
+  async function actionButtons(page: Page): Promise<number> {
+    await expect(page.locator('.mndw-page-frame__actions')).toBeVisible();
+    await page.evaluate(() =>
+      new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    );
+
+    return page.locator('.mndw-page-frame__actions mndw-button').count();
+  }
+
+  test('shows as many actions for one status as for another, because a status on its own line takes no room from them', async ({page}) => {
+    for (const width of [320, 350, 375, 410]) {
+      const counts: number[] = [];
+
+      for (const status of STATUS_NAMES) {
+        await openHeader(page, `page=status&status=${status}&actions=1`, width);
+        counts.push(await actionButtons(page));
+      }
+
+      expect(new Set(counts).size, `${width} px: ${counts.join(', ')}`).toBe(1);
+    }
+  });
+
+  test('keeps the actions of a wide header, and still counts a button that stands beside the title', async ({page}) => {
+    for (const status of STATUS_NAMES) {
+      await openHeader(page, `page=status&status=${status}&actions=1`, 1280);
+
+      expect(await actionButtons(page), status).toBe(3);
+    }
+
+    // The round button of the Wi-Fi system page is beside the title at 375 px, so it still takes its room: one action
+    // less than a page with a status under its title has there.
+    await openHeader(page, 'page=icon&actions=1', 375);
+
+    const withButton = await actionButtons(page);
+
+    await openHeader(page, 'page=status&status=short&actions=1', 375);
+
+    expect(withButton).toBe((await actionButtons(page)) - 1);
+
+    await openHeader(page, 'page=icon&actions=1', 1280);
+
+    expect(await actionButtons(page)).toBe(3);
+  });
+
+  for (const width of [375, 1280]) {
+    test(`leaves the round icon button of the Wi-Fi system page beside the title, centered, at ${width} px`, async ({page}) => {
+      await openHeader(page, 'page=icon', width);
+
+      const title = await boxOf(page, '.mndw-page-frame__title');
+      const button = await boxOf(page, '.extra-features-badge');
+
+      expect(button.top).toBeLessThan(title.bottom);
+      expect(button.left).toBeGreaterThanOrEqual(title.right);
+      expect(Math.abs((button.top + button.bottom) / 2 - (title.top + title.bottom) / 2)).toBeLessThan(1);
+    });
+  }
+});

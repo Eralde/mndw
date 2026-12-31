@@ -66,6 +66,11 @@ returns the same element for one mount. The first `setActions()` call selects ac
 `[]`; the first `useHeaderSlot('end')` call selects slot mode. Those modes cannot be mixed in one mount. An
 `'after-title'` slot can sit beside either one.
 
+A `.mndw-badge` in the `'after-title'` slot stands on the baseline of the title, and in a narrow header (under 34rem,
+the width of the header and not of the screen) it gets a line of its own under the title, whatever its text. Until the
+state is known, draw an invisible placeholder badge (`.mndw-badge.mndw-badge--plain` with a non-breaking space and
+`aria-hidden="true"`) so the line is there from the start and the page does not move when the status arrives.
+
 Render your component into the slot with your framework and tear down that framework root from the plugin instance's
 `unmount()`. The host detaches slots when the context ends but leaves their contents in place for your teardown. For
 plain DOM, remove the elements you added:

@@ -3,6 +3,7 @@ import {defineMndwUi} from '@mndw/ui';
 import iconSpriteUrl from '@mndw/ui/icons.svg?url&no-inline';
 import '@mndw/ui/styles.css';
 import type {PageAction} from '@mndw/sdk';
+import extraFeaturesBadgeStyles from '../../../plugins/builtin/mws-page/src/app/extra-features-badge.component.scss?inline';
 import {mount, tick, unmount} from 'svelte';
 import OverlayHost from '../src/components/overlay/OverlayHost.svelte';
 import PageFrame from '../src/layout/PageFrame.svelte';
@@ -35,7 +36,18 @@ main.id = 'page-frame-fixture-main';
 root.append(sidebar, main);
 target.append(root);
 
-type FixturePage = 'frame' | 'bare' | 'loading' | 'error';
+type FixturePage = 'frame' | 'bare' | 'loading' | 'error' | 'status' | 'icon';
+
+// `?status=` picks what the 'status' page draws after the title: a short or a long status as `.mndw-badge`, a status
+// with a reason beside it, or the invisible placeholder a plugin draws before its first answer.
+const STATUSES = {
+  short: {tone: '', text: 'Off', reason: ''},
+  long: {tone: 'mndw-badge--success', text: 'Runs on a schedule of the device', reason: ''},
+  reason: {tone: 'mndw-badge--danger', text: 'Error', reason: 'The disk is not connected'},
+  placeholder: {tone: 'mndw-badge--plain', text: '\u00a0', reason: ''},
+} as const;
+
+type FixtureStatus = keyof typeof STATUSES;
 
 interface PageFrameHeaderParts {
   header: HTMLElement;
@@ -63,6 +75,10 @@ function pageTitle(name: FixturePage): string {
       return 'Loading fixture';
     case 'error':
       return 'Error fixture';
+    case 'status':
+      return 'Backup';
+    case 'icon':
+      return 'Wi-Fi system';
     case 'frame':
       return 'Page frame fixture with a responsive title';
   }
@@ -146,7 +162,7 @@ async function configurePage(nextPage: FixturePage, focus = true): Promise<void>
   await tick();
   fillBody(nextPage);
 
-  if (nextPage === 'frame' || nextPage === 'bare') {
+  if (nextPage === 'frame' || nextPage === 'bare' || nextPage === 'status' || nextPage === 'icon') {
     if (pageHeader === undefined) {
       throw new Error('Page frame header did not mount');
     }
@@ -154,6 +170,53 @@ async function configurePage(nextPage: FixturePage, focus = true): Promise<void>
     const createMount = pageHeader.createMount as (pluginName: string) => PageContextHost;
 
     pageContext = createMount(`fixture-${nextPage}`);
+
+    if (nextPage === 'status') {
+      const status = STATUSES[(new URLSearchParams(location.search).get('status') ?? 'short') as FixtureStatus];
+      const slot = pageContext.useHeaderSlot('after-title');
+      const badge = document.createElement('span');
+
+      badge.className = `mndw-badge ${status.tone}`.trim();
+      badge.textContent = status.text;
+
+      if (status.tone === 'mndw-badge--plain') {
+        badge.setAttribute('aria-hidden', 'true');
+      } else {
+        badge.setAttribute('role', 'status');
+      }
+
+      slot.append(badge);
+
+      if (new URLSearchParams(location.search).has('actions')) {
+        pageContext.setActions(actions);
+      }
+
+      if (status.reason !== '') {
+        const reason = document.createElement('span');
+
+        reason.className = 'page-frame-fixture__reason';
+        reason.textContent = status.reason;
+
+        slot.append(reason);
+      }
+    }
+
+    // The round icon button of the Wi-Fi system page: no `.mndw-badge`, a button of the plugin's own.
+    if (nextPage === 'icon') {
+      const host = document.createElement('mws-extra-features-badge');
+      const style = document.createElement('style');
+
+      style.textContent = extraFeaturesBadgeStyles.replace(/:host/gu, 'mws-extra-features-badge');
+      host.innerHTML =
+        `<button type="button" class="extra-features-badge extra-features-badge--success" aria-label="Extra features active">
+        <span class="extra-features-icon" aria-hidden="true">✓</span><span class="extra-features-text">Extra features active</span></button>`;
+
+      pageContext.useHeaderSlot('after-title').append(style, host);
+
+      if (new URLSearchParams(location.search).has('actions')) {
+        pageContext.setActions(actions);
+      }
+    }
 
     if (nextPage === 'frame') {
       const badge = document.createElement('button');
@@ -207,12 +270,14 @@ function setTheme(nextTheme: 'light' | 'dark'): void {
   pageHeader?.setTheme(nextTheme);
 }
 
-const names: readonly FixturePage[] = ['frame', 'bare', 'loading', 'error'];
+const names: readonly FixturePage[] = ['frame', 'bare', 'loading', 'error', 'status', 'icon'];
 const labels: Record<FixturePage, string> = {
   frame: 'Frame fixture',
   bare: 'Bare fixture',
   loading: 'Loading fixture',
   error: 'Error fixture',
+  status: 'Status fixture',
+  icon: 'Icon fixture',
 };
 
 for (const name of names) {
@@ -236,4 +301,7 @@ for (const [label, selectedTheme] of [['Light theme', 'light'], ['Dark theme', '
 }
 
 sidebar.append(themeControls);
-void configurePage('frame', false);
+
+const firstPage = new URLSearchParams(location.search).get('page');
+
+void configurePage(names.find((name) => name === firstPage) ?? 'frame', false);

@@ -47,6 +47,8 @@ A part with nothing in it is left out.
 - On a phone, each service on the Entware page has three buttons that keep their places: start, stop and restart. Those
   that make no sense now are pale. Below them is a row "Autostart" with a switch, which had no label before.
 - In the list of Entware packages, the check box and the arrow of a row stand beside the name of the package.
+- On a phone, the state of a page or of a client stands on a line of its own under the title. Before, a short one stood
+  beside the title and a long one under it, so the page moved when the state changed.
 - Switches are larger on a touch screen, and so are the chevrons that open a row.
 - On a phone, the switches in the settings of mndw and of its cards stand at the end of the row, after the text, as in
   iOS and Android. On the settings tab of the Wi-Fi system page they stand before the title on a wide screen.
@@ -267,6 +269,9 @@ A part with nothing in it is left out.
 - A modal or a drawer that closes on an outside click now closes when the button or the finger is released, not when it
   is pressed, and only if the press began outside as well. A right or middle click there no longer closes it. Popovers
   work as before.
+- In a page header narrower than 34rem, a `.mndw-badge` in the `'after-title'` slot stands on a line of its own under
+  the title. Draw an invisible badge there until the state is known, so that the page does not move. See the
+  [Page header guide](https://eralde.github.io/mndw/guides/page-header).
 - `align: 'end'` and `align: 'center'` on a column of `mndw-table` move the heading of a sortable column too; it stayed at
   the start before. In an `end` column the sort arrow stands before the label.
 - `mndw zip` ends with a line that says where the archive goes: "To install: in mndw, open Settings → Plugins → Add

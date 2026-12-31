@@ -96,15 +96,23 @@ function cssLengthPx(value: string, fallback: number, element: HTMLElement): num
   return numeric;
 }
 
+// In a narrow header the status of the page has a line of its own (`flex-basis: 100%` of the stylesheet, by the width of
+// the header alone): it takes no room from the line of the title, which is the line of the actions. The style is read,
+// not the place of the box, so that what the actions leave does not decide where the status stands.
+function standsOnItsOwnLine(afterTitle: HTMLElement): boolean {
+  return getComputedStyle(afterTitle).flexBasis === '100%';
+}
+
 function pageMeasurement(
   header: HTMLElement,
   title: HTMLElement,
+  afterTitle: HTMLElement,
   afterTitleSlot: HTMLElement | null,
   actionsElement: HTMLElement,
 ): HeaderActionsMeasurement | null {
   const headerStyle = getComputedStyle(header);
   const actionsStyle = getComputedStyle(actionsElement);
-  const afterTitleWidth = afterTitleSlot?.getBoundingClientRect().width ?? 0;
+  const afterTitleWidth = standsOnItsOwnLine(afterTitle) ? 0 : afterTitleSlot?.getBoundingClientRect().width ?? 0;
 
   return calculatePageHeaderMeasurement({
     headerWidth: header.getBoundingClientRect().width,
@@ -203,7 +211,7 @@ export function createPageHeader(options: CreatePageHeaderOptions): PageHeader {
       focusFallback: title,
       iconOnlyAtNarrowWidth: true,
       bordered: true,
-      measure: () => pageMeasurement(header, title, afterTitleSlot, actionsElement as HTMLElement),
+      measure: () => pageMeasurement(header, title, afterTitle, afterTitleSlot, actionsElement as HTMLElement),
       moreLabel: (): string => hostT('dashboard.more-actions'),
       overlay: overlayBundle.service,
       describe: (actionId): string => `Page "${ownerPluginName}" header action "${actionId}"`,

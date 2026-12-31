@@ -17,7 +17,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--mndw-space-2);
-  align-items: center;
+  align-items: baseline;
   margin-bottom: 1rem;
 }
 
@@ -29,12 +29,23 @@ h3 {
 .client-state {
   display: inline-flex;
   gap: var(--mndw-space-1);
-  align-items: center;
+
+  // The dot rests on the baseline of its text, as the dot of `.mndw-badge` does; the baseline of the whole state is
+  // then the baseline of the text, which the name's line is aligned to.
+  align-items: baseline;
   color: var(--mndw-success);
   font: var(--mndw-type-caption);
 
   &.disconnected {
     color: var(--mndw-text-subtle);
+  }
+}
+
+// On a phone the state takes a line of its own, as the status in the page header does, so it does not jump from the
+// name's line to the next one when the name is long.
+@container (max-width: 34rem) {
+  .client-state {
+    flex-basis: 100%;
   }
 }
 

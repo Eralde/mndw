@@ -1176,6 +1176,9 @@ ul.mndw-reorder-preview > .mndw-order-card {
 }
 
 .mndw-page-frame__header {
+  /* The status of a page (below) moves under the title by the width of the header, which is not the width of the
+     screen: the sidebar takes 12.5rem from it. */
+  container: mndw-page-header / inline-size;
   display: flex;
   flex: 0 0 auto;
   gap: var(--mndw-space-2);
@@ -1247,6 +1250,22 @@ ul.mndw-reorder-preview > .mndw-order-card {
   overflow: visible;
   min-width: 0;
   max-width: 100%;
+}
+
+/* A status (`.mndw-badge`) beside the title stands on the baseline of the title, so that the text and the dot are not
+   raised by the difference of the two line heights. An icon button in the same slot stays centered. */
+.mndw-page-frame__lead:has(.mndw-badge),
+.mndw-page-frame__after-title:has(.mndw-badge),
+.mndw-page-frame__slot:has(.mndw-badge) {
+  align-items: baseline;
+}
+
+/* In a narrow header the status takes a line of its own, whatever its text, so the header does not change its height
+   when the text does. */
+@container mndw-page-header (max-width: 34rem) {
+  .mndw-page-frame__after-title:has(.mndw-badge) {
+    flex-basis: 100%;
+  }
 }
 
 .mndw-page-frame__body {

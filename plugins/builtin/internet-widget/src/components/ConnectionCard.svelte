@@ -282,6 +282,9 @@ function toggleDetails(): void {
   min-width: 0;
   grid-column: 2;
   grid-row: 1 / span 2;
+
+  /* The status stands on the baseline of the name, not on the middle of its line. */
+  align-self: baseline;
 }
 
 :global(.internet-widget) .connection-card__name {
@@ -296,6 +299,7 @@ function toggleDetails(): void {
 
 :global(.internet-widget) .connection-card__status {
   justify-self: end;
+  align-self: baseline;
   white-space: normal;
 }
 

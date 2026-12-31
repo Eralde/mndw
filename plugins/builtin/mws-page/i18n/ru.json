@@ -161,7 +161,6 @@
     "rssi-order": "Порог «хорошо» должен быть выше порога «удовлетворительно».",
     "show-speed": "Показывать скорость подключения",
     "show-load": "Показывать загрузку Wi-Fi",
-    "load-thresholds-title": "Загрузка Wi-Fi",
     "load-threshold": "Подсвечивать выше, %",
     "load-interval": "Среднее за",
     "load-interval-option": "{minutes} мин",

@@ -38,51 +38,52 @@
     </div>
   </section>
 
-  <mndw-switch
-    data-field="show-load"
-    [attr.aria-label]="t('graph.show-load')"
-    [checked]="settings().showLoad"
-    (change)="onShowLoadChange($event)"
-  >{{ t('graph.show-load') }}</mndw-switch>
+  <div class="map-settings-load">
+    <mndw-switch
+      data-field="show-load"
+      [attr.aria-label]="t('graph.show-load')"
+      [checked]="settings().showLoad"
+      (change)="onShowLoadChange($event)"
+    >{{ t('graph.show-load') }}</mndw-switch>
 
-  @if (settings().showLoad) {
-    <section class="map-settings-section" [attr.aria-label]="t('graph.load-thresholds-title')">
-      <p class="map-settings-title">{{ t('graph.load-thresholds-title') }}</p>
-      <div class="map-settings-fields">
-        <mndw-field [label]="t('graph.load-threshold')" [error]="loadThresholdError()">
-          <mndw-input
-            data-field="load-threshold"
-            type="number"
-            [min]="loadThresholdMin"
-            [max]="loadThresholdMax"
-            step="1"
-            [value]="loadThresholdDraft()"
-            (input)="onLoadThresholdInput($event)"
-          ></mndw-input>
-        </mndw-field>
-        <mndw-field [label]="t('graph.load-interval')">
-          <mndw-select
-            data-field="load-interval"
-            [value]="loadIntervalDraft()"
-            (change)="onLoadIntervalChange($event)"
+    @if (settings().showLoad) {
+      <div class="mndw-subfields" role="group" [attr.aria-label]="t('graph.show-load')">
+        <div class="map-settings-fields">
+          <mndw-field [label]="t('graph.load-threshold')" [error]="loadThresholdError()">
+            <mndw-input
+              data-field="load-threshold"
+              type="number"
+              [min]="loadThresholdMin"
+              [max]="loadThresholdMax"
+              step="1"
+              [value]="loadThresholdDraft()"
+              (input)="onLoadThresholdInput($event)"
+            ></mndw-input>
+          </mndw-field>
+          <mndw-field [label]="t('graph.load-interval')">
+            <mndw-select
+              data-field="load-interval"
+              [value]="loadIntervalDraft()"
+              (change)="onLoadIntervalChange($event)"
+            >
+              @for (minutes of loadIntervals; track minutes) {
+                <mndw-option [value]="minutes + ''">{{ t('graph.load-interval-option', {minutes}) }}</mndw-option>
+              }
+            </mndw-select>
+          </mndw-field>
+          <mndw-segmented
+            data-field="band-mode"
+            [label]="t('graph.load-bands')"
+            [value]="settings().bandMode"
+            (change)="onBandModeChange($event)"
           >
-            @for (minutes of loadIntervals; track minutes) {
-              <mndw-option [value]="minutes + ''">{{ t('graph.load-interval-option', {minutes}) }}</mndw-option>
-            }
-          </mndw-select>
-        </mndw-field>
-        <mndw-segmented
-          data-field="band-mode"
-          [label]="t('graph.load-bands')"
-          [value]="settings().bandMode"
-          (change)="onBandModeChange($event)"
-        >
-          <mndw-segment value="higher">{{ t('graph.load-band-higher') }}</mndw-segment>
-          <mndw-segment value="each">{{ t('graph.load-band-each') }}</mndw-segment>
-        </mndw-segmented>
+            <mndw-segment value="higher">{{ t('graph.load-band-higher') }}</mndw-segment>
+            <mndw-segment value="each">{{ t('graph.load-band-each') }}</mndw-segment>
+          </mndw-segmented>
+        </div>
       </div>
-    </section>
-  }
+    }
+  </div>
 
   <div class="map-settings-actions">
     <mndw-button variant="secondary" type="button" data-action="close" (click)="closeDialogEvent.emit()">

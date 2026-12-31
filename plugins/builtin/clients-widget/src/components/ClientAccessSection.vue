@@ -289,7 +289,7 @@ function onSpeedScheduleChange(event: Event): void {
       </mndw-field>
       <div
         v-if="scheduleId !== null"
-        class="client-access__group"
+        class="mndw-subfields"
         role="group"
         :aria-label="t('client-dialog.access')"
       >
@@ -325,7 +325,7 @@ function onSpeedScheduleChange(event: Event): void {
         >{{ t('client-dialog.limit-speed') }}</mndw-checkbox>
         <div
           v-if="speedChecked"
-          class="client-access__group"
+          class="mndw-subfields"
           role="group"
           :aria-label="t('client-dialog.limit-speed')"
         >
@@ -388,7 +388,6 @@ function onSpeedScheduleChange(event: Event): void {
   font: var(--mndw-type-caption);
 }
 
-.client-access__group,
 .client-access__speed {
   display: grid;
   gap: var(--mndw-space-2);

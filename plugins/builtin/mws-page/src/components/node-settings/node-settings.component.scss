@@ -3,6 +3,13 @@
   gap: 1rem;
 }
 
+/* The checkbox and the fields under it sit close, so one sees what belongs together. */
+.static-ip {
+  display: grid;
+  gap: var(--mndw-space-2);
+  min-width: 0;
+}
+
 fieldset {
   /*
    * The picture is drawn at 56x52 art units (116x52 for a combo). At 3.25rem (52px) one art unit is one pixel, so the

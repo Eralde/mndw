@@ -25,31 +25,33 @@
       }
     </mndw-field>
 
-    <mndw-checkbox
-      data-field="static-ip-toggle"
-      [checked]="d.staticIpEnabled"
-      [disabled]="saving || store.reconciliation() !== 'idle'"
-      (change)="onStaticIpToggle($event)"
-    >
-      {{ t('edit-dialog.static-ip') }}
-    </mndw-checkbox>
-    @if (d.staticIpEnabled) {
-      <mndw-field [label]="t('edit-dialog.ip-address')">
-        <mndw-input
-          data-field="static-ip"
-          [value]="d.staticIp ?? ''"
-          [disabled]="saving || store.reconciliation() !== 'idle'"
-          (input)="onStaticIpInput($event)"
-        ></mndw-input>
-        <span>{{ t('edit-dialog.mac-address') }}: {{ node()?.mac }}</span>
-        @if (fieldError('static-ip'); as error) {
-          <span class="error" data-field-error="static-ip" role="alert">{{ error }}</span>
-          <button type="button" data-action="retry-field" data-field="static-ip" [disabled]="saving" (click)="retryField('static-ip')">
-            {{ t('edit-dialog.retry') }}
-          </button>
-        }
-      </mndw-field>
-    }
+    <div class="static-ip">
+      <mndw-checkbox
+        data-field="static-ip-toggle"
+        [checked]="d.staticIpEnabled"
+        [disabled]="saving || store.reconciliation() !== 'idle'"
+        (change)="onStaticIpToggle($event)"
+      >
+        {{ t('edit-dialog.static-ip') }}
+      </mndw-checkbox>
+      <div class="mndw-subfields" role="group" [attr.aria-label]="t('edit-dialog.static-ip')">
+        <mndw-field [label]="t('edit-dialog.ip-address')">
+          <mndw-input
+            data-field="static-ip"
+            [value]="d.staticIp ?? ''"
+            [disabled]="saving || store.reconciliation() !== 'idle' || !d.staticIpEnabled"
+            (input)="onStaticIpInput($event)"
+          ></mndw-input>
+          <span>{{ t('edit-dialog.mac-address') }}: {{ node()?.mac }}</span>
+          @if (d.staticIpEnabled && fieldError('static-ip'); as error) {
+            <span class="error" data-field-error="static-ip" role="alert">{{ error }}</span>
+            <button type="button" data-action="retry-field" data-field="static-ip" [disabled]="saving" (click)="retryField('static-ip')">
+              {{ t('edit-dialog.retry') }}
+            </button>
+          }
+        </mndw-field>
+      </div>
+    </div>
 
     <mndw-field [label]="t('edit-dialog.update-channel')">
       <mndw-select

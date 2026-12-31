@@ -161,7 +161,6 @@
     "rssi-order": "Good must be above fair.",
     "show-speed": "Show connection speed",
     "show-load": "Show Wi-Fi load",
-    "load-thresholds-title": "Wi-Fi load",
     "load-threshold": "Highlight above, %",
     "load-interval": "Average over",
     "load-interval-option": "{minutes, plural, one {# min} other {# min}}",

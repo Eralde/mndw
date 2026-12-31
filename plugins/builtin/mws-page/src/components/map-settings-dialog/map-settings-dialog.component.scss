@@ -21,6 +21,17 @@
     background: var(--mndw-surface);
   }
 
+  /* The switch and the group under it sit close, so one sees what belongs together. */
+  .map-settings-load {
+    display: grid;
+    gap: var(--mndw-space-2);
+    min-width: 0;
+
+    mndw-switch {
+      justify-self: start;
+    }
+  }
+
   .map-settings-title {
     margin: 0;
     color: var(--mndw-text-subtle);

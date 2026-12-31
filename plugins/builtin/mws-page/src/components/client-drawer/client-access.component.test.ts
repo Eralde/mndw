@@ -234,6 +234,7 @@ describe('ClientAccessComponent', () => {
     const groups = [...root().querySelectorAll('[role="group"]')];
 
     expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual(['Internet access', 'Limit speed']);
+    expect(groups.every((group) => group.classList.contains('mndw-subfields'))).toBe(true);
     expect(
       groups.map((group) =>
         [...group.querySelectorAll<FieldHost>('mndw-field')].some(({label}) => label === 'Schedule')

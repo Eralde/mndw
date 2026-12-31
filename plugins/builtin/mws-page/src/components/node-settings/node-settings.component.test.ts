@@ -156,6 +156,55 @@ describe('NodeSettingsComponent', () => {
     expect(fixture.nativeElement.querySelectorAll('input, select')).toHaveLength(0);
   });
 
+  it('keeps the IP field under the static IP checkbox, disabled and without an error while it is off', async () => {
+    setStaticIP.mockResolvedValue({
+      ok: false,
+      steps: [{
+        step: 'set-static-ip',
+        ok: false,
+        status: [{status: 'error', code: '1', ident: 'Known', message: 'Address rejected'}],
+      }],
+    });
+
+    const fixture = render({...initialState, staticIpEnabled: true, staticIp: '192.168.1.50'});
+    const element: HTMLElement = fixture.nativeElement;
+    const toggle = element.querySelector('[data-field="static-ip-toggle"]') as HTMLElement & {checked: boolean};
+    const ip = (): HTMLElement & {value: string; disabled: boolean} =>
+      element.querySelector('[data-field="static-ip"]') as HTMLElement & {value: string; disabled: boolean};
+    const flip = (checked: boolean): void => {
+      toggle.checked = checked;
+
+      toggle.dispatchEvent(new Event('change', {bubbles: true}));
+      fixture.detectChanges();
+    };
+
+    expect(element.querySelector('.mndw-subfields[role="group"]')?.getAttribute('aria-label')).toBe('Static IP');
+    expect(ip().disabled).toBe(false);
+
+    ip().value = '10.0.0.5';
+
+    ip().dispatchEvent(new Event('input', {bubbles: true}));
+    flip(false);
+
+    expect(ip().disabled).toBe(true);
+    expect(ip().value).toBe('10.0.0.5');
+    expect(element.textContent).toContain('02:7d:4a:91:c3:21');
+
+    fixture.componentInstance.saveChanges();
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(setStaticIP).toHaveBeenCalledWith('02:7d:4a:91:c3:21', undefined);
+    expect(element.querySelector('[data-field-error="static-ip"]')).toBeNull();
+    expect(element.querySelector('[data-action="retry-field"][data-field="static-ip"]')).toBeNull();
+
+    flip(true);
+
+    expect(ip().disabled).toBe(false);
+    expect(ip().value).toBe('10.0.0.5');
+  });
+
   it('uses Russian retransmitter terminology in settings labels', () => {
     testI18n.setLocale('ru', ruCatalog);
 

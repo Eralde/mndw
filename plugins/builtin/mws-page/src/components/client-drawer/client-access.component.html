@@ -18,7 +18,7 @@
       </mndw-select>
     </mndw-field>
     @if (scheduleId() !== null) {
-      <div class="client-access__group" role="group" [attr.aria-label]="t('client-access.access')">
+      <div class="mndw-subfields" role="group" [attr.aria-label]="t('client-access.access')">
         <mndw-field [label]="t('client-access.schedule')" [hint]="schedulePreview()">
           <mndw-select
             data-field="access-schedule"
@@ -49,7 +49,7 @@
         (change)="onSpeedToggle($event)"
       >{{ t('client-access.limit-speed') }}</mndw-checkbox>
       @if (speedChecked()) {
-        <div class="client-access__group" role="group" [attr.aria-label]="t('client-access.limit-speed')">
+        <div class="mndw-subfields" role="group" [attr.aria-label]="t('client-access.limit-speed')">
           @for (field of rateFields(); track field.part) {
             <mndw-field [label]="field.label" [error]="field.error">
               <mndw-input

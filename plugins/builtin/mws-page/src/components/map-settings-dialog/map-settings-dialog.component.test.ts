@@ -189,6 +189,8 @@ describe('MapSettingsDialogComponent', () => {
     const threshold = element.querySelector<HTMLElement & {value: string}>('[data-field="load-threshold"]');
     const interval = element.querySelector<HTMLElement & {value: string}>('[data-field="load-interval"]');
 
+    expect(threshold?.closest('.mndw-subfields')?.getAttribute('aria-label')).toBe('Show Wi-Fi load');
+
     if (threshold !== null) {
       threshold.value = '0';
 

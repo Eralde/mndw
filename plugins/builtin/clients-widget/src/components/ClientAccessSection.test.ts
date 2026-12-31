@@ -444,6 +444,7 @@ describe('speed limit', () => {
     expect(fields.map((field) => field.querySelector<MndwInputHost>('mndw-input')?.value)).toEqual(['10', '5']);
     expect(asymmetricCheckbox().checked).toBe(true);
     expect(group.querySelector('[aria-label="Download & Upload"]')).toBeNull();
+    expect(group.classList.contains('mndw-subfields')).toBe(true);
   });
 
   it('copies the present value on ticking Asymmetric and makes upload equal download on unticking', async () => {

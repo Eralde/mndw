@@ -5,7 +5,7 @@ import {createTestI18n} from '@mndw/sdk/testing';
 import {useTranslator} from '@mndw/sdk/vue';
 import SectionSettings from './SectionSettings.vue';
 
-type MndwCheckboxHost = HTMLElement & {checked: boolean};
+type MndwSwitchHost = HTMLElement & {checked: boolean};
 
 let host: HTMLElement;
 let app: VueApp | null = null;
@@ -44,24 +44,24 @@ describe('SectionSettings', () => {
   it('renders all section visibility controls', () => {
     mountSettings(vi.fn());
 
-    expect(host.querySelectorAll('mndw-checkbox')).toHaveLength(3);
+    expect(host.querySelectorAll('mndw-switch')).toHaveLength(3);
     expect(host.textContent).toContain('Sections');
   });
 
-  it('forwards checkbox changes using section keys', () => {
+  it('forwards switch changes using section keys', () => {
     const onChange = vi.fn();
 
     mountSettings(onChange);
 
-    const checkbox = host.querySelector<MndwCheckboxHost>('mndw-checkbox');
+    const toggle = host.querySelector<MndwSwitchHost>('mndw-switch');
 
-    if (checkbox === null) {
-      throw new Error('section checkbox was not rendered');
+    if (toggle === null) {
+      throw new Error('section switch was not rendered');
     }
 
-    checkbox.checked = false;
+    toggle.checked = false;
 
-    checkbox.dispatchEvent(new Event('change', {bubbles: true}));
+    toggle.dispatchEvent(new Event('change', {bubbles: true}));
 
     expect(onChange).toHaveBeenCalledWith('cpu', false);
   });

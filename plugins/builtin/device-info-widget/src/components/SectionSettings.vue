@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type {Translator} from '@mndw/sdk';
-import type {MndwCheckbox} from '@mndw/ui';
+import type {MndwSwitch} from '@mndw/ui';
 
 interface Props {
   visibility: Record<string, boolean>;
@@ -17,7 +17,7 @@ const SECTIONS: readonly {key: string; label: string}[] = [
 ];
 
 function onToggle(key: string, event: Event): void {
-  props.onChange(key, (event.currentTarget as MndwCheckbox).checked);
+  props.onChange(key, (event.currentTarget as MndwSwitch).checked);
 }
 </script>
 
@@ -25,7 +25,7 @@ function onToggle(key: string, event: Event): void {
   <div class="device-info-settings">
     <fieldset class="device-info-settings__group">
       <legend>{{ props.translator.t('sections') }}</legend>
-      <mndw-checkbox
+      <mndw-switch
         v-for="section in SECTIONS"
         :key="section.key"
         class="device-info-settings__row"
@@ -33,7 +33,7 @@ function onToggle(key: string, event: Event): void {
         @change="onToggle(section.key, $event)"
       >
         {{ props.translator.t(section.label) }}
-      </mndw-checkbox>
+      </mndw-switch>
     </fieldset>
   </div>
 </template>
@@ -58,5 +58,6 @@ function onToggle(key: string, event: Event): void {
   display: flex;
   gap: var(--mndw-space-2);
   align-items: center;
+  min-height: var(--mndw-target-min);
 }
 </style>

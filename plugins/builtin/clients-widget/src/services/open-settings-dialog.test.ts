@@ -12,7 +12,7 @@ interface Opened {
   cleanup: (() => void) | null;
 }
 
-type MndwCheckboxHost = HTMLElement & {checked: boolean};
+type MndwSwitchHost = HTMLElement & {checked: boolean};
 type MndwSliderHost = HTMLElement & {min: number; max: number; step: number; value: number};
 type MndwInputHost = HTMLElement & {value: string; type: string};
 
@@ -96,10 +96,10 @@ describe('overlay options', () => {
     const {opened} = openDialog();
 
     expect(opened.cleanup).toBeTypeOf('function');
-    expect(opened.target.querySelector('mndw-checkbox')).not.toBeNull();
+    expect(opened.target.querySelector('mndw-switch')).not.toBeNull();
 
     opened.cleanup?.();
-    expect(opened.target.querySelector('mndw-checkbox')).toBeNull();
+    expect(opened.target.querySelector('mndw-switch')).toBeNull();
   });
 
   it('returns void — the session is intentionally discarded', () => {
@@ -109,11 +109,11 @@ describe('overlay options', () => {
   });
 });
 
-describe('column checkboxes', () => {
+describe('column switches', () => {
   it('renders exactly the four toggleable columns and no others', () => {
     const {opened} = openDialog();
-    const labels = [...opened.target.querySelectorAll('mndw-checkbox')]
-      .map((checkbox) => checkbox.textContent?.trim());
+    const labels = [...opened.target.querySelectorAll('mndw-switch')]
+      .map((toggle) => toggle.textContent?.trim());
 
     expect(labels).toEqual(['IP address', 'Connection', 'Uptime', 'Last seen']);
     expect(opened.target.textContent).not.toContain('Name');
@@ -122,21 +122,21 @@ describe('column checkboxes', () => {
 
   it('reflects incoming visibility', () => {
     const {opened} = openDialog();
-    const boxes = [...opened.target.querySelectorAll<MndwCheckboxHost>('mndw-checkbox')];
+    const boxes = [...opened.target.querySelectorAll<MndwSwitchHost>('mndw-switch')];
 
     expect(boxes.map((box) => box.checked)).toEqual([true, false, true, true]);
   });
 
   it('reports a toggle without closing the dialog', () => {
     const {opened, onChange} = openDialog();
-    const connection = opened.target.querySelectorAll<MndwCheckboxHost>('mndw-checkbox')[1];
+    const connection = opened.target.querySelectorAll<MndwSwitchHost>('mndw-switch')[1];
 
     connection.checked = true;
 
     connection.dispatchEvent(new Event('change', {bubbles: true}));
 
     expect(onChange).toHaveBeenCalledWith('connection', true);
-    expect(opened.target.querySelector('mndw-checkbox')).not.toBeNull();
+    expect(opened.target.querySelector('mndw-switch')).not.toBeNull();
   });
 });
 

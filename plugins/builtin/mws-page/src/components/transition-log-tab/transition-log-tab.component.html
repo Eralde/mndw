@@ -40,11 +40,11 @@
       <legend>{{ t('transition-log.event-types') }}</legend>
       <div class="event-options">
         @for (type of eventTypes; track type) {
-          <mndw-checkbox
+          <mndw-switch
             [attr.data-event-type]="type"
             [checked]="selectedEventTypes.includes(type)"
             (change)="onEventTypeChange(type, $event)"
-          >{{ eventLabel(type) }}</mndw-checkbox>
+          >{{ eventLabel(type) }}</mndw-switch>
         }
       </div>
     </fieldset>

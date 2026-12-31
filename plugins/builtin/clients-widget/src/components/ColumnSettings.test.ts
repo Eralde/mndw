@@ -6,8 +6,8 @@ import {type App as VueApp, createApp, nextTick} from 'vue';
 import ColumnSettings from './ColumnSettings.vue';
 import {DEFAULT_RSSI_THRESHOLDS, type RssiThresholds} from './rssi.js';
 
-type MndwCheckboxHost = HTMLElement & {checked: boolean};
-type MndwCheckboxWithUpdate = MndwCheckboxHost & {updateComplete: Promise<unknown>};
+type MndwSwitchHost = HTMLElement & {checked: boolean};
+type MndwSwitchWithUpdate = MndwSwitchHost & {updateComplete: Promise<unknown>};
 type MndwSliderHost = HTMLElement & {
   updateComplete: Promise<unknown>;
   value: number;
@@ -86,46 +86,46 @@ afterEach(() => {
 });
 
 describe('ColumnSettings shared controls', () => {
-  it('renders shared checkbox, slider, and number input controls', () => {
+  it('renders shared switch, slider, and number input controls', () => {
     mountSettings();
 
     expect(host.querySelectorAll('input')).toHaveLength(0);
-    expect(host.querySelectorAll('mndw-checkbox')).toHaveLength(4);
+    expect(host.querySelectorAll('mndw-switch')).toHaveLength(4);
     expect(host.querySelector('mndw-slider')).not.toBeNull();
     expect([...host.querySelectorAll<MndwInputHost>('mndw-input')].map((input) => input.type))
       .toEqual(['number', 'number']);
   });
 
-  it('forwards checkbox changes from the native change event', () => {
+  it('forwards switch changes from the native change event', () => {
     mountSettings();
 
-    const checkbox = host.querySelector<MndwCheckboxHost>('mndw-checkbox');
+    const toggle = host.querySelector<MndwSwitchHost>('mndw-switch');
 
-    if (checkbox === null) {
-      throw new Error('column checkbox was not rendered');
+    if (toggle === null) {
+      throw new Error('column switch was not rendered');
     }
 
-    checkbox.checked = false;
+    toggle.checked = false;
 
-    checkbox.dispatchEvent(new Event('change', {bubbles: true}));
+    toggle.dispatchEvent(new Event('change', {bubbles: true}));
 
     expect(onChange).toHaveBeenCalledWith('address', false);
   });
 
-  it('keeps a column checkbox visibly toggled after its change callback', async () => {
+  it('keeps a column switch visibly toggled after its change callback', async () => {
     mountSettings();
 
-    const checkbox = host.querySelector<MndwCheckboxWithUpdate>('mndw-checkbox');
+    const toggle = host.querySelector<MndwSwitchWithUpdate>('mndw-switch');
 
-    if (checkbox === null) {
-      throw new Error('column checkbox was not rendered');
+    if (toggle === null) {
+      throw new Error('column switch was not rendered');
     }
 
-    await checkbox.updateComplete;
-    checkbox.click();
-    await checkbox.updateComplete;
+    await toggle.updateComplete;
+    toggle.click();
+    await toggle.updateComplete;
 
-    expect(checkbox.getAttribute('aria-checked')).toBe('false');
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
     expect(onChange).toHaveBeenCalledWith('address', false);
   });
 

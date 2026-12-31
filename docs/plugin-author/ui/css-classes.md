@@ -122,7 +122,8 @@ Which fields are shown depends on how many there are:
 - A choice of one out of several, such as a select or radio group: only the fields of the chosen value.
 - No line when the whole card belongs to the control: the card is the group already.
 
-A switch acts at once; a checkbox is part of a form with a Save button. Use one level only: no group inside a group.
+A switch acts at once, also in a list or a filter; a checkbox waits for a Save or confirm button. Use one level only: no
+group inside a group.
 
 ## Reference
 

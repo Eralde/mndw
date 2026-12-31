@@ -124,7 +124,7 @@ describe('TransitionLogTabComponent', () => {
 
     expect(legend?.textContent?.trim()).toBe('Event types');
     expect(eventOptions?.previousElementSibling).toBe(legend);
-    expect(eventOptions?.querySelector('mndw-checkbox')).not.toBeNull();
+    expect(eventOptions?.querySelector('mndw-switch')).not.toBeNull();
     expect(fieldset.parentElement).toBe(eventFilterRow);
     expect(csvAction?.closest('.event-filter-row')).toBe(eventFilterRow);
   });

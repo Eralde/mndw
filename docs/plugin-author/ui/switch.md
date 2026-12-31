@@ -4,6 +4,21 @@ The host has `role="switch"`; a user toggle takes effect immediately and fires n
 Read `.checked` for its current state. A caller that must ask first can cancel the toggle; see
 [Confirm a change](#confirm-a-change).
 
+mndw's own pages use a switch for a setting that acts at once, also in a list of options or a filter. A choice that
+waits for a Save or confirm button is a [`<mndw-checkbox>`](/ui/checkbox).
+
+Stacked switches need a real row height. A switch is 20 px tall, and on a touch screen it has an invisible tap area
+of 44 px, so rows closer than that make the areas overlap and a finger can hit the neighbour. In its own lists and
+filters mndw gives each switch a row of `min-height: var(--mndw-target-min)`, which is zero with a mouse:
+
+```css
+.settings-row {
+  display: flex;
+  align-items: center;
+  min-height: var(--mndw-target-min);
+}
+```
+
 ## Examples
 
 ### Off and on

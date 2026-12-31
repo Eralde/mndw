@@ -40,6 +40,11 @@
   align-items: center;
 }
 
+/* A switch's tap area is the height of a touch target; rows of 20 px would overlap it. */
+.event-options mndw-switch {
+  min-height: var(--mndw-target-min);
+}
+
 .actions {
   align-self: flex-end;
   margin-left: auto;

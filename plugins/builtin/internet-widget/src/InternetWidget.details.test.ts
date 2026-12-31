@@ -154,7 +154,7 @@ describe('InternetWidget details block', () => {
     const detailsLabel = detailsField?.querySelector('label');
     const radioGroup = detailsField?.querySelector('mndw-radio-group');
     const askBeforeTurningOff = layer.contentElement.querySelector<HTMLElement & {checked: boolean}>(
-      'mndw-checkbox',
+      'mndw-switch',
     );
 
     expect(detailsLabel?.firstChild?.textContent?.trim()).toBe('Connection details');

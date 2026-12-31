@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed, ref} from 'vue';
 import type {Translator} from '@mndw/sdk';
-import type {MndwCheckbox} from '@mndw/ui';
+import type {MndwSwitch} from '@mndw/ui';
 import {SERIES, type SeriesId, shownSeries, toggleSeries} from '../series.js';
 
 interface Props {
@@ -21,7 +21,7 @@ const offered = computed(() => {
 const shownIds = computed(() => shownSeries(offered.value, hidden.value).map((definition) => definition.id));
 
 function onToggle(id: SeriesId, event: Event): void {
-  hidden.value = toggleSeries(offered.value, hidden.value, id, (event.currentTarget as MndwCheckbox).checked);
+  hidden.value = toggleSeries(offered.value, hidden.value, id, (event.currentTarget as MndwSwitch).checked);
   props.onHiddenChange(hidden.value);
 }
 </script>
@@ -30,7 +30,7 @@ function onToggle(id: SeriesId, event: Event): void {
   <div class="temperature-settings">
     <fieldset class="temperature-settings__group">
       <legend>{{ props.translator.t('settings.series') }}</legend>
-      <mndw-checkbox
+      <mndw-switch
         v-for="definition in offered"
         :key="definition.id"
         class="temperature-settings__row"
@@ -39,7 +39,7 @@ function onToggle(id: SeriesId, event: Event): void {
         @change="onToggle(definition.id, $event)"
       >
         {{ props.translator.t(definition.labelKey) }}
-      </mndw-checkbox>
+      </mndw-switch>
     </fieldset>
   </div>
 </template>
@@ -63,5 +63,6 @@ function onToggle(id: SeriesId, event: Event): void {
   display: flex;
   gap: var(--mndw-space-2);
   align-items: center;
+  min-height: var(--mndw-target-min);
 }
 </style>

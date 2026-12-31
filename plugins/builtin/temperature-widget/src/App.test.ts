@@ -849,7 +849,7 @@ describe('App', () => {
 
     const dialog = await openSettings(testContext);
 
-    for (const box of dialog.querySelectorAll<HTMLElement & {checked: boolean}>('mndw-checkbox')) {
+    for (const box of dialog.querySelectorAll<HTMLElement & {checked: boolean}>('mndw-switch')) {
       if (box.textContent?.includes('Wi-Fi')) {
         box.checked = false;
 
@@ -950,7 +950,7 @@ describe('App', () => {
     await flushPromises();
 
     const dialog = await openSettings(testContext);
-    const boxes = [...dialog.querySelectorAll<HTMLElement & {checked: boolean; disabled: boolean}>('mndw-checkbox')];
+    const boxes = [...dialog.querySelectorAll<HTMLElement & {checked: boolean; disabled: boolean}>('mndw-switch')];
 
     expect(dialog.querySelector('legend')?.textContent).toBe('Show on chart');
     expect(boxes.map((box) => box.textContent?.trim())).toEqual(['CPU', 'Wi-Fi 5 GHz']);
@@ -958,7 +958,7 @@ describe('App', () => {
     const [cpuBox] = boxes;
 
     if (cpuBox === undefined) {
-      throw new Error('CPU checkbox was not rendered');
+      throw new Error('CPU switch was not rendered');
     }
 
     cpuBox.checked = false;
@@ -1010,11 +1010,11 @@ describe('App', () => {
     await flushPromises();
 
     const dialog = await openSettings(testContext);
-    const wifiBox = [...dialog.querySelectorAll<HTMLElement & {checked: boolean}>('mndw-checkbox')]
+    const wifiBox = [...dialog.querySelectorAll<HTMLElement & {checked: boolean}>('mndw-switch')]
       .find((box) => box.textContent?.includes('2.4'));
 
     if (wifiBox === undefined) {
-      throw new Error('2.4 GHz checkbox was not rendered');
+      throw new Error('2.4 GHz switch was not rendered');
     }
 
     wifiBox.checked = false;

@@ -342,10 +342,10 @@ function headers(): string[] {
     .filter((label) => label !== '');
 }
 
-type MndwCheckboxHost = HTMLElement & {checked: boolean};
+type MndwSwitchHost = HTMLElement & {checked: boolean};
 
-function offlineToggle(): MndwCheckboxHost {
-  const input = host.querySelector<MndwCheckboxHost>('header mndw-checkbox');
+function offlineToggle(): MndwSwitchHost {
+  const input = host.querySelector<MndwSwitchHost>('header mndw-switch');
 
   if (input === null) {
     throw new Error('no Show offline toggle');
@@ -1026,7 +1026,7 @@ describe('settings', () => {
       {id: 'settings', icon: 'settings', label: 'Client settings'},
     ]);
     expect(host.querySelector('header mndw-button')).toBeNull();
-    expect(host.querySelector('header mndw-checkbox')).not.toBeNull();
+    expect(host.querySelector('header mndw-switch')).not.toBeNull();
 
     i18n.setLocale('ru', ruCatalog);
     await nextTick();

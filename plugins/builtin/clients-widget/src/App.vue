@@ -9,7 +9,7 @@ import {
 } from '@mndw/sdk';
 import {bindLocale} from '@mndw/sdk/bind-locale';
 import {useTranslator} from '@mndw/sdk/vue';
-import type {MndwCheckbox} from '@mndw/ui';
+import type {MndwSwitch} from '@mndw/ui';
 import {type Subscription} from 'rxjs';
 import {computed, onMounted, onUnmounted, ref, watchEffect} from 'vue';
 import ClientsTable from './components/ClientsTable.vue';
@@ -157,7 +157,7 @@ function onColumnChange(key: string, value: boolean): void {
 }
 
 function onOfflineChange(event: Event): void {
-  showOffline.value = (event.currentTarget as MndwCheckbox).checked;
+  showOffline.value = (event.currentTarget as MndwSwitch).checked;
   persist(KEY_OFFLINE, String(showOffline.value));
 }
 
@@ -375,13 +375,13 @@ onUnmounted(() => {
 <template>
   <div ref="widget" class="clients-widget" :class="{'clients-widget--stale': stale}" tabindex="-1">
     <header class="clients-widget__header mndw-table-controls">
-      <mndw-checkbox
+      <mndw-switch
         class="clients-widget__toggle"
         :checked="showOffline"
         @change="onOfflineChange"
       >
         {{ t('show-offline') }}
-      </mndw-checkbox>
+      </mndw-switch>
     </header>
     <div
       class="clients-widget__stale"

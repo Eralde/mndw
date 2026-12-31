@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed, ref} from 'vue';
 import type {Translator} from '@mndw/sdk';
-import type {MndwCheckbox, MndwInput, MndwSlider} from '@mndw/ui';
+import type {MndwInput, MndwSlider, MndwSwitch} from '@mndw/ui';
 import {isValidRssiThreshold, RSSI_MAX, RSSI_MIN, type RssiThresholds} from './rssi.js';
 
 interface Props {
@@ -55,7 +55,7 @@ function parseThreshold(text: string): number | null {
 }
 
 function onToggle(key: string, event: Event): void {
-  props.onChange(key, (event.currentTarget as MndwCheckbox).checked);
+  props.onChange(key, (event.currentTarget as MndwSwitch).checked);
 }
 
 function onInterval(event: Event): void {
@@ -95,7 +95,7 @@ function formatRefreshInterval(value: number): string {
   <div class="clients-settings">
     <fieldset class="clients-settings__group">
       <legend>{{ props.translator.t('columns') }}</legend>
-      <mndw-checkbox
+      <mndw-switch
         v-for="column in COLUMNS"
         :key="column.key"
         class="clients-settings__row"
@@ -103,7 +103,7 @@ function formatRefreshInterval(value: number): string {
         @change="onToggle(column.key, $event)"
       >
         {{ props.translator.t(column.label) }}
-      </mndw-checkbox>
+      </mndw-switch>
     </fieldset>
 
     <div class="clients-settings__group">
@@ -165,6 +165,7 @@ function formatRefreshInterval(value: number): string {
   display: flex;
   gap: var(--mndw-space-2);
   align-items: center;
+  min-height: var(--mndw-target-min);
 }
 
 </style>

@@ -8,7 +8,7 @@ import {
   input,
   signal,
 } from '@angular/core';
-import {type Column, type MndwCheckbox, type MndwInput, type MndwSelect, column} from '@mndw/ui';
+import {type Column, type MndwInput, type MndwSelect, type MndwSwitch, column} from '@mndw/ui';
 import type {Subscription} from 'rxjs';
 import {MwsApiService} from '../../api/mws-api.service';
 import {transitionLogCsv} from '../../domain/transition-log/transition-log-csv';
@@ -128,7 +128,7 @@ export class TransitionLogTabComponent implements OnChanges, OnDestroy {
   }
 
   protected onEventTypeChange(type: TransitionEventType, event: Event): void {
-    const checked = (event.currentTarget as MndwCheckbox).checked;
+    const checked = (event.currentTarget as MndwSwitch).checked;
 
     this.selectedEventTypes = checked
       ? [...new Set([...this.selectedEventTypes, type])]

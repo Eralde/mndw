@@ -3,13 +3,16 @@
 On a user change, it fires native `input` and `change` events from the host. Read `.checked` and `.indeterminate`;
 it also participates in forms with `name`, `value`, `required`, and `invalid`.
 
+mndw's own pages use a checkbox for a choice that waits for a Save or confirm button. A setting that acts at once,
+also in a list of options or a filter, is a [`<mndw-switch>`](/ui/switch).
+
 ## Examples
 
 ### Unchecked and checked
 
 ```html demo
 <mndw-checkbox name="updates">Receive updates</mndw-checkbox>
-<mndw-checkbox name="wifi" checked>Wi-Fi enabled</mndw-checkbox>
+<mndw-checkbox name="device" checked>Remember this device</mndw-checkbox>
 ```
 
 ### Disabled
@@ -78,15 +81,15 @@ Applying it yourself also means clearing `indeterminate`. A user change clears i
 <script lang="ts">
   import type {MndwBeforeChangeEvent, MndwCheckbox} from '@mndw/ui'
 
-  let sendReports = $state(true)
+  let deleteData = $state(false)
 
   // The path with no confirmation: the checkbox has already flipped, so mirror it.
   function onChange(event: Event): void {
-    sendReports = (event.currentTarget as MndwCheckbox).checked
+    deleteData = (event.currentTarget as MndwCheckbox).checked
   }
 
   async function onBeforeChange(event: Event): Promise<void> {
-    if ((event as MndwBeforeChangeEvent).checked) {
+    if (!(event as MndwBeforeChangeEvent).checked) {
       return
     }
 
@@ -95,7 +98,7 @@ Applying it yourself also means clearing `indeterminate`. A user change clears i
     const box = event.currentTarget as MndwCheckbox // currentTarget is null after dispatch
     const previous = box.checked
 
-    if (!(await overlay.confirm({title: 'Stop sending reports?'}))) {
+    if (!(await overlay.confirm({title: 'Delete the data as well?'}))) {
       return
     }
 
@@ -103,19 +106,18 @@ Applying it yourself also means clearing `indeterminate`. A user change clears i
       return // the state moved while the dialog was open
     }
 
-    await stopReports() // the action
     box.indeterminate = false
-    sendReports = false // `checked={sendReports}` follows
+    deleteData = true // `checked={deleteData}` follows; the dialog's confirm button does the deleting
   }
 </script>
 
-<mndw-checkbox checked={sendReports} onmndwbeforechange={onBeforeChange} onchange={onChange}>
-  Send reports
+<mndw-checkbox checked={deleteData} onmndwbeforechange={onBeforeChange} onchange={onChange}>
+  Delete the data too
 </mndw-checkbox>
 ```
 
 When `checked` is driven from state, the state must also follow the changes that need no confirmation (the `onChange`
-above), or a later confirmed write is a no-op: Svelte sees no change in `sendReports` and leaves the checkbox where
+above), or a later confirmed write is a no-op: Svelte sees no change in `deleteData` and leaves the checkbox where
 it is.
 
 With Angular's forms adapter, which listens to `change`, apply a confirmed change through the control and not the

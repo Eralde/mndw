@@ -1,5 +1,6 @@
 import {type ChildProcess, execFileSync, spawn} from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {precompressWebRoot} from '../packaging/precompress.js';
 import {type StubRouter, startStubRouter} from './stub-router.js';
@@ -16,6 +17,14 @@ const HOST_PORTS = {ndw2: 4175, ndw4: 4176} as const;
 const ROUTER_PORTS = {ndw2: 4185, ndw4: 4186} as const;
 const CONTROL_PORTS = {ndw2: 4195, ndw4: 4196} as const;
 const TEST_ROUTER_PORT = 4187;
+
+// The daemon puts each plugin's Unix sockets under its runtime root, and a socket path holds 107 bytes at most on
+// Linux. Under the checkout of a CI runner (`/home/runner/work/mndw/mndw/.cache/csp-e2e/run-<pid>/...`) the path of
+// the terminal's ttyd socket is 108 bytes or more, and the terminal cannot start. So the runtime roots live in the
+// temporary folder, as the ones of `mndw dev` do.
+function socketRootOf(pid: number): string {
+  return path.join(os.tmpdir(), `mndw-csp-${pid}`);
+}
 
 export interface StageResult {
   readonly root: string;
@@ -103,6 +112,7 @@ function daemonArgs(
   webRoot: string,
   root: string,
   routerOrigin: string,
+  runtimeRoot: string,
   ports?: {frontend: number; control: number},
 ): string[] {
   const dataDir = path.join(root, 'data');
@@ -134,7 +144,7 @@ function daemonArgs(
     '--data-dir',
     dataDir,
     '--plugin-runtime-root',
-    path.join(dataDir, 'plugin-runtime'),
+    runtimeRoot,
     '--rrd-dir',
     path.join(dataDir, 'rrd'),
     '--rci-session-state-dir',
@@ -201,7 +211,10 @@ export async function startSuite(): Promise<() => Promise<void>> {
   const daemonBinary = path.join(RUNTIME_ROOT, 'mndwd');
   let ndw2WebRoot: string | undefined;
 
+  const socketRoot = socketRootOf(process.pid);
+
   fs.rmSync(root, {recursive: true, force: true});
+  fs.rmSync(socketRoot, {recursive: true, force: true});
   fs.mkdirSync(root, {recursive: true});
 
   let stopped: Promise<void> | undefined;
@@ -211,6 +224,7 @@ export async function startSuite(): Promise<() => Promise<void>> {
       await Promise.all(daemons.map((child) => stopChild(child)));
       await Promise.all(routers.map((router) => router.close()));
       fs.rmSync(root, {recursive: true, force: true});
+      fs.rmSync(socketRoot, {recursive: true, force: true});
     })();
 
     return stopped;
@@ -241,7 +255,7 @@ export async function startSuite(): Promise<() => Promise<void>> {
 
       const child = spawn(
         daemonBinary,
-        daemonArgs(protocol, staged.root, protocolRoot, router.origin),
+        daemonArgs(protocol, staged.root, protocolRoot, router.origin, path.join(socketRoot, protocol)),
         {
           cwd: REPO_ROOT,
           env: process.env,
@@ -297,6 +311,7 @@ export async function startSuite(): Promise<() => Promise<void>> {
           ndw2WebRoot,
           profileRoot,
           testRouter.origin,
+          path.join(socketRoot, profile.root),
           {frontend: profile.frontendPort, control: profile.controlPort},
         ),
         {
@@ -345,6 +360,7 @@ async function main(): Promise<void> {
     () => {
       if (!shuttingDown) {
         fs.rmSync(path.join(RUNTIME_ROOT, `run-${process.pid}`), {recursive: true, force: true});
+        fs.rmSync(socketRootOf(process.pid), {recursive: true, force: true});
       }
     },
   );

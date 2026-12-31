@@ -220,6 +220,37 @@ async function openTileSettings(page: Page, tile: Locator): Promise<void> {
   await page.keyboard.press('Escape');
 }
 
+// A terminal step that fails has to say why. The page shows its own error, and the daemon keeps what the backend and
+// ttyd wrote to stderr; neither reaches the log of a CI run, so they are read here.
+async function terminalReport(page: Page): Promise<string> {
+  const lines: string[] = [];
+  const alerts = await page.getByRole('alert').allInnerTexts();
+
+  lines.push(`terminal page alerts: ${JSON.stringify(alerts)}`);
+
+  try {
+    const response = await page.request.post(
+      new URL('/api/mndw/diagnostics/export', NDW2_BASE_URL).href,
+      {headers: {'X-Mndw-Csrf': '1'}},
+    );
+    const report = await response.json() as {
+      mndwd?: {logTail?: string};
+      plugins?: Array<{pluginId: string; supervisor: unknown}>;
+    };
+
+    const logLines = (report.mndwd?.logTail ?? '').split('\n');
+
+    lines.push(
+      `terminal backend: ${JSON.stringify(report.plugins?.find((plugin) => plugin.pluginId === 'terminal-page'))}`,
+    );
+    lines.push(`daemon log tail:\n${logLines.slice(-30).join('\n')}`);
+  } catch (error) {
+    lines.push(`diagnostics were not readable: ${String(error)}`);
+  }
+
+  return lines.join('\n');
+}
+
 async function downloadText(page: Page, buttonName: string): Promise<string> {
   const downloadPromise = page.waitForEvent('download');
 
@@ -499,7 +530,13 @@ test('4. chart, settings, MWS, terminal, DNS and log actions load without CSP vi
   if (existsSync(TTYD_BIN)) {
     await page.goto(new URL('/terminal', NDW2_BASE_URL).href);
     await page.getByRole('button', {name: 'Entware shell'}).click();
-    await expect(page.getByText('Connected', {exact: true})).toBeVisible();
+
+    try {
+      await expect(page.getByText('Connected', {exact: true})).toBeVisible();
+    } catch (error) {
+      throw new Error(`${error instanceof Error ? error.message : String(error)}\n${await terminalReport(page)}`);
+    }
+
     await page.locator('.xterm-helper-textarea').pressSequentially(TERMINAL_INPUT);
     await expect(page.locator('.xterm-rows')).toContainText(TERMINAL_INPUT);
   } else {
@@ -575,6 +612,9 @@ test('5. theme, palette, menu icon and diagnostics work under the host policy', 
   await page.getByRole('button', {name: 'Theme', exact: true}).click();
   await page.getByRole('option', {name: 'Light'}).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+  // The palette block of Settings is folded and opens with a click.
+  await page.getByRole('button', {name: 'Palette', exact: true}).click();
 
   const paletteDownload = page.waitForEvent('download');
 

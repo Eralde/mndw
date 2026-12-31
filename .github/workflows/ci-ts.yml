@@ -93,8 +93,6 @@ jobs:
 
       - name: Run eslint
         if: matrix.node-version == 24
-        env:
-          NODE_OPTIONS: --max-old-space-size=8192
         run: pnpm lint:check
 
       - name: Test workspace packages

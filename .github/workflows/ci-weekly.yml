@@ -42,8 +42,6 @@ jobs:
         run: pnpm --filter @mndw/ui generate-icons
 
       - name: Run eslint
-        env:
-          NODE_OPTIONS: --max-old-space-size=8192
         run: pnpm lint:check
 
       - name: Build builtin plugins

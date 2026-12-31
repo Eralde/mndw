@@ -307,17 +307,9 @@ module.exports = tseslint.config(
     ],
     languageOptions: {
       parserOptions: {
-        'project': [
-          './frontend/*/tsconfig.json',
-          './frontend/host/e2e/tsconfig.json',
-          './frontend/ui-angular/test-fixtures/tsconfig.json',
-          './tooling/*/tsconfig.json',
-          './build/tsconfig.json',
-          './build/docs-snippet-env/tsconfig.json',
-          './docs/plugin-author/.vitepress/tsconfig.json',
-          './build/palette/tsconfig.json',
-          './tsconfig.example-plugins.json',
-        ],
+        // Keep this list aligned with the Svelte block so the project service can reuse each project.
+        'projectService': {},
+        'extraFileExtensions': ['.svelte'],
       },
     },
     extends: [
@@ -348,6 +340,14 @@ module.exports = tseslint.config(
   // Example plugins: relax type-aware strictness for D3 and Vue h() patterns
   {
     files: ['plugins/builtin/**/*.ts', 'plugins/examples/**/*.ts'],
+    ignores: ['**/*.svelte.ts'],
+    languageOptions: {
+      parserOptions: {
+        // Plugin tsconfigs leave out tests and Vitest configs, which live in the shared example project.
+        'projectService': false,
+        'project': ['./tsconfig.example-plugins.json'],
+      },
+    },
     rules: {
       '@typescript-eslint/no-unsafe-call': OFF,
       '@typescript-eslint/no-unsafe-member-access': OFF,

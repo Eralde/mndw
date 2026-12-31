@@ -341,7 +341,7 @@ func TestAFullMemoryAnnouncesNothingUntilThePushedOutClientsWouldHaveExpired(t *
 
 // A file with a blind time far ahead (a wrong clock when it was written) cannot keep the event off for good.
 func TestABlindTimeFarAheadInTheFileIsCutToTheRetention(t *testing.T) {
-	store, path := openSettledStore(t, t0, 1)
+	_, path := openSettledStore(t, t0, 1)
 
 	if err := os.WriteFile(path, []byte(`{"version":1,"entries":[`+
 		`{"mac":"`+macOfIndex(1)+`","kind":"wired","node":{"kind":"controller"},"firstSeen":`+fmt.Sprint(t0.UnixMilli())+
@@ -349,7 +349,7 @@ func TestABlindTimeFarAheadInTheFileIsCutToTheRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	store = OpenStore(path, t0, nil)
+	store := OpenStore(path, t0, nil)
 
 	if want := t0.Add(Retention).UnixMilli(); store.blindUntil != want {
 		t.Fatalf("blind until %d, want it cut to %d", store.blindUntil, want)
@@ -422,17 +422,27 @@ func TestAReadAfterALongGapLearnsSilently(t *testing.T) {
 	}
 
 	// A restart: the file's newest lastSeen says how long ago.
-	_, path := openSettledStore(t, t0, 1)
+	tests := []struct {
+		name string
+		gap  time.Duration
+		want bool
+	}{
+		{name: "just under", gap: 24 * time.Hour, want: true},
+		{name: "over", gap: 24*time.Hour + time.Minute},
+	}
 
-	for name, gap := range map[string]time.Duration{"just under": 24 * time.Hour, "over": 24*time.Hour + time.Minute} {
-		restarted := OpenStore(path, t0.Add(gap), nil)
-		events := listen(restarted)
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			_, path := openSettledStore(t, t0, 1)
+			restarted := OpenStore(path, t0.Add(testCase.gap), nil)
+			events := listen(restarted)
 
-		restarted.ObserveBatch(online(1, 2), t0.Add(gap))
+			restarted.ObserveBatch(online(1, 2), t0.Add(testCase.gap))
 
-		if (len(events.got) == 0) != (gap > 24*time.Hour) {
-			t.Fatalf("%s: announced %v after a gap of %v", name, events.macs(), gap)
-		}
+			if got := len(events.got) > 0; got != testCase.want {
+				t.Fatalf("announced %v after a gap of %v, want announcement %t", events.macs(), testCase.gap, testCase.want)
+			}
+		})
 	}
 }
 

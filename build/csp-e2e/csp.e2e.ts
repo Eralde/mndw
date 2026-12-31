@@ -38,6 +38,12 @@ const WORKER_LISTENER = `self.addEventListener('securitypolicyviolation', (event
   }));
 });
 `;
+// WebKit prints this for every page with a report-only policy. The policy still works there (it reports violations as
+// events and console messages); the note is about a reporting endpoint, which the host does not use.
+const REPORT_ONLY_NOTE = 'was delivered in report-only mode, but does not specify a \'report-to\'';
+const WASM_CSP_ERROR = /^CompileError: .*(CSP|Content Security Polic)/i;
+const NOT_CHECKED_WEBKIT_WORKER =
+  'csp-e2e: NOT CHECKED: a policy violation inside a worker in WebKit (it sends no securitypolicyviolation event from a worker)';
 const WORKER_SCRIPT = /\/assets\/[^/?]*\.worker-[^/?]*\.js(\?.*)?$/;
 
 interface CapturedViolation {
@@ -49,6 +55,7 @@ interface CapturedViolation {
 
 interface CspWindow extends Window {
   __mndwCspE2eReport?: (violation: CapturedViolation) => void;
+  __mndwCspE2eWasmError?: (error: string) => void;
 }
 
 interface Collected {
@@ -228,6 +235,41 @@ async function downloadText(page: Page, buttonName: string): Promise<string> {
   return readFileSync(downloadPath, 'utf8');
 }
 
+// Every browser rejects the compile with a CompileError that names the policy. WebKit sends no event or console message
+// for it (its only trace is this error), so the error is the one signal all three browsers share.
+async function watchWasmErrors(page: Page): Promise<string[]> {
+  const errors: string[] = [];
+
+  await page.exposeFunction(
+    '__mndwCspE2eWasmError',
+    (error: string) => {
+      errors.push(error);
+    },
+  );
+  await page.addInitScript(() => {
+    const target = window as CspWindow;
+
+    for (const name of ['compile', 'instantiate'] as const) {
+      const original = WebAssembly[name] as (...args: unknown[]) => Promise<unknown>;
+      const wrapped = function(this: unknown, ...args: unknown[]): Promise<unknown> {
+        const result = original.apply(this, args);
+
+        result.catch((error: unknown) => {
+          const failure = error instanceof Error ? error : new Error(String(error));
+
+          target.__mndwCspE2eWasmError?.(`${failure.name}: ${failure.message}`);
+        });
+
+        return result;
+      };
+
+      Reflect.set(WebAssembly, name, wrapped);
+    }
+  });
+
+  return errors;
+}
+
 test.beforeEach(async ({page}) => {
   const state: Collected = {violations: [], messages: [], workerTail: ''};
 
@@ -239,6 +281,8 @@ test.beforeEach(async ({page}) => {
 
       if (text.startsWith(WORKER_VIOLATION_PREFIX)) {
         state.violations.push(JSON.parse(text.slice(WORKER_VIOLATION_PREFIX.length)) as CapturedViolation);
+      } else if (text.includes(REPORT_ONLY_NOTE)) {
+        // Not a violation: test 6 shows WebKit still reports the violations of that policy.
       } else if (/content security policy|violat|unsafe-eval/i.test(text)) {
         const location = message.location();
         const suffix = location.url.length > 0 ? ` (${location.url}:${location.lineNumber})` : '';
@@ -294,7 +338,9 @@ test('1. NDW2 and NDW4 login pass password-proof checks without CSP violations',
   }
 });
 
-test('2. NDW2 and NDW4 login fail and report CSP when wasm-unsafe-eval is removed', async ({page}) => {
+test('2. NDW2 and NDW4 login fail and report CSP when wasm-unsafe-eval is removed', async ({page, browserName}) => {
+  const wasmErrors = await watchWasmErrors(page);
+
   await page.route(
     '**/*',
     async (route) => {
@@ -321,6 +367,7 @@ test('2. NDW2 and NDW4 login fail and report CSP when wasm-unsafe-eval is remove
   for (const baseUrl of [NDW2_BASE_URL, NDW4_BASE_URL]) {
     // The first login's violation stays in the list: only what this login adds counts.
     const before = violations(page).length;
+    const wasmBefore = wasmErrors.length;
 
     await page.goto(baseUrl);
     await page.getByRole('textbox', {name: 'Username'}).fill(USERNAME);
@@ -328,13 +375,21 @@ test('2. NDW2 and NDW4 login fail and report CSP when wasm-unsafe-eval is remove
     await page.getByRole('button', {name: 'Log in'}).click();
     await expect(page.getByRole('alert')).toBeVisible();
     await expect.poll(
-      () => {
-        const events = violations(page).slice(before);
-
-        return events.some((event) => event.effectiveDirective === 'script-src' && event.disposition === 'enforce');
-      },
-      {message: `${baseUrl}: a script-src violation from this login`},
+      () => wasmErrors.slice(wasmBefore).some((error) => WASM_CSP_ERROR.test(error)),
+      {message: `${baseUrl}: a WebAssembly compile error that names the policy`},
     ).toBe(true);
+
+    if (browserName !== 'webkit') {
+      await expect.poll(
+        () => {
+          const events = violations(page).slice(before);
+
+          return events.some((event) => event.effectiveDirective === 'script-src' && event.disposition === 'enforce');
+        },
+        {message: `${baseUrl}: a script-src violation from this login`},
+      ).toBe(true);
+    }
+
     await expect(page.getByRole('button', {name: 'Add widget'})).toHaveCount(0);
   }
 });
@@ -388,7 +443,15 @@ test('3.2 control: a violation after the plugin opens is reported', async ({page
   expect(message).toContain('script-src');
 });
 
-test('3.3 control: a violation while a worker starts is reported', async ({page}) => {
+test('3.3 control: a violation while a worker starts is reported', async ({page, browserName}) => {
+  if (browserName === 'webkit') {
+    // WebKit blocks the eval in the worker (it throws an EvalError) but dispatches no securitypolicyviolation event
+    // there and writes no console message, so the listener has nothing to forward and the check cannot turn red.
+    console.log(NOT_CHECKED_WEBKIT_WORKER);
+    test.info().annotations.push({type: 'not-run', description: 'WebKit sends no violation event from a worker'});
+    test.skip(true, 'WebKit sends no securitypolicyviolation event from a worker');
+  }
+
   collectedOf(page).workerTail = 'try { eval(\'1\'); } catch (_error) {}';
 
   await login(page, NDW2_BASE_URL);

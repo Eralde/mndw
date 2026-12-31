@@ -146,7 +146,11 @@ export const MNDW_SCALE = {
       "lg": "3rem"
     },
     "sliderThumbSize": "1.25rem",
-    "targetMin": "2.75rem"
+    "targetMin": "2.75rem",
+    "switch": {
+      "width": "2.75rem",
+      "height": "1.5rem"
+    }
   },
   "border": {
     "width": "1px",

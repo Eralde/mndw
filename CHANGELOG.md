@@ -27,6 +27,7 @@ A part with nothing in it is left out.
   dialog asks before it removes a name, and says when the device refused the change, did not save it or did not answer.
 - You can select and copy the text next to a switch, a checkbox and a radio button. Selecting it does not change the
   setting.
+- Switches are larger on a touch screen.
 - Fields that depend on a switch, a checkbox or a choice above them have a line beside them: in the settings of a client,
   of an extender and of the Wi-Fi system's map. The IP address of an extender is always shown, and can be changed while
   "Static IP" is on.
@@ -466,6 +467,9 @@ A part with nothing in it is left out.
   older than the one before it. Port and Wi-Fi client events keep `source: log`.
 - The event `daemon.started` has a new optional field `device_uptime_ms`: how long the device itself has been running, in
   milliseconds. It is absent when mndw cannot read it.
+- On a touch screen `<mndw-switch>` is 44 × 24 px instead of 36 × 20. To keep the old size in a part of your page, set
+  `--mndw-switch-w: 2.25rem` and `--mndw-switch-h: 1.25rem` there. See
+  [Switch](https://eralde.github.io/mndw/ui/switch#keep-a-compact-switch-on-touch-screens).
 - New CSS class `.mndw-subfields` for fields that belong to the switch, checkbox or choice above them: a line and a step
   in. See [CSS classes](https://eralde.github.io/mndw/ui/css-classes#fields-under-a-control).
 

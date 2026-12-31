@@ -23,6 +23,7 @@ describe('SCALE', () => {
       control: {base: '2.75rem', sm: '2.5rem', lg: '3rem'},
       sliderThumbSize: '1.25rem',
       targetMin: '2.75rem',
+      switch: {width: '2.75rem', height: '1.5rem'},
     });
     expect(SCALE.border).toEqual({width: '1px', focusWidth: '2px'});
     expect(SCALE.motion).toEqual({fast: '120ms', base: '180ms', easing: 'ease'});
@@ -97,18 +98,23 @@ describe('generated token rules', () => {
     expect(mediaBlock).toContain('--mndw-control-h-lg: 3rem;');
     expect(mediaBlock).toContain('--mndw-slider-thumb-size: 1.25rem;');
     expect(mediaBlock).toContain('--mndw-target-min: 2.75rem;');
+    expect(mediaBlock).toContain('--mndw-switch-w: 2.75rem;');
+    expect(mediaBlock).toContain('--mndw-switch-h: 1.5rem;');
+    expect(mediaBlock).not.toMatch(/(?:mndw-switch|:host)\s*\{/u);
     expect(touchRule).toContain('--mndw-control-h: 2.75rem;');
     expect(touchRule).toContain('--mndw-control-h-sm: 2.5rem;');
     expect(touchRule).toContain('--mndw-control-h-lg: 3rem;');
     expect(touchRule).toContain('--mndw-slider-thumb-size: 1.25rem;');
     expect(touchRule).toContain('--mndw-target-min: 2.75rem;');
+    expect(touchRule).toContain('--mndw-switch-w: 2.75rem;');
+    expect(touchRule).toContain('--mndw-switch-h: 1.5rem;');
     expect(compactRule).toContain('--mndw-control-h: 2rem;');
     expect(compactRule).toContain('--mndw-control-h-sm: 1.75rem;');
     expect(compactRule).toContain('--mndw-control-h-lg: 2.5rem;');
     expect(compactRule).toContain('--mndw-slider-thumb-size: 1rem;');
     expect(compactRule).toContain('--mndw-target-min: 0px;');
-    expect(mediaBlock).not.toContain('--mndw-switch-w');
-    expect(mediaBlock).not.toContain('--mndw-switch-h');
+    expect(compactRule).toContain('--mndw-switch-w: 2.25rem;');
+    expect(compactRule).toContain('--mndw-switch-h: 1.25rem;');
     expect(ts).toContain('"targetMin": "0px"');
     expect(ts).toContain('"sliderThumbSize": "1.25rem"');
   });

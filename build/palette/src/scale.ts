@@ -18,6 +18,7 @@ export interface TokenScale {
     control: {base: string; sm: string; lg: string};
     sliderThumbSize: string;
     targetMin: string;
+    switch: {width: string; height: string};
   };
   border: {width: string; focusWidth: string};
   motion: {fast: string; base: string; easing: string};
@@ -63,6 +64,7 @@ export const SCALE: TokenScale = {
     control: {base: '2.75rem', sm: '2.5rem', lg: '3rem'},
     sliderThumbSize: '1.25rem',
     targetMin: '2.75rem',
+    switch: {width: '2.75rem', height: '1.5rem'},
   },
   border: {width: '1px', focusWidth: '2px'},
   motion: {fast: '120ms', base: '180ms', easing: 'ease'},

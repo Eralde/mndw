@@ -11,6 +11,18 @@ defineComponents(
   [MNDW_FIELD_TAG, MndwField],
 );
 
+describe('<mndw-switch> style tokens', () => {
+  it('inherits overridable track dimensions from design tokens', () => {
+    const cssText = MndwSwitch.styles.cssText;
+    const hostRule = /:host\s*\{([^}]*)\}/u.exec(cssText)?.[1] ?? '';
+
+    expect(hostRule).toContain('--_mndw-switch-w: var(--mndw-switch-w)');
+    expect(hostRule).toContain('--_mndw-switch-h: var(--mndw-switch-h)');
+    expect(hostRule).not.toContain('--mndw-switch-w:');
+    expect(hostRule).not.toContain('--mndw-switch-h:');
+  });
+});
+
 describe('<mndw-switch> semantics', () => {
   it('applies the documented defaults', async () => {
     const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);

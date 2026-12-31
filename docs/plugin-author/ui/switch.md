@@ -7,11 +7,17 @@ Read `.checked` for its current state. A caller that must ask first can cancel t
 mndw's own pages use a switch for a setting that acts at once, also in a list of options or a filter. A choice that
 waits for a Save or confirm button is a [`<mndw-checkbox>`](/ui/checkbox).
 
-Stacked switches need a real row height. A switch is 20 px tall, and on a touch screen it has an invisible tap area
-of 44 px, so rows closer than that make the areas overlap and a finger can hit the neighbour. In its own lists and
-filters mndw gives each switch a row of `min-height: var(--mndw-target-min)`, which is zero with a mouse:
+Stacked switches need a real row height and space between rows. On a touch screen the switch has a 44 px tap area, so
+rows closer than that make the areas overlap and a finger can hit the neighbor. The page owns the distance between
+neighboring switches. In its lists and filters mndw gives each switch a row of `min-height: var(--mndw-target-min)`,
+which is zero with a mouse:
 
 ```css
+.settings-list {
+  display: grid;
+  gap: var(--mndw-space-2);
+}
+
 .settings-row {
   display: flex;
   align-items: center;
@@ -48,7 +54,8 @@ filters mndw gives each switch a row of `min-height: var(--mndw-target-min)`, wh
 `checked` and `value` reflect. `value` defaults to `on` and is the token submitted while the switch is on. `size`
 accepts `sm` or `md` and defaults to `md`; it shrinks the track, the thumb, and the label gap without changing the font
 size. The shared form properties are `name`, `disabled`, `required`, and `invalid`. Parts are `track`, `thumb`, and
-`label`. On coarse pointers, the track keeps its 36×20 px appearance and receives an invisible 44 px tap area.
+`label`. The standard track is 36 × 20 px with a mouse and 44 × 24 px on a coarse pointer. `size="sm"` stays 30 × 16
+px. Both sizes keep a 44 px tap area on touch screens.
 
 A user toggle fires `input` then `change`; read `.checked` from `event.currentTarget`. Programmatic writes emit neither
 event. Space and Enter toggle the host. The host carries `role="switch"`, the tab stop, and keyboard handling; the
@@ -62,6 +69,21 @@ Before 0.5 these were `mndwinput`/`mndwchange`; see the
 no validity flag or `aria-required`, and `<mndw-field>` owns the `aria-invalid` announcement. The accessible name
 comes from an external label or field. Slotted content is rendered in the `label` part, but a wrapping field still
 renders its own label.
+
+## Keep a compact switch on touch screens
+
+To keep the switches of a part of your page at their mouse size, set the two tokens on that part or on the switch
+itself. The tap area stays 44 px:
+
+```css
+.settings-row mndw-switch {
+  --mndw-switch-w: 2.25rem;
+  --mndw-switch-h: 1.25rem;
+}
+```
+
+To keep all controls in part of a page at mouse size, set `data-mndw-density="compact"` on that element. This also
+removes the 44 px tap areas, so use it only where mouse-sized targets are suitable.
 
 ## Confirm a change
 

@@ -97,6 +97,8 @@
     --mndw-control-h-lg: 3rem;
     --mndw-slider-thumb-size: 1.25rem;
     --mndw-target-min: 2.75rem;
+    --mndw-switch-w: 2.75rem;
+    --mndw-switch-h: 1.5rem;
   }
 }
 
@@ -106,6 +108,8 @@
   --mndw-control-h-lg: 3rem;
   --mndw-slider-thumb-size: 1.25rem;
   --mndw-target-min: 2.75rem;
+  --mndw-switch-w: 2.75rem;
+  --mndw-switch-h: 1.5rem;
 }
 
 [data-mndw-density='compact'] {
@@ -114,6 +118,8 @@
   --mndw-control-h-lg: 2.5rem;
   --mndw-slider-thumb-size: 1rem;
   --mndw-target-min: 0px;
+  --mndw-switch-w: 2.25rem;
+  --mndw-switch-h: 1.25rem;
 }
 
 :root,

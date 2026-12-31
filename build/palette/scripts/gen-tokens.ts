@@ -35,6 +35,7 @@ function renderDensityTokens(
   control: TokenScale['control'],
   sliderThumbSize: string,
   targetMin: string,
+  switchSize: TokenScale['switch'],
   indent = '  ',
 ): string {
   return [
@@ -43,6 +44,8 @@ function renderDensityTokens(
     `${indent}--mndw-control-h-lg: ${control.lg};`,
     `${indent}--mndw-slider-thumb-size: ${sliderThumbSize};`,
     `${indent}--mndw-target-min: ${targetMin};`,
+    `${indent}--mndw-switch-w: ${switchSize.width};`,
+    `${indent}--mndw-switch-h: ${switchSize.height};`,
   ].join('\n');
 }
 
@@ -122,20 +125,20 @@ export function derivedPaletteMap(): Record<ThemeName, Record<RaisedButtonTokenN
 }
 
 function renderTouchOverrides(): string {
-  const {control, sliderThumbSize, targetMin} = SCALE.touch;
+  const {control, sliderThumbSize, targetMin, switch: switchSize} = SCALE.touch;
 
   return `@media (pointer: coarse) {
   :root {
-${renderDensityTokens(control, sliderThumbSize, targetMin, '    ')}
+${renderDensityTokens(control, sliderThumbSize, targetMin, switchSize, '    ')}
   }
 }
 
 [data-mndw-density='touch'] {
-${renderDensityTokens(control, sliderThumbSize, targetMin)}
+${renderDensityTokens(control, sliderThumbSize, targetMin, switchSize)}
 }
 
 [data-mndw-density='compact'] {
-${renderDensityTokens(SCALE.control, SCALE.slider.thumbSize, SCALE.targetMin)}
+${renderDensityTokens(SCALE.control, SCALE.slider.thumbSize, SCALE.targetMin, SCALE.switch)}
 }`;
 }
 

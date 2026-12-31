@@ -4,7 +4,6 @@ import {
   ElementRef,
   type OnChanges,
   type OnDestroy,
-  type OnInit,
   type SimpleChanges,
   computed,
   inject,
@@ -32,6 +31,7 @@ import {newestTransitionLogFirst, sortTransitionLog} from '../../domain/transiti
 import type {TransitionEventType, TransitionLogEntry} from '../../domain/transition-log/transition-log.types';
 import {MwsDataService} from '../../services/mws-data.service';
 import {TRANSLATOR} from '../../tokens';
+import {narrowView} from '../narrow-view';
 import {type TransitionLogCellText, twoLineCell} from './transition-log-cells';
 
 const EVENT_TYPE_LABELS: Record<TransitionEventType, string> = {
@@ -45,9 +45,6 @@ const EVENT_TYPE_LABELS: Record<TransitionEventType, string> = {
 /** The two-line entries of the phone layout are slow to redraw in Safari, so a phone shows the log in steps. */
 export const PHONE_ENTRY_STEP = 200;
 
-/** The width, in rem, under which the log uses the phone layout. The tables of this page use the same. */
-const PHONE_BREAKPOINT_REM = 40;
-
 const DASH = '—';
 
 @Component({
@@ -57,16 +54,15 @@ const DASH = '—';
   styleUrls: ['./transition-log-tab.component.scss'],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
 })
-export class TransitionLogTabComponent implements OnInit, OnChanges, OnDestroy {
+export class TransitionLogTabComponent implements OnChanges, OnDestroy {
   private readonly api = inject(MwsApiService);
   private readonly data = inject(MwsDataService, {optional: true});
   private readonly translator = inject(TRANSLATOR);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-  private compactObserver: ResizeObserver | null = null;
 
   public readonly active = input(false);
-  /** True while the log is narrow enough for the phone layout. */
-  public readonly compact = signal(false);
+  /** True while the log is narrow enough for the phone layout: the width the tables of this page switch at. */
+  public readonly compact = narrowView();
 
   protected readonly eventTypes = ALL_TRANSITION_EVENT_TYPES;
   protected readonly filtersOpen = signal(false);
@@ -177,26 +173,6 @@ export class TransitionLogTabComponent implements OnInit, OnChanges, OnDestroy {
   private streamSubscription: Subscription | null = null;
   private streamProcess: {abort: () => boolean} | null = null;
 
-  public ngOnInit(): void {
-    if (typeof ResizeObserver === 'undefined') {
-      return;
-    }
-
-    const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
-    const breakpoint = PHONE_BREAKPOINT_REM * (rootFontSize > 0 ? rootFontSize : 16);
-
-    this.compactObserver = new ResizeObserver((observed) => {
-      for (const entry of observed) {
-        // A hidden tab panel reports a width of 0; keep the layout it had, or each visit would rebuild every row twice.
-        if (entry.target === this.host && entry.contentRect.width > 0) {
-          this.compact.set(entry.contentRect.width < breakpoint);
-        }
-      }
-    });
-
-    this.compactObserver.observe(this.host);
-  }
-
   public ngOnChanges(changes: SimpleChanges): void {
     if (!changes.active) {
       return;
@@ -210,8 +186,6 @@ export class TransitionLogTabComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   public ngOnDestroy(): void {
-    this.compactObserver?.disconnect();
-
     this.stopStream();
   }
 

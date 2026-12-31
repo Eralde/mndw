@@ -50,6 +50,14 @@ A part with nothing in it is left out.
   table could be sorted by it.
 - On a phone, the "Extra features active" badge beside the title of the MWS page is only a round icon, so the page starts
   higher. A screen reader still reads the full text.
+- On a phone the Nodes and Clients tabs of the MWS page show each node and each client as a card instead of a table row.
+  A card says in words what it stands for: "5 clients", "Via Living room · Cable 100 Mb/s", "Update available",
+  "Internet via modem", "Offline", and for a client limited to some nodes, which ones. Nothing is cut off, and a whole
+  card opens the node or the client.
+- Above the cards there are a search field and a list of orders: for nodes "As on the map", "By name", "Most clients"
+  and "Problems first", for clients "By name", "By node", "By link" and "By IP address". With five nodes or fewer, the
+  Nodes tab has neither. The search and the order stay when you open another tab or turn the phone. The table on a
+  wide screen is the same as before.
 - The Transition log of the MWS page fits a phone: each event takes two lines, and nothing scrolls sideways. On every
   screen the filters are behind one **Filters** button, which shows how many are on, and **Reset** clears them. The event
   types are buttons with a check mark; with all of them off the list is empty, where it showed every event. The log

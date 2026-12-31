@@ -23,7 +23,6 @@ document.documentElement.dataset.theme = 'light';
 
 const params = new URLSearchParams(location.search);
 const kind = params.get('table') === 'clients' ? 'clients' : 'nodes';
-const compact = params.get('compact') === '1';
 const clicks: string[] = [];
 
 window.mwsNameCellFixture = {clicks};
@@ -63,7 +62,7 @@ const nameCell = {
     button.addEventListener('click', () => clicks.push(row.id));
     button.append(span(kind === 'clients' ? 'status-dot active' : 'status-dot online'), span('name-text', row.name));
 
-    if (kind === 'nodes' && !compact) {
+    if (kind === 'nodes') {
       button.append(span('role-badge', 'Controller'), badge());
     }
 
@@ -71,39 +70,12 @@ const nameCell = {
       const cell = span('client-cell');
 
       cell.append(button);
-
-      if (compact) {
-        const meta = span('client-meta');
-        const limited = span('limited-node', 'Node A');
-
-        limited.tabIndex = 0;
-        limited.title = 'Limited to Node A';
-
-        meta.append(limited, ' · 5 GHz');
-        cell.append(meta);
-      }
-
       node.append(cell);
 
       return;
     }
 
     node.append(button);
-
-    if (compact) {
-      const meta = span('node-meta');
-
-      const internet = badge();
-
-      internet.addEventListener('click', () => clicks.push(row.id));
-      meta.append(
-        span('node-meta-text', '192.168.1.2 · Buddy 6'),
-        span('update-mark', '↑'),
-        span('alert-mark', '⚠'),
-        internet,
-      );
-      node.append(meta);
-    }
   },
   update: (): void => undefined,
   destroy: (): void => undefined,
@@ -114,25 +86,20 @@ const table = document.createElement('mndw-table') as MndwTable<Row>;
 table.rowKey = 'id';
 table.label = 'Names';
 table.columnMenu = false;
-table.layout = compact ? 'fixed' : 'auto';
-
-table.classList.toggle('compact', compact);
-
-table.columns = compact
-  ? [column<Row>()({id: 'name', label: 'Name', accessor: (row) => row.name, renderer: () => nameCell})]
-  : [
-    column<Row>()({
-      id: 'name',
-      label: 'Name',
-      accessor: (row) => row.name,
-      width: '300px',
-      sticky: 'start',
-      renderer: () => nameCell,
-    }),
-    ...['a', 'b', 'c', 'd'].map((id) =>
-      column<Row>()({id, label: id.toUpperCase(), accessor: (row) => row.id, width: '220px'})
-    ),
-  ];
+table.layout = 'auto';
+table.columns = [
+  column<Row>()({
+    id: 'name',
+    label: 'Name',
+    accessor: (row) => row.name,
+    width: '300px',
+    sticky: 'start',
+    renderer: () => nameCell,
+  }),
+  ...['a', 'b', 'c', 'd'].map((id) =>
+    column<Row>()({id, label: id.toUpperCase(), accessor: (row) => row.id, width: '220px'})
+  ),
+];
 table.rows = [{id: 'one', name: 'Hall extender'}, {id: 'two', name: 'A much longer name of a device in the hallway'}];
 
 document.getElementById('host')?.append(table);

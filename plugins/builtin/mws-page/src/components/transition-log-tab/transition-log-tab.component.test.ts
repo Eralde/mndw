@@ -441,38 +441,6 @@ describe('TransitionLogTabComponent', () => {
     expect(after.slice(0, PHONE_ENTRY_STEP)).toEqual(before);
   });
 
-  it('follows the width of the tab, and keeps its layout while the tab is hidden', () => {
-    let report: (width: number) => void = () => undefined;
-
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        private target: Element | null = null;
-
-        public constructor(callback: (entries: unknown[]) => void) {
-          report = (width) => callback([{target: this.target, contentRect: {width}}]);
-        }
-
-        public observe(target: Element): void {
-          this.target = target;
-        }
-
-        public disconnect(): void {}
-      },
-    );
-
-    const fixture = TestBed.createComponent(TransitionLogTabComponent);
-
-    fixture.detectChanges();
-
-    for (const [width, compact] of [[1000, false], [0, false], [320, true], [0, true], [1000, false]] as const) {
-      report(width);
-      expect(fixture.componentInstance.compact()).toBe(compact);
-    }
-
-    vi.unstubAllGlobals();
-  });
-
   it('shows every entry on a wide screen', () => {
     const many = Array.from({length: PHONE_ENTRY_STEP + 5}, (_, index) => entry({id: String(index), timestamp: index}));
     const fixture = renderWith(many);

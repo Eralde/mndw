@@ -1,22 +1,61 @@
-<div class="search-row mndw-table-controls">
+<div
+  [class.entry-toolbar]="narrow()"
+  [class.search-row]="!narrow()"
+  [class.mndw-table-controls]="!narrow()"
+>
   <mndw-input
     type="search"
     [attr.aria-label]="t('clients.search')"
-    [attr.placeholder]="t('clients.search')"
+    [attr.placeholder]="t(narrow() ? 'cards.search' : 'clients.search')"
     [value]="search()"
     (input)="onSearch($event)"
   ></mndw-input>
+  @if (narrow()) {
+    <mndw-select [label]="t('clients.order')" [value]="order()" (change)="onOrderChange($event)">
+      @for (option of orders; track option) {
+        <mndw-option [value]="option">{{ t('clients.order-' + option) }}</mndw-option>
+      }
+    </mndw-select>
+  }
 </div>
 
 @if (allRows().length === 0) {
   <p class="status" role="status">{{ t('clients.no-connected') }}</p>
 } @else if (rows().length === 0) {
   <p class="status" role="status">{{ t('clients.no-match') }}</p>
+} @else if (narrow()) {
+  <ul class="entries" role="list" [attr.aria-label]="t('clients.caption')">
+    @for (card of cards(); track card.id) {
+      <li>
+        <button class="entry" type="button" [attr.aria-label]="card.label" (click)="activateClient(card.id)">
+          <span class="entry-head">
+            <span class="entry-title">{{ card.name }}</span>
+            @if (card.side !== null) {
+              <span class="entry-side">{{ card.side }}</span>
+            }
+          </span>
+          <span class="entry-line">
+            @for (part of card.line; track $index) {
+              <span class="entry-part">{{ part }}</span>
+            }
+          </span>
+          @if (card.notes.length > 0) {
+            <span class="entry-notes">
+              @for (note of card.notes; track note.icon) {
+                <span class="entry-note" [class]="note.kind">
+                  <mndw-icon [name]="note.icon" aria-hidden="true"></mndw-icon>{{ note.text }}
+                </span>
+              }
+            </span>
+          }
+        </button>
+      </li>
+    }
+  </ul>
 } @else {
   <mndw-table
-    [layout]="compact() ? 'fixed' : 'auto'"
-    [class.compact]="compact()"
-    [columns]="columns()"
+    layout="auto"
+    [columns]="columns"
     [rows]="rows()"
     [rowKey]="rowKey"
     [sort]="sort()"
@@ -35,17 +74,6 @@
           <span class="status-dot" [class.active]="row.client.active"></span>
           <span class="name-text">{{ row.client.name }}</span>
         </button>
-        @if (compact()) {
-          <span class="client-meta">
-            @if (limitTip(row); as tip) {
-              <mndw-tooltip [text]="tip" placement="bottom">
-                <span class="limited-node" tabindex="0">{{ row.node.name }}</span>
-              </mndw-tooltip>
-            } @else {
-              <span class="node-name">{{ row.node.name }}</span>
-            }{{ secondLine(row) }}
-          </span>
-        }
       </span>
     </ng-template>
     <ng-template mndwCell="node" [mndwCellRows]="rows" let-row>
@@ -59,7 +87,7 @@
     </ng-template>
     <ng-template mndwCell="link" [mndwCellRows]="rows" let-row>
       <span class="link-badge mndw-badge mndw-badge--plain">
-        {{ t(connectionLabelKey(row.client.connection, compact())) }}
+        {{ t(connectionLabelKey(row.client.connection)) }}
       </span>
     </ng-template>
   </mndw-table>

@@ -1,7 +1,6 @@
 import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
-  ElementRef,
   type OnDestroy,
   type OnInit,
   computed,
@@ -19,15 +18,26 @@ import {
   column,
 } from '@mndw/ui';
 import {MndwCellDirective, MndwTableDirective} from '@mndw/ui-angular';
-import {alertCellText} from '../../domain/mws/node-alert-text';
-import {nodeNamesByMac, parentHintShortText, parentHintText} from '../../domain/mws/parent-hint-text';
+import {nodeNamesByMac, parentHintText} from '../../domain/mws/parent-hint-text';
 import type {ParentHint} from '../../domain/mws/parent-hints';
 import type {MwsNode} from '../../domain/mws/mws.types';
 import type {NodeAlertsById} from '../../domain/mws/node-alerts-map';
-import {DASH, formatRate, formatSpeed, formatUptime} from '../../format';
+import {DASH, formatUptime} from '../../format';
 import {NodeTableColumnsStore, OPTIONAL_NODE_COLUMN_IDS} from '../../services/node-table-columns.store';
 import {TRANSLATOR} from '../../tokens';
-import {isWirelessBackhaul} from '../mws-graph/link-quality';
+import {keepEntryFocus} from '../keep-entry-focus';
+import {narrowView} from '../narrow-view';
+import {backhaulLinkValues} from '../mws-graph/link-quality';
+import {
+  DEFAULT_NODE_ORDER,
+  FEW_NODES,
+  NODE_ORDERS,
+  type NodeOrder,
+  buildNodeCard,
+  nodeAlertText,
+  nodeHintText,
+  orderNodeRows,
+} from './node-cards';
 import {type NodeHintsByMac, type NodeRow, buildNodeRows, compareIpStrings, filterNodeRows} from './node-rows';
 
 @Component({
@@ -35,26 +45,34 @@ import {type NodeHintsByMac, type NodeRow, buildNodeRows, compareIpStrings, filt
   standalone: true,
   imports: [MndwTableDirective, MndwCellDirective],
   templateUrl: './nodes-table.component.html',
-  styleUrls: ['./nodes-table.component.scss'],
+  styleUrls: ['./nodes-table.component.scss', '../entry-cards.scss'],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  host: {'[class.narrow]': 'narrow()'},
 })
 export class MwsNodesTableComponent implements OnDestroy, OnInit {
   private readonly translator = inject(TRANSLATOR);
   private readonly columnsStore = inject(NodeTableColumnsStore);
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-  private compactObserver: ResizeObserver | null = null;
 
   public readonly roots = input.required<MwsNode[]>();
   public readonly alerts = input<NodeAlertsById>(new Map());
   /** Connection hints by node MAC; empty while there is no history. */
   public readonly hints = input<NodeHintsByMac>(new Map());
   public readonly nodeActivated = output<string>();
-  public readonly compact = signal(false);
+  /** True while the list is narrow enough for cards instead of the table. */
+  public readonly narrow = narrowView();
 
   protected readonly search = signal('');
   protected readonly sort = signal<SortState | null>(null);
+  protected readonly orders = NODE_ORDERS;
+  /**
+   * The order of the cards. The table keeps its own sorting: it has columns the list has no order for, and a column
+   * the person sorted by stays as it was when the screen gets narrow and wide again.
+   */
+  protected readonly order = signal<NodeOrder>(DEFAULT_NODE_ORDER);
+  /** Set once the person has touched the search or the order, so that they do not vanish under the finger. */
+  protected readonly toolsUsed = signal(false);
 
-  private readonly wideColumns = [
+  protected readonly columns = [
     column<NodeRow>()({
       id: 'name',
       label: this.t('nodes.name'),
@@ -122,67 +140,45 @@ export class MwsNodesTableComponent implements OnDestroy, OnInit {
     }),
   ] as Column<unknown>[];
 
-  private readonly compactColumns = [
-    column<NodeRow>()({
-      id: 'name',
-      label: this.t('nodes.name'),
-      accessor: (row) => row.node.name,
-      sortable: true,
-      hideable: false,
-    }),
-    column<NodeRow>()({
-      id: 'clients',
-      label: this.t('nodes.clients'),
-      accessor: (row) => row.node.clients.length,
-      kind: 'number',
-      sortable: true,
-      align: 'end',
-      width: '6.75rem',
-    }),
-  ] as Column<unknown>[];
-
-  protected readonly columns = computed(() => {
-    return this.compact() ? this.compactColumns : this.wideColumns;
-  });
   protected readonly allRows = computed(() => buildNodeRows(this.roots(), this.alerts(), this.hints()));
   private readonly names = computed(() => nodeNamesByMac(this.roots()));
   protected readonly rows = computed(() => filterNodeRows(this.allRows(), this.search()));
   protected readonly hiddenColumns = computed(() => {
-    if (this.compact()) {
-      return [];
-    }
-
     return OPTIONAL_NODE_COLUMN_IDS.filter((id) => !this.columnsStore.visibleColumns().has(id));
   });
 
-  public ngOnInit(): void {
-    void this.columnsStore.load();
+  /** What the cards show: the rows that match the search, in the chosen order. */
+  private readonly orderedRows = computed(() => orderNodeRows(this.rows(), this.order()));
+  protected readonly cards = computed(() => this.orderedRows().map((row) => buildNodeCard(row, this.translator)));
+  /** A short list needs neither; once the person has touched them they stay. */
+  protected readonly showTools = computed(() => this.allRows().length > FEW_NODES || this.toolsUsed());
 
-    if (typeof ResizeObserver === 'undefined') {
-      return;
-    }
-
-    const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
-    const breakpoint = 40 * (rootFontSize > 0 ? rootFontSize : 16);
-
-    this.compactObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        if (entry.target === this.host) {
-          this.compact.set(entry.contentRect.width < breakpoint);
-        }
-      }
+  public constructor() {
+    // The ids in their order: the text of a card changing does not move any card. The wide table needs no cards.
+    const cardOrder = computed(() => {
+      return this.narrow()
+        ? this.cards().map((card) => card.id)
+          .join('\n')
+        : '';
     });
 
-    this.compactObserver.observe(this.host);
+    keepEntryFocus(cardOrder);
+  }
+
+  public ngOnInit(): void {
+    void this.columnsStore.load();
   }
 
   public ngOnDestroy(): void {
-    this.compactObserver?.disconnect();
     void this.columnsStore.flush();
   }
 
   protected onSearch(event: Event): void {
     this.search.set((event.currentTarget as MndwInput).value);
+  }
+
+  protected onOrderChange(event: Event): void {
+    this.order.set((event.currentTarget as unknown as {value: NodeOrder}).value);
   }
 
   protected onSortChange(event: Event): void {
@@ -213,34 +209,13 @@ export class MwsNodesTableComponent implements OnDestroy, OnInit {
     this.nodeActivated.emit(id);
   }
 
-  protected secondaryText(node: MwsNode): string {
-    if (!node.isOnline) {
-      return this.t('nodes.offline');
-    }
-
-    if (node.isController) {
-      return node.ip === null ? this.t('nodes.controller') : `${this.t('nodes.controller')} · ${node.ip}`;
-    }
-
-    return `${this.t('nodes.via')} ${node.parent?.node.name ?? DASH} · ${this.connection(node)}`;
-  }
-
   protected alertText(row: NodeRow): string {
-    return alertCellText(row.alerts, (key, values) => this.t(key, values), row.hints.length);
+    return nodeAlertText(row, (key, values) => this.t(key, values));
   }
 
   /** The cell shows the alerts first; the first hint takes the cell only when there is no alert. Short text only. */
   protected hintCellText(row: NodeRow): string {
-    const first = row.hints[0];
-
-    if (first === undefined) {
-      return '';
-    }
-
-    const text = parentHintShortText(first, this.translator);
-    const rest = row.hints.length - 1;
-
-    return rest === 0 ? text : `${text} ${this.t('alerts.more', {count: rest})}`;
+    return nodeHintText(row, this.translator);
   }
 
   protected hintFullText(hints: readonly ParentHint[]): string {
@@ -248,20 +223,9 @@ export class MwsNodesTableComponent implements OnDestroy, OnInit {
   }
 
   protected connection(node: MwsNode): string {
-    const backhaul = node.backhaul;
+    const values = node.backhaul === null ? [] : backhaulLinkValues(this.translator, node.backhaul);
 
-    if (backhaul === null) {
-      return DASH;
-    }
-
-    const wireless = isWirelessBackhaul(backhaul);
-
-    const values = wireless
-      ? [formatRate(this.translator, backhaul.txrate), backhaul.mode]
-      : [formatSpeed(this.translator, backhaul.speed), backhaul.duplex, backhaul.portLabel];
-    const present = values.filter((value) => value !== null && value !== DASH);
-
-    return present.length === 0 ? DASH : present.join(' · ');
+    return values.length === 0 ? DASH : values.join(' · ');
   }
 
   protected formatUptimeValue(seconds: number | null | undefined): string {

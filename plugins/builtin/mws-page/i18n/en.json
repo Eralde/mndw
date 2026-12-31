@@ -176,6 +176,9 @@
     "load-tooltip": "Average share of time the Wi-Fi channel was busy over the last {minutes} min; above {threshold}% the card is highlighted.",
     "load-high": "Wi-Fi channel busy"
   },
+  "cards": {
+    "search": "Search"
+  },
   "clients": {
     "search": "Search clients",
     "no-connected": "No clients connected.",
@@ -194,7 +197,12 @@
     "wireless-short": "Wi-Fi",
     "unknown": "—",
     "pinned": "Limited to chosen nodes",
-    "pinned-nodes": "Limited to nodes: {nodes}"
+    "pinned-nodes": "Limited to nodes: {nodes}",
+    "order": "Client order",
+    "order-name": "By name",
+    "order-node": "By node",
+    "order-link": "By link",
+    "order-ip": "By IP address"
   },
   "nodes": {
     "search": "Filter nodes",
@@ -219,7 +227,13 @@
     "open": "Open {name}",
     "internet": "Internet",
     "internet-hint": "This node provides a mobile broadband Internet connection for the Wi-Fi System",
-    "alerts-mark": "Has alerts"
+    "alerts-mark": "Has alerts",
+    "order": "Node order",
+    "order-tree": "As on the map",
+    "order-name": "By name",
+    "order-clients": "Most clients",
+    "order-problems": "Problems first",
+    "modem": "Internet via modem"
   },
   "alerts": {
     "title": "Alerts",

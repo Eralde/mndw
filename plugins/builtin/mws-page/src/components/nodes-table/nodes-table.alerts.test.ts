@@ -63,7 +63,7 @@ type Fixture = ReturnType<typeof TestBed.createComponent<MwsNodesTableComponent>
 function render(
   roots: MwsNode[],
   alerts: NodeAlertsById,
-  options: {storage?: FakePluginStorage; compact?: boolean; hints?: NodeHintsByMac} = {},
+  options: {storage?: FakePluginStorage; hints?: NodeHintsByMac} = {},
 ): Fixture {
   if (options.storage !== undefined) {
     TestBed.overrideProvider(PLUGIN_STORAGE, {useValue: options.storage});
@@ -74,7 +74,6 @@ function render(
   fixture.componentRef.setInput('roots', roots);
   fixture.componentRef.setInput('alerts', alerts);
   fixture.componentRef.setInput('hints', options.hints ?? new Map());
-  fixture.componentInstance.compact.set(options.compact === true);
   fixture.detectChanges();
 
   return fixture;
@@ -278,39 +277,9 @@ describe('MwsNodesTableComponent alerts', () => {
         'This node provides a mobile broadband Internet connection for the Wi-Fi System',
       );
     });
-
-    it('is shown in compact mode too, beside the second line', async () => {
-      const table = await settle(render(withModem(), new Map(), {compact: true}));
-
-      expect(table.querySelectorAll('.internet-badge')).toHaveLength(1);
-      expect(table.querySelector('.node-meta .internet-badge')).not.toBeNull();
-    });
   });
 
-  describe('compact layout', () => {
-    it('puts a warning mark next to a node that has alerts', async () => {
-      const table = await settle(render(forest(), alerts(), {compact: true}));
-
-      expect(table.columns.map(({id}) => id)).toEqual(['name', 'clients']);
-
-      const marks = [...table.querySelectorAll<HTMLElement>('.alert-mark')];
-
-      expect(marks).toHaveLength(2);
-      expect(marks[0]?.textContent).toBe('⚠');
-      expect(marks[0]?.getAttribute('role')).toBe('img');
-      expect(marks[0]?.getAttribute('aria-label')).toBe('Has alerts');
-      expect(marks[0]?.closest('.node-meta')).not.toBeNull();
-    });
-
-    it('has no mark without alerts', async () => {
-      const table = await settle(render(forest(), new Map(), {compact: true}));
-
-      expect(table.querySelector('.alert-mark')).toBeNull();
-    });
-  });
-
-  it('draws the mark and the cell icon in the warning colour', () => {
-    expect(tableScss).toMatch(/\.alert-mark\s*\{[^}]*color: var\(--mndw-warning\);/s);
+  it('draws the cell icon in the warning color', () => {
     expect(tableScss).toMatch(/\.alert-icon\s*\{[^}]*color: var\(--mndw-warning\);/s);
   });
 
@@ -384,13 +353,6 @@ describe('MwsNodesTableComponent alerts', () => {
       await settle(fixture);
 
       expect(rowKeys(table)).toEqual(['ctl', 'ext-a', 'ext-c', 'ext-b']);
-    });
-
-    it('adds nothing to the compact layout, which has no Alert column', async () => {
-      const table = await settle(render(forest(), new Map(), {compact: true, hints: hints()}));
-
-      expect(table.querySelector('.alert-mark')).toBeNull();
-      expect(table.querySelector('[data-testid="hint-cell"]')).toBeNull();
     });
 
     it('draws the hint icon in the info color', () => {

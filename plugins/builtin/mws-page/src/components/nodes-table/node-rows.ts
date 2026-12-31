@@ -82,10 +82,7 @@ export function reconcileNodeRows(
 }
 
 function compareText(left: string, right: string): number {
-  const leftNormalized = left.toLowerCase();
-  const rightNormalized = right.toLowerCase();
-
-  return leftNormalized < rightNormalized ? -1 : leftNormalized > rightNormalized ? 1 : 0;
+  return left.localeCompare(right, undefined, {sensitivity: 'base'});
 }
 
 function compareNumbers(left: number, right: number): number {

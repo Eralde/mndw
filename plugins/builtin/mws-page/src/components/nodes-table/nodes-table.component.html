@@ -1,27 +1,72 @@
-<div class="nodes-toolbar mndw-table-controls">
-  <mndw-input
-    type="search"
-    [attr.aria-label]="t('nodes.search')"
-    [attr.placeholder]="t('nodes.search')"
-    [value]="search()"
-    (input)="onSearch($event)"
-  ></mndw-input>
-</div>
+@if (!narrow() || showTools()) {
+  <div
+    [class.entry-toolbar]="narrow()"
+    [class.nodes-toolbar]="!narrow()"
+    [class.mndw-table-controls]="!narrow()"
+    (focusin)="toolsUsed.set(true)"
+    (pointerdown)="toolsUsed.set(true)"
+  >
+    <mndw-input
+      type="search"
+      [attr.aria-label]="t('nodes.search')"
+      [attr.placeholder]="t(narrow() ? 'cards.search' : 'nodes.search')"
+      [value]="search()"
+      (input)="onSearch($event)"
+    ></mndw-input>
+    @if (narrow()) {
+      <mndw-select [label]="t('nodes.order')" [value]="order()" (change)="onOrderChange($event)">
+        @for (option of orders; track option) {
+          <mndw-option [value]="option">{{ t('nodes.order-' + option) }}</mndw-option>
+        }
+      </mndw-select>
+    }
+  </div>
+}
 
 @if (allRows().length === 0) {
   <p class="status" role="status">{{ t('nodes.no-connected') }}</p>
 } @else if (rows().length === 0) {
   <p class="status" role="status">{{ t('nodes.no-match') }}</p>
+} @else if (narrow()) {
+  <ul class="entries" role="list" [attr.aria-label]="t('nodes.caption')">
+    @for (card of cards(); track card.id) {
+      <li>
+        <button class="entry" type="button" [attr.aria-label]="card.label" (click)="activateNode(card.id)">
+          <span class="entry-head">
+            <span class="entry-dot" [class.online]="card.online"></span>
+            <span class="entry-title">{{ card.name }}</span>
+            @if (card.count !== null) {
+              <span class="entry-side">{{ card.count }}</span>
+            }
+          </span>
+          @if (card.line.length > 0) {
+            <span class="entry-line">
+              @for (part of card.line; track $index) {
+                <span class="entry-part">{{ part }}</span>
+              }
+            </span>
+          }
+          @if (card.notes.length > 0) {
+            <span class="entry-notes">
+              @for (note of card.notes; track note.icon) {
+                <span class="entry-note" [class]="note.kind">
+                  <mndw-icon [name]="note.icon" aria-hidden="true"></mndw-icon>{{ note.text }}
+                </span>
+              }
+            </span>
+          }
+        </button>
+      </li>
+    }
+  </ul>
 } @else {
   <mndw-table
-    [layout]="compact() ? 'fixed' : 'auto'"
-    [class.compact]="compact()"
-    [columns]="columns()"
+    layout="auto"
+    [columns]="columns"
     [rows]="rows()"
     rowKey="id"
     [sort]="sort()"
     [hiddenColumns]="hiddenColumns()"
-    [columnMenu]="!compact()"
     [label]="t('nodes.caption')"
     (mndwsortchange)="onSortChange($event)"
     (mndwcolumnvisibilitychange)="onVisibilityChange($event)"
@@ -35,31 +80,13 @@
       >
         <span class="status-dot" [class.online]="row.node.isOnline"></span>
         <span class="name-text">{{ row.node.name }}</span>
-        @if (!compact() && row.node.isController) {
+        @if (row.node.isController) {
           <span class="role-badge mndw-badge mndw-badge--plain">{{ t('nodes.controller') }}</span>
         }
-        @if (!compact() && row.node.hasModem) {
+        @if (row.node.hasModem) {
           <span class="role-badge internet-badge mndw-badge mndw-badge--plain" [attr.title]="t('nodes.internet-hint')">{{ t('nodes.internet') }}</span>
         }
       </button>
-      @if (compact()) {
-        <span class="node-meta">
-          <span class="node-meta-text">{{ secondaryText(row.node) }}</span>
-          @if (row.node.fwUpdateAvailable) {
-            <span class="update-mark" role="img" [attr.aria-label]="t('nodes.update-available')">↑</span>
-          }
-          @if (row.alerts.length > 0) {
-            <span class="alert-mark" role="img" [attr.aria-label]="t('nodes.alerts-mark')">⚠</span>
-          }
-          @if (row.node.hasModem) {
-            <span
-              class="role-badge internet-badge mndw-badge mndw-badge--plain"
-              [attr.title]="t('nodes.internet-hint')"
-              (click)="activateNode(row.id)"
-            >{{ t('nodes.internet') }}</span>
-          }
-        </span>
-      }
     </ng-template>
     <ng-template mndwCell="alert" [mndwCellRows]="rows" let-row>
       @if (row.alerts.length > 0) {

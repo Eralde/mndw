@@ -7,6 +7,11 @@
   font-family: var(--mndw-font-sans);
 }
 
+// The cards make the page scroll, not the list.
+:host(.narrow) {
+  height: auto;
+}
+
 .search-row {
   flex: 0 0 auto;
   margin-bottom: var(--mndw-space-2);
@@ -26,12 +31,12 @@
   background: transparent;
   color: inherit;
   font: inherit;
-  text-align: start; // a button centers its text, which shows once the name takes the whole width of a compact cell
+  text-align: start;
   cursor: pointer;
 }
 
-// The whole Name cell opens the drawer: the cell is the containing block (the pinned cell is sticky, a compact cell is
-// made relative below), so the button's click area reaches every edge of it.
+// The whole Name cell opens the drawer: the pinned cell is sticky and so is the containing block, so the button's click
+// area reaches every edge of it.
 .client-name::after {
   content: '';
   position: absolute;
@@ -79,47 +84,6 @@
 .limited-node:focus-visible {
   outline: var(--mndw-focus-w) solid var(--mndw-focus-ring);
   outline-offset: 0.125rem;
-}
-
-mndw-table.compact {
-  .client-name {
-    display: flex;
-    width: 100%;
-    max-width: none;
-  }
-
-  .name-text {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .client-meta {
-    display: block;
-    overflow: hidden;
-    min-width: 0;
-    padding-inline-start: calc(0.5rem + var(--mndw-space-2));
-    color: var(--mndw-text-subtle);
-    font: var(--mndw-type-caption);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-
-mndw-table.compact .limited-node {
-  // Above the row-wide click target of the name button, so the tooltip can open on hover. An inline-block is as tall
-  // as the line, which makes the tap target the full text line and not just the glyph box.
-  position: relative;
-  display: inline-block;
-  vertical-align: top;
-}
-
-// `.client-meta` clips its overflow, so the focus ring sits inside the name instead of around it.
-mndw-table.compact .limited-node:focus-visible {
-  outline-offset: calc(-1 * var(--mndw-focus-w));
-}
-
-mndw-table.compact::part(cell) {
-  position: relative;
 }
 
 .status {

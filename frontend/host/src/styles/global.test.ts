@@ -80,10 +80,10 @@ it('gives tile header controls visible 44px targets on touch and mobile layouts'
   const source = await readFile(globalCss, 'utf8');
 
   expect(source).toMatch(
-    /@media \(pointer: coarse\) \{[\s\S]*?\.mndw-grid-tile__close,\s*\.mndw-mobile-dashboard \.mndw-grid-tile__close \{[\s\S]*?width: 2\.75rem;[\s\S]*?height: 2\.75rem;[\s\S]*?opacity: 1;/u,
+    /@media \(pointer: coarse\) \{[\s\S]*?\.mndw-grid-tile__close,\s*\.mndw-mobile-dashboard \.mndw-grid-tile__close \{[\s\S]*?width: 2\.75rem;[\s\S]*?height: var\(--mndw-tile-action-h\);[\s\S]*?opacity: 1;/u,
   );
   expect(source).toMatch(
-    /\.mndw-mobile-dashboard \.mndw-grid-tile__close \{[\s\S]*?width: 2\.75rem;[\s\S]*?height: 2\.75rem;[\s\S]*?opacity: 1;/u,
+    /\.mndw-mobile-dashboard \.mndw-grid-tile__close \{[\s\S]*?width: 2\.75rem;[\s\S]*?height: var\(--mndw-tile-action-h\);[\s\S]*?opacity: 1;/u,
   );
   expect(source).toMatch(
     /\.mndw-mobile-dashboard \.mndw-grid-tile__header \{[\s\S]*?--mndw-tile-action-size: 2\.75rem;[\s\S]*?min-height: 2\.75rem;/u,
@@ -189,8 +189,11 @@ it('sizes tile header controls to 44px on mobile and coarse pointers', async () 
 
   for (const close of closeRules) {
     expect(rem(close, 'width')).toBe(2.75);
-    expect(rem(close, 'height')).toBe(2.75);
+    // The box is the header's 2.75rem without its border; an invisible part restores the tap area.
+    expect(close).toContain('height: var(--mndw-tile-action-h);');
   }
+
+  expect(source.match(/--mndw-tile-action-h: calc\(2\.75rem - var\(--mndw-border-w\)\);/gu)).toHaveLength(2);
 });
 
 it('makes the remove buttons ignore the pointer while the removal guard is on', async () => {

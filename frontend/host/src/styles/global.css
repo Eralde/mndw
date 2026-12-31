@@ -616,6 +616,10 @@ h4 {
   --mndw-tile-action-size: 1.75rem;
   --mndw-header-action-size: var(--mndw-tile-action-size);
 
+  /* The buttons stand inside the header's own height minus its bottom border, so no state of one paints over a
+     border. A taller header sets this below. */
+  --mndw-tile-action-h: var(--mndw-tile-action-size);
+
   /* The title width the action split keeps before it folds buttons into "⋯". The title itself may shrink below it
      (see `.mndw-grid-tile__title`) when even "⋯" and the close button need the room. */
   --mndw-tile-title-min: 3rem;
@@ -625,7 +629,7 @@ h4 {
   align-items: center;
   height: 2rem;
   min-height: 2rem;
-  border-bottom: 1px solid var(--mndw-border);
+  border-bottom: var(--mndw-border-w) solid var(--mndw-border);
   cursor: grab;
   user-select: none;
 }
@@ -675,6 +679,15 @@ h4 {
   min-width: 0;
   height: 100%;
   padding: 0;
+}
+
+.mndw-grid-tile__header .mndw-header-actions mndw-button {
+  height: var(--mndw-tile-action-h);
+}
+
+/* The ring would reach past the header's borders from a button this close to its height. */
+.mndw-grid-tile__header .mndw-header-actions mndw-button::part(button):focus-visible {
+  outline-offset: calc(-1 * var(--mndw-focus-w));
 }
 
 .mndw-header-actions mndw-button[data-label-visible] {
@@ -849,13 +862,14 @@ h4 {
    (WCAG 2.5.5) — same treatment as the mobile toast dismiss button. */
 .mndw-mobile-dashboard .mndw-grid-tile__close {
   width: 2.75rem;
-  height: 2.75rem;
+  height: var(--mndw-tile-action-h);
   font-size: 1.25rem; /* type-exception: icon */
   opacity: 1;
 }
 
 .mndw-mobile-dashboard .mndw-grid-tile__header {
   --mndw-tile-action-size: 2.75rem;
+  --mndw-tile-action-h: calc(2.75rem - var(--mndw-border-w));
 
   height: 2.75rem;
   min-height: 2.75rem;
@@ -868,6 +882,7 @@ h4 {
 @media (pointer: coarse) {
   .mndw-grid-tile__header {
     --mndw-tile-action-size: 2.75rem;
+    --mndw-tile-action-h: calc(2.75rem - var(--mndw-border-w));
 
     height: 2.75rem;
     min-height: 2.75rem;
@@ -876,13 +891,33 @@ h4 {
   .mndw-grid-tile__close,
   .mndw-mobile-dashboard .mndw-grid-tile__close {
     width: 2.75rem;
-    height: 2.75rem;
+    height: var(--mndw-tile-action-h);
     font-size: 1.25rem; /* type-exception: icon */
     opacity: 1;
   }
 
   .mndw-grid-tile__title {
     padding-block: 0;
+  }
+}
+
+/* On a touch layout the box is the header's height without its border; this invisible part restores the full tap
+   area. It is the same on a mouse layout, where it changes nothing anyone sees. */
+.mndw-grid-tile__close::after {
+  content: '';
+  position: absolute;
+  inset-block: calc(var(--mndw-border-w) / -2);
+  inset-inline: 0;
+}
+
+/* The ring of a box this close to the header's height would reach past its borders. */
+.mndw-mobile-dashboard .mndw-grid-tile__close:focus-visible {
+  outline-offset: calc(-1 * var(--mndw-focus-w));
+}
+
+@media (pointer: coarse) {
+  .mndw-grid-tile__close:focus-visible {
+    outline-offset: calc(-1 * var(--mndw-focus-w));
   }
 }
 

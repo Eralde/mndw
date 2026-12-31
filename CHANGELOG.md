@@ -37,6 +37,7 @@ A part with nothing in it is left out.
 - In Settings, the palette is folded into one row and opens with a click. It opens by itself when the palette cannot be
   loaded, read or saved, so you see the message.
 - The rows of the plugin list in Settings are a little taller, so on a phone it is easier to press the right switch.
+- On a touch screen, the buttons in the header of a dashboard card no longer cover its border.
 - Switches are larger on a touch screen, and so are the chevrons that open a row.
 - On a phone, the switches in the settings of mndw and of its cards stand at the end of the row, after the text, as in
   iOS and Android. On the settings tab of the Wi-Fi system page they stand before the title on a wide screen.

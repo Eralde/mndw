@@ -148,3 +148,85 @@ test('draws a danger menu item in the danger color', async ({page}) => {
 
   expect(colors.item).toBe(colors.danger);
 });
+
+interface ButtonBounds {
+  label: string;
+  top: number;
+  bottom: number;
+  ringTop: number;
+  ringBottom: number;
+  bandTop: number;
+  bandBottom: number;
+  tapHeight: number;
+}
+
+/** Tabs through every visible header button and reads where its box and its focus ring end, and its tap height. */
+async function headerButtonBounds(page: Page): Promise<ButtonBounds[]> {
+  await page.locator('.mndw-grid-tile__title').focus();
+
+  const count = await page.locator('.mndw-grid-tile__actions mndw-button:visible, .mndw-grid-tile__close').count();
+  const bounds: ButtonBounds[] = [];
+
+  for (let index = 0; index < count; index++) {
+    await page.keyboard.press('Tab');
+
+    bounds.push(
+      await page.evaluate(() => {
+        const host = document.activeElement as HTMLElement;
+        const inner = host.shadowRoot?.activeElement ?? host;
+        const header = host.closest('.mndw-grid-tile__header') as HTMLElement;
+        const headerRect = header.getBoundingClientRect();
+        const rect = inner.getBoundingClientRect();
+        const style = getComputedStyle(inner);
+        const reach = Math.max(0, parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth));
+        // elementFromPoint is a pixel or so generous, so the invisible tap part is read from its own box.
+        const after = getComputedStyle(inner, '::after');
+        const tapHeight = after.content === 'none' ? rect.height : Math.max(rect.height, parseFloat(after.height));
+
+        return {
+          label: host.getAttribute('aria-label') ?? host.textContent?.trim() ?? host.className,
+          top: rect.top,
+          bottom: rect.bottom,
+          ringTop: rect.top - reach,
+          ringBottom: rect.bottom + reach,
+          bandTop: headerRect.top,
+          bandBottom: headerRect.bottom - parseFloat(getComputedStyle(header).borderBottomWidth),
+          tapHeight,
+        };
+      }),
+    );
+  }
+
+  return bounds;
+}
+
+for (const width of [320, 375, 480, 1280]) {
+  for (const touch of [false, true]) {
+    test.describe(`header buttons at ${width}px, ${touch ? 'touch' : 'mouse'}`, () => {
+      test.use({viewport: {width, height: 800}, hasTouch: touch, isMobile: touch});
+
+      test('no box and no focus ring reaches over a border of the tile header', async ({page}) => {
+        const bounds = await headerButtonBounds(page);
+
+        expect(bounds.length).toBeGreaterThan(1);
+
+        for (const item of bounds) {
+          expect(item.top, item.label).toBeGreaterThanOrEqual(item.bandTop);
+          expect(item.bottom, item.label).toBeLessThanOrEqual(item.bandBottom);
+          expect(item.ringTop, item.label).toBeGreaterThanOrEqual(item.bandTop);
+          expect(item.ringBottom, item.label).toBeLessThanOrEqual(item.bandBottom);
+        }
+      });
+
+      test('every header button keeps its tap area', async ({page}) => {
+        test.skip(!touch, 'a mouse layout has no tap area rule');
+
+        const bounds = await headerButtonBounds(page);
+
+        for (const item of bounds) {
+          expect(item.tapHeight, item.label).toBeGreaterThanOrEqual(44);
+        }
+      });
+    });
+  }
+}

@@ -32,6 +32,7 @@ A part with nothing in it is left out.
 - The window of an extender on the MWS page says through which node it is connected and how: the speed, the duplex mode
   and the port of a cable, or the band, speed, standard and signal of Wi-Fi.
 - The buttons in the header of a page have borders and stand further apart, so on a phone it is clear where to press.
+- On a phone, windows and lists at the bottom of the screen show their side borders.
 - Switches are larger on a touch screen, and so are the chevrons that open a row.
 - On a phone, the switches in the settings of mndw and of its cards stand at the end of the row, after the text, as in
   iOS and Android. On the settings tab of the Wi-Fi system page they stand before the title on a wide screen.

@@ -122,10 +122,13 @@ const sizeStyle = $derived.by(() => {
   border-left: none;
   border-radius: 0.75rem 0.75rem 0 0;
 }
+
+/* A sheet fills the window's width. Without side borders the rounded top edge would fade out into the window's edge
+   instead of closing the outline; the box is exactly the window wide, so the borders lie on its edge, inside it. */
 .mndw-overlay-dialog--sheet {
-  border-right: none;
+  border-right: 1px solid var(--mndw-border);
   border-bottom: none;
-  border-left: none;
+  border-left: 1px solid var(--mndw-border);
   border-radius: 0.75rem 0.75rem 0 0;
 }
 

@@ -190,6 +190,48 @@ for (const {width, height} of VIEWPORTS) {
   });
 }
 
+// A dialog and a select open as a sheet on a phone. Its box is exactly the window wide; the side borders lie inside it,
+// and the rounded top edge ends in them instead of fading out against the window's edge.
+const SHEETS = [
+  {name: 'a dialog', options: {kind: 'modal'}},
+  {name: 'a select list', options: {kind: 'drawer', placement: 'bottom', width: '100%', height: 'auto'}},
+] as const;
+
+for (const width of [320, 375]) {
+  test.describe(`sheets in a window ${width} wide`, () => {
+    test.use({viewport: {width, height: 667}});
+
+    for (const {name, options} of SHEETS) {
+      test(`${name} shows its side borders over the whole window width`, async ({page}) => {
+        await page.goto('/overlay-size.html');
+        await openLayer(page, options);
+
+        const box = await boxOf(page, '.mndw-overlay-dialog');
+        const borders = await page.locator('.mndw-overlay-dialog').evaluate((element) => {
+          const style = getComputedStyle(element);
+
+          return {
+            left: [style.borderLeftWidth, style.borderLeftStyle],
+            right: [style.borderRightWidth, style.borderRightStyle],
+            top: [style.borderTopWidth, style.borderTopStyle],
+            radius: style.borderTopLeftRadius,
+          };
+        });
+
+        expect(box.left).toBeCloseTo(0, 0);
+        expect(box.right).toBeCloseTo(width, 0);
+        expect(borders).toEqual({
+          left: ['1px', 'solid'],
+          right: ['1px', 'solid'],
+          top: ['1px', 'solid'],
+          radius: '12px',
+        });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      });
+    }
+  });
+}
+
 test.describe('a smaller request is kept', () => {
   test.use({viewport: {width: 1280, height: 700}});
 

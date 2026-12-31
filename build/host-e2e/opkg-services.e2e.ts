@@ -43,7 +43,9 @@ const open = async (page: Page, panelWidth: number, windowWidth = 1280): Promise
 };
 
 /** The boxes of the controls of each service cell of the compact panel, in page coordinates. */
-const cells = async (page: Page): Promise<Array<{buttons: Box[]; texts: string[]; track: Box; host: Box; line: Box; panel: Box}>> =>
+const cells = async (
+  page: Page,
+): Promise<Array<{buttons: Box[]; texts: string[]; track: Box; host: Box; line: Box; panel: Box}>> =>
   page.evaluate(() => {
     const box = (rect: DOMRect): Box => ({left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom});
 

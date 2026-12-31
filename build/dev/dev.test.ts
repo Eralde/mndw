@@ -132,7 +132,7 @@ describe('repository dev adapter', () => {
     expect(h.spawn).toHaveBeenNthCalledWith(
       2,
       'pnpm',
-      ['--filter', '@mndw/host', 'dev'],
+      ['--filter', '@mndw/host', 'dev', '--host', '127.0.0.1'],
       {
         cwd: '/repo',
         detached: true,

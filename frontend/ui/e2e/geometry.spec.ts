@@ -801,3 +801,112 @@ test.describe('plugins tab at phone widths', () => {
     }
   }
 });
+
+interface SegmentedGridCase {
+  labels: string[];
+  size: string;
+  root: number;
+  boxWidth: number;
+}
+
+const measureSegmentedGrid = (page: Page, input: SegmentedGridCase) => {
+  return page.evaluate(
+    async ({labels, size, root, boxWidth}) => {
+      document.documentElement.style.fontSize = `${root}%`;
+
+      const box = document.createElement('div');
+      const group = document.createElement('mndw-segmented') as HTMLElement & {updateComplete: Promise<boolean>};
+
+      box.style.width = `${boxWidth}px`;
+
+      group.setAttribute('layout', 'grid');
+      group.setAttribute('size', size);
+
+      for (const [index, text] of labels.entries()) {
+        const segment = document.createElement('mndw-segment');
+
+        segment.setAttribute('value', String(index));
+
+        segment.textContent = text;
+
+        group.append(segment);
+      }
+
+      box.append(group);
+      document.body.append(box);
+
+      await Promise.all([group, ...group.children].map((element) => (element as typeof group).updateComplete));
+
+      return [...group.children].map((segment) => {
+        const host = segment.getBoundingClientRect();
+        const part = segment.shadowRoot?.querySelector<HTMLElement>('[part=segment]');
+        const range = document.createRange();
+        const lines = new Map<number, number[]>();
+
+        range.selectNodeContents(segment);
+
+        for (const {left, right, top} of range.getClientRects()) {
+          const line = lines.get(Math.round(top)) ?? [Infinity, -Infinity];
+
+          lines.set(Math.round(top), [Math.min(line[0] ?? left, left), Math.max(line[1] ?? right, right)]);
+        }
+
+        const inner = part?.getBoundingClientRect() ?? host;
+        const middle = (inner.left + inner.right) / 2;
+
+        return {
+          host: {left: host.left, right: host.right, top: host.top, height: host.height},
+          part: {left: inner.left, right: inner.right, top: inner.top, height: inner.height},
+          overflow: (part?.scrollWidth ?? 0) - (part?.clientWidth ?? 0),
+          offCenter: Math.max(
+            ...[...lines.values()].map(([left = 0, right = 0]) => Math.abs((left + right) / 2 - middle)),
+          ),
+        };
+      });
+    },
+    input,
+  );
+};
+
+test.describe('segmented grid at phone widths', () => {
+  const cases = [
+    {name: 'two short labels', size: 'md', root: 100, labels: ['Busier', 'Both']},
+    {name: 'one label that wraps', size: 'md', root: 100, labels: ['Only the busier one of the bands', 'Both']},
+    {name: 'an odd number of choices', size: 'md', root: 100, labels: ['Day', 'Week', 'A very long month label']},
+    {name: 'the small size', size: 'sm', root: 100, labels: ['Only the busier one of the bands', 'Both']},
+    {name: 'text at 200 % with long words', size: 'md', root: 200, labels: ['Самый загруженный', 'Одновременно']},
+  ];
+
+  for (const width of [320, 375]) {
+    for (const item of cases) {
+      test(`fills each cell with its colored part for ${item.name} at ${width}px`, async ({page}) => {
+        await page.setViewportSize({width, height: 900});
+
+        const cells = await measureSegmentedGrid(
+          page,
+          {labels: item.labels, size: item.size, root: item.root, boxWidth: width},
+        );
+
+        const widths = cells.map((cell) => cell.part.right - cell.part.left);
+
+        for (const cell of cells) {
+          // The colored part is the whole cell, not only as wide as its text.
+          expect(cell.part.left).toBeCloseTo(cell.host.left, 0);
+          expect(cell.part.right).toBeCloseTo(cell.host.right, 0);
+          expect(cell.part.top).toBeCloseTo(cell.host.top, 0);
+          expect(cell.part.height).toBeCloseTo(cell.host.height, 0);
+          // A word longer than the cell breaks inside it and never runs into the next cell.
+          expect(cell.overflow).toBeLessThanOrEqual(0);
+          // Wrapped lines sit in the middle of the cell.
+          expect(cell.offCenter).toBeLessThanOrEqual(1);
+        }
+
+        // Both halves are equally wide, and a wrapping label does not make one taller.
+        expect(widths[0]).toBeCloseTo(widths[1] ?? 0, 0);
+        expect(cells[0]?.part.height).toBeCloseTo(cells[1]?.part.height ?? 0, 0);
+        // The last of an odd number of choices takes the left cell of its own row.
+        expect(widths[2] ?? widths[0]).toBeCloseTo(widths[0] ?? 0, 0);
+      });
+    }
+  }
+});

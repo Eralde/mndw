@@ -43,7 +43,10 @@ export class MndwSegment extends LitElement {
       justify-content: center;
       border-radius: var(--mndw-radius-sm);
       color: var(--mndw-text-subtle);
+      text-align: center;
       white-space: var(--_mndw-segment-white-space, nowrap);
+      overflow-wrap: var(--_mndw-segment-overflow-wrap, normal);
+      flex: var(--_mndw-segment-flex, 0 1 auto);
       transition: background var(--mndw-duration-fast) var(--mndw-easing);
     }
 

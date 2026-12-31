@@ -80,6 +80,8 @@ export class MndwSegmented extends LitElement {
 
     :host([layout='grid']) ::slotted(mndw-segment) {
       --_mndw-segment-white-space: normal;
+      --_mndw-segment-overflow-wrap: anywhere;
+      --_mndw-segment-flex: 1 1 auto;
 
       width: 100%;
       min-width: 0;

@@ -45,6 +45,8 @@ A part with nothing in it is left out.
   under the node it is connected through. A swipe moves it up and down, and the button with the target goes back to the
   controller. **Rearrange** is on a wide map only; what you arranged there is kept.
 - The settings of the Wi-Fi system's map fit on a phone; some fields ran past the edge of the screen.
+- In the settings of the Wi-Fi system's map, the choice of bands has a visible label, "Bands on the map", and shorter
+  texts: "Busier one" and "Both". The two choices are equally wide.
 - On a phone the side menu is as wide as the screen, with larger text and icons and taller rows. The menu button
   turns into a cross while it is open, and the page behind it stays out of reach. The menu opens at the current page and
   closes with the Back button.

@@ -71,16 +71,17 @@
               }
             </mndw-select>
           </mndw-field>
-          <mndw-segmented
-            data-field="band-mode"
-            layout="grid"
-            [label]="t('graph.load-bands')"
-            [value]="settings().bandMode"
-            (change)="onBandModeChange($event)"
-          >
-            <mndw-segment value="higher">{{ t('graph.load-band-higher') }}</mndw-segment>
-            <mndw-segment value="each">{{ t('graph.load-band-each') }}</mndw-segment>
-          </mndw-segmented>
+          <mndw-field [label]="t('graph.load-bands')">
+            <mndw-segmented
+              data-field="band-mode"
+              layout="grid"
+              [value]="settings().bandMode"
+              (change)="onBandModeChange($event)"
+            >
+              <mndw-segment value="higher">{{ t('graph.load-band-higher') }}</mndw-segment>
+              <mndw-segment value="each">{{ t('graph.load-band-each') }}</mndw-segment>
+            </mndw-segmented>
+          </mndw-field>
         </div>
       </div>
     }

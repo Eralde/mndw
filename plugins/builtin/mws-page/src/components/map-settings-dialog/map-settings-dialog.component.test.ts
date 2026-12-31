@@ -81,7 +81,7 @@ describe('MapSettingsDialogComponent', () => {
     expect(element.querySelector('[data-field="band-mode"]')).toBeNull();
   });
 
-  it('shows the load fields when the load switch turns on', () => {
+  it('shows the load fields when the load switch turns on', async () => {
     const {fixture, element} = create();
     const store = TestBed.inject(LoadThresholdsStore);
 
@@ -94,6 +94,21 @@ describe('MapSettingsDialogComponent', () => {
     expect(element.querySelector<HTMLElement & {value: string}>('[data-field="band-mode"]')?.value).toBe('higher');
     // A row of two long Russian labels is wider than a phone; the grid layout wraps them inside the dialog.
     expect(element.querySelector('[data-field="band-mode"]')?.getAttribute('layout')).toBe('grid');
+
+    // The field's visible label is the control's accessible name; a `label` on the control would hide it.
+    const bandMode = element.querySelector<HTMLElement>('[data-field="band-mode"]');
+
+    await element.querySelector<HTMLElement & {updateComplete: Promise<boolean>}>(
+      'mndw-field:has([data-field="band-mode"])',
+    )?.updateComplete;
+
+    const label = element.querySelector<HTMLLabelElement>('mndw-field:has([data-field="band-mode"]) > label');
+
+    expect(bandMode?.hasAttribute('label')).toBe(false);
+    expect(label?.hidden).toBe(false);
+    expect(label?.textContent).toContain('Bands on the map');
+    expect(label?.htmlFor).toBe(bandMode?.id);
+    expect(bandMode?.id).not.toBe('');
 
     element.querySelector<HTMLElement>('mndw-segment[value="each"]')?.dispatchEvent(
       new MouseEvent('click', {bubbles: true}),

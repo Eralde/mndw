@@ -29,6 +29,8 @@ A part with nothing in it is left out.
   dialog asks before it removes a name, and says when the device refused the change, did not save it or did not answer.
 - You can select and copy the text next to a switch, a checkbox and a radio button. Selecting it does not change the
   setting.
+- The window of an extender on the MWS page says through which node it is connected and how: the speed, the duplex mode
+  and the port of a cable, or the band, speed, standard and signal of Wi-Fi.
 - Switches are larger on a touch screen, and so are the chevrons that open a row.
 - Fields that depend on a switch, a checkbox or a choice above them have a line beside them: in the settings of a client,
   of an extender and of the Wi-Fi system's map. The IP address of an extender is always shown, and can be changed while

@@ -240,7 +240,7 @@ describe('NodeDrawerComponent', () => {
 
     expect(columns).toHaveLength(2);
     expect(names(columns[0])).toEqual(['Model', 'MAC', 'IP', 'Firmware']);
-    expect(names(columns[1])).toEqual(['Uptime', 'CPU load', 'Memory', 'Connected via']);
+    expect(names(columns[1])).toEqual(['Uptime', 'CPU load', 'Memory', 'Connected via', 'Link']);
   });
 
   it('keeps the controller details in the same two columns, without Connected via', () => {
@@ -860,16 +860,81 @@ describe('NodeDrawerComponent', () => {
     ]);
   });
 
-  it('renders the wired label as one identity detail for the wired extender', () => {
-    const fixture = TestBed.createComponent(NodeDrawerComponent);
+  describe('connection rows', () => {
+    const wired = {
+      ap: null,
+      rssi: null,
+      txrate: null,
+      mode: null,
+      security: null,
+      speed: '100',
+      duplex: 'full',
+      portLabel: '0',
+    };
+    const wifi = {...wired, ap: 'WifiMaster1/Backhaul0', txrate: 866, mode: '11ax', rssi: -58, speed: null,
+      duplex: null, portLabel: null};
 
-    fixture.componentRef.setInput('node', findNodeById(roots(), '02:7d:4a:91:c3:32'));
-    fixture.detectChanges();
+    function connectionRows(node: MwsNode): {via: string | undefined; link: string | undefined} {
+      const fixture = TestBed.createComponent(NodeDrawerComponent);
 
-    const backhaul = fixture.nativeElement.querySelector('.identity-details dl:last-child .detail-pair:last-child');
+      fixture.componentRef.setInput('node', node);
+      fixture.detectChanges();
 
-    expect(backhaul?.querySelector('dt')?.textContent).toContain('Connected via');
-    expect(backhaul?.querySelector('dd')?.textContent).toContain('Wired');
+      const text = (testid: string): string | undefined =>
+        fixture.nativeElement.querySelector(`[data-testid="${testid}"]`)?.textContent?.trim();
+
+      return {via: text('parent-name'), link: text('link-summary')};
+    }
+
+    function extender(overrides: Partial<MwsNode>): MwsNode {
+      const base = findNodeById(roots(), '02:7d:4a:91:c3:32');
+
+      if (base === null) {
+        throw new Error('expected wired extender fixture node');
+      }
+
+      return {...base, ...overrides};
+    }
+
+    it.each([
+      ['a cable with speed, duplex and port', wired, 'Cable · 100 Mb/s · full · 0'],
+      ['a cable without speed', {...wired, speed: null}, 'Cable · full · 0'],
+      ['a cable with speed 0', {...wired, speed: '0'}, 'Cable · full · 0'],
+      ['a cable that reports nothing', {...wired, speed: null, duplex: null, portLabel: null}, 'Cable'],
+      ['Wi-Fi 5 GHz with rate, standard and signal', wifi, 'Wi-Fi 5 GHz · 866 Mb/s · 11ax · −58 dBm'],
+      [
+        'Wi-Fi 2.4 GHz without rate and signal',
+        {...wifi, ap: 'WifiMaster0/Backhaul0', txrate: null, rssi: null},
+        'Wi-Fi 2.4 GHz · 11ax',
+      ],
+      ['Wi-Fi on an unknown radio', {...wifi, ap: 'Backhaul9'}, 'Wireless · 866 Mb/s · 11ax · −58 dBm'],
+    ])('shows %s in the link row', (_name, backhaul, expected) => {
+      expect(connectionRows(extender({backhaul})).link).toBe(expected);
+    });
+
+    it('names the node an extender hangs on, also in a chain of extenders', () => {
+      const parent = findNodeById(roots(), '02:7d:4a:91:c3:21') as MwsNode;
+      const chained = extender({parent: {type: 'wired', node: parent}});
+
+      expect(connectionRows(chained).via).toBe('Mesh Extender A');
+      expect(
+        connectionRows(extender({parent: {type: 'wired', node: findNodeById(roots(), CONTROLLER.mac) as MwsNode}})).via,
+      )
+        .toBe('Router');
+    });
+
+    it('shows a dash when the parent is unknown and the offline text when there is no link data', () => {
+      expect(connectionRows(extender({parent: null})).via).toBe('—');
+      expect(connectionRows(extender({parent: null, backhaul: null, isOnline: false}))).toEqual({
+        via: '—',
+        link: 'Offline — no backhaul reported.',
+      });
+    });
+
+    it('has neither row for the controller', () => {
+      expect(connectionRows(findNodeById(roots(), CONTROLLER.mac) as MwsNode)).toEqual({via: undefined,
+        link: undefined});
+    });
   });
 
   it('labels the controller and lists its directly-attached clients', () => {
@@ -1202,7 +1267,8 @@ describe('NodeDrawerComponent', () => {
     fixture.detectChanges();
 
     expect(
-      fixture.nativeElement.querySelector('.identity-details dl:last-child .detail-pair:last-child dt')?.textContent,
+      fixture.nativeElement.querySelector('.identity-details dl:last-child .detail-pair:nth-last-child(2) dt')
+        ?.textContent,
     )
       .toContain('Connected via');
     expect(fixture.nativeElement.querySelector('.role-badge')).toBeNull();

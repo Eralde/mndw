@@ -19,12 +19,12 @@ import {connectionLabelKey} from '../../domain/mws/client-connection';
 import type {MwsNode, MwsRadioPower, MwsUtilSeries} from '../../domain/mws/mws.types';
 import {alertDetailText} from '../../domain/mws/node-alert-text';
 import {type NodeAlert, computeNodeAlerts} from '../../domain/mws/node-alerts';
-import {formatCpuLoad, formatMemory, formatRssi, formatUptime} from '../../format';
+import {DASH, formatCpuLoad, formatMemory, formatRssi, formatUptime} from '../../format';
 import {LoadThresholdsStore} from '../../services/load-thresholds.store';
 import {MwsDataService} from '../../services/mws-data.service';
 import {NodeLoadService} from '../../services/node-load.service';
 import {WlanConfigStore} from '../../services/wlan-config.store';
-import {backhaulRadio} from '../mws-graph/link-quality';
+import {backhaulLinkValues, backhaulRadio, isWirelessBackhaul} from '../mws-graph/link-quality';
 import {NodeSettingsComponent} from '../node-settings/node-settings.component';
 import {NodeActionsComponent} from './node-actions.component';
 import {NodeHistoryComponent} from './node-history.component';
@@ -698,15 +698,22 @@ export class NodeDrawerComponent implements OnDestroy {
     return this.data.extraFeaturesAvailability() !== 'active';
   }
 
-  protected backhaulSummary(node: MwsNode): string {
+  protected parentName(node: MwsNode): string {
+    return node.parent?.node.name ?? DASH;
+  }
+
+  /** What the link is made of: "Cable · 100 Mbit/s · full · 0", or the band, rate, standard and signal for Wi-Fi. */
+  protected linkSummary(node: MwsNode): string {
     const backhaul = node.backhaul;
 
     if (backhaul === null) {
       return this.t('drawer.offline-backhaul');
     }
 
-    if (!this.isWirelessBackhaul(node)) {
-      return this.t('drawer.wired');
+    const values = backhaulLinkValues(this.translator, backhaul);
+
+    if (!isWirelessBackhaul(backhaul)) {
+      return [this.t(connectionLabelKey('wired', true)), ...values].join(' · ');
     }
 
     const radio = backhaulRadio(backhaul);
@@ -715,8 +722,9 @@ export class NodeDrawerComponent implements OnDestroy {
       : radio === 'WifiMaster0'
       ? this.t('drawer.util-wifi-24')
       : this.t('drawer.wireless');
+    const signal = backhaul.rssi === null ? [] : [this.rssi(backhaul.rssi)];
 
-    return `${band} · ${this.rssi(backhaul.rssi)}`;
+    return [band, ...values, ...signal].join(' · ');
   }
 
   protected utilizationMetrics(node: MwsNode): UtilizationMetric[] {
@@ -951,10 +959,6 @@ export class NodeDrawerComponent implements OnDestroy {
           slider.value = this.powerValue(node, interfaceName);
         },
       );
-  }
-
-  protected isWirelessBackhaul(node: MwsNode): boolean {
-    return node.backhaul !== null && node.backhaul.ap !== null;
   }
 
   private newPowerControl(): PowerControlState {

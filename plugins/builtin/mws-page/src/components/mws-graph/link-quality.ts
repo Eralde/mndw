@@ -115,6 +115,18 @@ export function edgeLinkValue(translator: Pick<Translator, 'formatNumber'>, node
   return value === DASH ? null : value;
 }
 
+/**
+ * The link values the Nodes tab prints in its "Connection" column, one per entry, unknown ones left out:
+ * rate and standard for Wi-Fi; speed, duplex and port for a cable.
+ */
+export function backhaulLinkValues(translator: Pick<Translator, 'formatNumber'>, backhaul: MwsBackhaul): string[] {
+  const values = isWirelessBackhaul(backhaul)
+    ? [formatRate(translator, backhaul.txrate), backhaul.mode]
+    : [formatSpeed(translator, backhaul.speed), backhaul.duplex, backhaul.portLabel];
+
+  return values.filter((value): value is string => value !== null && value !== DASH);
+}
+
 export function edgeTooltip(
   translator: Pick<Translator, 't' | 'formatNumber'>,
   node: MwsNode,

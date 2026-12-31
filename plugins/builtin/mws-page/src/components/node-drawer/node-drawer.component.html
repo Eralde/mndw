@@ -101,7 +101,10 @@
           </div>
           @if (!n.isController) {
             <div class="detail-pair">
-              <dt>{{ t('drawer.backhaul') }}</dt><dd>{{ backhaulSummary(n) }}</dd>
+              <dt>{{ t('drawer.backhaul') }}</dt><dd data-testid="parent-name">{{ parentName(n) }}</dd>
+            </div>
+            <div class="detail-pair">
+              <dt>{{ t('drawer.client-link') }}</dt><dd data-testid="link-summary">{{ linkSummary(n) }}</dd>
             </div>
           }
         </dl>

@@ -315,7 +315,6 @@
     "offline-backhaul": "Offline — no backhaul reported.",
     "type": "Type",
     "wireless": "Wireless",
-    "wired": "Wired",
     "uplink": "Uplink",
     "ap": "AP",
     "mode": "Mode",

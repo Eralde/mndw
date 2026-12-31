@@ -111,7 +111,7 @@ function pageMeasurement(
     titleWidth: naturalTitleWidth(title),
     afterTitleWidth,
     headerGapPx: cssLengthPx(headerStyle.columnGap || headerStyle.gap, 8, header),
-    actionGapPx: cssLengthPx(actionsStyle.columnGap || actionsStyle.gap, 2, actionsElement),
+    actionGapPx: cssLengthPx(actionsStyle.columnGap || actionsStyle.gap, 6, actionsElement),
   });
 }
 
@@ -202,6 +202,7 @@ export function createPageHeader(options: CreatePageHeaderOptions): PageHeader {
       actionsElement,
       focusFallback: title,
       iconOnlyAtNarrowWidth: true,
+      bordered: true,
       measure: () => pageMeasurement(header, title, afterTitleSlot, actionsElement as HTMLElement),
       moreLabel: (): string => hostT('dashboard.more-actions'),
       overlay: overlayBundle.service,

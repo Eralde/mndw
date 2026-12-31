@@ -31,6 +31,7 @@ A part with nothing in it is left out.
   setting.
 - The window of an extender on the MWS page says through which node it is connected and how: the speed, the duplex mode
   and the port of a cable, or the band, speed, standard and signal of Wi-Fi.
+- The buttons in the header of a page have borders and stand further apart, so on a phone it is clear where to press.
 - Switches are larger on a touch screen, and so are the chevrons that open a row.
 - On a phone, the switches in the settings of mndw and of its cards stand at the end of the row, after the text, as in
   iOS and Android. On the settings tab of the Wi-Fi system page they stand before the title on a wide screen.
@@ -516,6 +517,9 @@ A part with nothing in it is left out.
 - On a touch screen `<mndw-switch>` is 44 × 24 px instead of 36 × 20. To keep the old size in a part of your page, set
   `--mndw-switch-w: 2.25rem` and `--mndw-switch-h: 1.25rem` there. See
   [Switch](https://eralde.github.io/mndw/ui/switch#keep-a-compact-switch-on-touch-screens).
+- The actions of a page header (`ctx.page.setActions`) are drawn with borders and a wider gap; a pressed one has a
+  colored border. On a narrow screen the last action can move to the "More actions" menu a little earlier. Tile headers
+  do not change.
 - `<mndw-switch layout="responsive">`: on a screen of 480 px or less the text stands first and the switch at the end of
   the row; on a wider screen nothing changes. It is off by default. The class `.mndw-switch-note` marks a text under such
   a row. See [Responsive rows](https://eralde.github.io/mndw/ui/switch#responsive-rows).

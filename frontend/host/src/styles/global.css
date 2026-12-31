@@ -1185,7 +1185,9 @@ ul.mndw-reorder-preview > .mndw-order-card {
 
   display: flex;
   flex: 0 0 auto;
-  gap: 0.125rem;
+
+  /* The buttons have borders, so the gap shows between them. */
+  gap: 0.375rem;
   align-items: center;
 }
 
@@ -1211,6 +1213,9 @@ ul.mndw-reorder-preview > .mndw-order-card {
 @media (pointer: coarse) {
   .mndw-page-frame__actions {
     --mndw-page-action-size: 2.75rem;
+
+    /* The tap areas are the buttons, so this is also the space between two of them. */
+    gap: 0.5rem;
   }
 }
 

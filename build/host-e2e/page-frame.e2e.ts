@@ -79,9 +79,10 @@ test('keeps every visible action inside the header and viewport at 350 and 768 p
 });
 
 // At 720 px and less an action with an icon shows only the icon, so "Download log" stays inline longer than
-// "Clear log", which has no icon and keeps its text.
+// "Clear log", which has no icon and keeps its text. The gap between the bordered buttons is 6 px, so the second action
+// needs 410 px here, where it needed 390 px with a gap of 2 px.
 const OVERFLOW_CASES = [
-  {width: 390, inline: ['Refresh', 'Download log'], menu: ['Clear log']},
+  {width: 410, inline: ['Refresh', 'Download log'], menu: ['Clear log']},
   {width: 350, inline: ['Refresh'], menu: ['Download log', 'Clear log']},
 ] as const;
 
@@ -118,6 +119,95 @@ for (const {width, inline, menu} of OVERFLOW_CASES) {
     },
   );
 }
+
+interface ActionBox {
+  left: number;
+  right: number;
+  width: number;
+  height: number;
+  borderWidth: string;
+  borderColor: string;
+  background: string;
+}
+
+// The border and the fill are those of the native button inside the `mndw-button`. A change of theme or state fades
+// them, so the colors are read after the transitions.
+async function readActionBoxes(page: Page): Promise<ActionBox[]> {
+  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
+
+  return page.locator('.mndw-page-frame__actions mndw-button').evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const box = button.getBoundingClientRect();
+      const style = getComputedStyle(button.shadowRoot?.querySelector('button') as HTMLElement);
+
+      return {
+        left: box.x,
+        right: box.right,
+        width: box.width,
+        height: box.height,
+        borderWidth: style.borderTopWidth,
+        borderColor: style.borderTopColor,
+        background: style.backgroundColor,
+      };
+    })
+  );
+}
+
+test('draws the page actions with borders, apart from each other, and a pressed one differently', async ({page}) => {
+  const refresh = page.locator('.mndw-page-frame__actions mndw-button').first();
+  const before = await readActionBoxes(page);
+
+  expect(before).toHaveLength(3);
+
+  for (const [index, box] of before.entries()) {
+    expect(box.borderWidth).toBe('1px');
+    expect(box.borderColor).not.toBe('rgba(0, 0, 0, 0)');
+
+    if (index > 0) {
+      const gap = box.left - (before[index - 1]?.right ?? 0);
+
+      expect(gap).toBeGreaterThanOrEqual(4);
+      expect(gap).toBeLessThanOrEqual(8);
+    }
+  }
+
+  for (const theme of ['Light theme', 'Dark theme']) {
+    await page.getByRole('button', {name: theme}).click();
+
+    const plain = (await readActionBoxes(page))[0];
+
+    await refresh.evaluate((button) => button.setAttribute('aria-pressed', 'true'));
+
+    const pressed = (await readActionBoxes(page))[0];
+
+    expect(pressed?.borderColor).not.toBe(plain?.borderColor);
+    expect(pressed?.background).not.toBe(plain?.background);
+
+    await refresh.evaluate((button) => button.removeAttribute('aria-pressed'));
+  }
+});
+
+test.describe('on a touch screen', () => {
+  test.use({hasTouch: true, isMobile: true, viewport: {width: 600, height: 800}});
+
+  test('keeps every page action at least 44 px square and 8 px from the next one', async ({page}) => {
+    await page.reload();
+    await expect(page.getByRole('button', {name: 'More actions'})).toBeVisible();
+
+    const boxes = await readActionBoxes(page);
+
+    expect(boxes.length).toBeGreaterThan(1);
+
+    for (const [index, box] of boxes.entries()) {
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+
+      if (index > 0) {
+        expect(box.left - (boxes[index - 1]?.right ?? 0)).toBeGreaterThanOrEqual(8);
+      }
+    }
+  });
+});
 
 test('shows only the icon of an action at 720 px and less and the text above', async ({page}) => {
   const actions = page.locator('.mndw-page-frame__actions mndw-button');

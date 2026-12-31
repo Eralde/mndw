@@ -25,7 +25,10 @@ export interface TileAction {
   readonly showLabel?: boolean;
   /** True: a destructive action, drawn in the danger color, in the menu too. Not with `pressed`. */
   readonly danger?: boolean;
-  /** Given: a toggle (raised look, `aria-pressed`). Not given: a plain action (ghost look). */
+  /**
+   * Given: a toggle (`aria-pressed`). Not given: a plain action. In a tile header a toggle has the raised look and a
+   * plain action the ghost look; in a page header every action has a border, and a pressed one an accent border.
+   */
   readonly pressed?: boolean;
   readonly disabled?: boolean;
   /** Runs on click, Enter or Space, or when chosen in the tile menu. A throw is logged like an `onResize` throw. */

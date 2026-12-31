@@ -20,6 +20,8 @@ export interface HeaderActionsOptions {
   readonly measure: () => HeaderActionsMeasurement | null;
   /** Page headers can hide icon-action labels on narrow viewports; tile headers keep their requested labels. */
   readonly iconOnlyAtNarrowWidth?: boolean;
+  /** Page headers draw their buttons with a border so each one shows where it can be tapped; tiles stay borderless. */
+  readonly bordered?: boolean;
   readonly moreLabel: () => string;
   readonly overlay: OverlayService;
   /** The start of a log line about one action, for example `Widget "x" tile action "id"`. The module adds `[mndw] `. */
@@ -106,7 +108,7 @@ function invokeAction(
 function setActionButton(
   actionButton: ActionButton,
   action: TileAction,
-  options: Pick<HeaderActionsOptions, 'describeUnknownIcon'>,
+  options: Pick<HeaderActionsOptions, 'describeUnknownIcon' | 'bordered'>,
   iconOnlyAtNarrowWidth = false,
 ): void {
   const {button, icon, text, tooltip} = actionButton;
@@ -135,7 +137,8 @@ function setActionButton(
     }
   }
 
-  button.variant = action.pressed === undefined ? 'ghost' : 'raised';
+  // A bordered button keeps its variant when pressed: the pressed look of `secondary` is drawn by `aria-pressed`.
+  button.variant = options.bordered === true ? 'secondary' : action.pressed === undefined ? 'ghost' : 'raised';
   button.size = 'sm';
   button.disabled = action.disabled ?? false;
 
@@ -175,7 +178,7 @@ function setActionButton(
 
 function createActionButton(
   action: TileAction,
-  options: Pick<HeaderActionsOptions, 'describe' | 'describeUnknownIcon'>,
+  options: Pick<HeaderActionsOptions, 'describe' | 'describeUnknownIcon' | 'bordered'>,
   iconOnlyAtNarrowWidth: boolean,
 ): ActionButton {
   const tooltip = document.createElement('mndw-tooltip');
@@ -212,7 +215,7 @@ export function createHeaderActions(options: HeaderActionsOptions): HeaderAction
 
   moreButton.type = 'button';
   moreButton.className = 'mndw-header-actions__more';
-  moreButton.variant = 'ghost';
+  moreButton.variant = options.bordered === true ? 'secondary' : 'ghost';
   moreButton.size = 'sm';
 
   moreButton.setAttribute('aria-label', moreLabel());

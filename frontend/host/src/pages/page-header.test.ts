@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import {defineMndwUi} from '@mndw/ui';
+import {type MndwButton, defineMndwUi} from '@mndw/ui';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {createOverlayRuntime} from '../services/overlay/overlay-manager.svelte.js';
 import {type PageHeader, calculatePageHeaderMeasurement, createPageHeader} from './page-header.js';
@@ -82,6 +82,38 @@ describe('createPageHeader', () => {
 
     expect(button?.querySelector('.mndw-header-action__label')).toBeNull();
     expect(button?.getAttribute('aria-label')).toBe('Refresh');
+  });
+
+  it('draws the actions, a pressed one and the more button with a border', async () => {
+    const {end, header, title, pageHeader} = createHeader();
+
+    // The title is 100px, the header 220px and every button 40px: one action and the "⋯" button fit, not two.
+    vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(() => [{width: 100}] as unknown as DOMRectList);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function(this: Element) {
+      return {width: this === header ? 220 : 40} as DOMRect;
+    });
+
+    const mount = pageHeader.createMount('page-a');
+    const actions = [
+      {id: 'first', icon: 'refresh-cw', label: 'First', onClick: (): void => {}},
+      {id: 'second', icon: 'trash', label: 'Second', onClick: (): void => {}},
+      {id: 'third', icon: 'download', label: 'Third', onClick: (): void => {}},
+    ];
+
+    for (const pressed of [undefined, true]) {
+      mount.setActions(actions.map((action, index) => index === 0 ? {...action, pressed} : action));
+
+      await vi.waitFor(() => {
+        expect(end.querySelectorAll('mndw-button')).toHaveLength(2);
+      });
+
+      const variants = [...end.querySelectorAll<MndwButton>('mndw-button')].map((button) => button.variant);
+
+      expect(variants).toEqual(['secondary', 'secondary']);
+    }
+
+    expect(title.style.whiteSpace).toBe('');
+    vi.restoreAllMocks();
   });
 
   it('keeps room for the whole title on one line when the title is wrapped', async () => {

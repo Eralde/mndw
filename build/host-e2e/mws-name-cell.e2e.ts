@@ -64,6 +64,30 @@ for (const table of TABLES) {
         expect(cursor).toBe('pointer');
       });
 
+      test('the name starts right after the status dot, whatever the cell width', async ({page}) => {
+        await open(page, table, compact);
+
+        // A button centers its text; the name must not follow, so a short name stays by the dot.
+        const {gap, expected} = await page.evaluate(() => {
+          const name = document.querySelector('.name-text');
+          const dot = name?.previousElementSibling;
+          const range = document.createRange();
+
+          if (name === null || dot === null || dot === undefined) {
+            throw new Error('The name cell has no name and dot');
+          }
+
+          range.selectNodeContents(name);
+
+          return {
+            gap: range.getBoundingClientRect().left - dot.getBoundingClientRect().right,
+            expected: Number.parseFloat(getComputedStyle(name.parentElement ?? name).columnGap),
+          };
+        });
+
+        expect(gap).toBeCloseTo(expected, 0);
+      });
+
       test('the name cell has one tab stop', async ({page}) => {
         await open(page, table, compact);
 

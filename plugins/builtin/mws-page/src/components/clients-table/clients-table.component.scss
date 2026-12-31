@@ -26,6 +26,7 @@
   background: transparent;
   color: inherit;
   font: inherit;
+  text-align: start; // a button centers its text, which shows once the name takes the whole width of a compact cell
   cursor: pointer;
 }
 

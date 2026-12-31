@@ -56,6 +56,8 @@ A part with nothing in it is left out.
 - The Internet card calls a WireGuard connection "WireGuard", and when none of its peers is connected it says "No peer
   is connected" in red, where it said "Status unknown".
 - The Internet card no longer shows a running time for a connection when the device reports none.
+- In the Nodes and Clients tabs of the MWS page on a narrow screen, a short name starts next to its dot instead of in
+  the middle of the row.
 - The diagnostics file has a new last section, `browser content security policy violations`: what the browser blocked
   or reported on the open page under mndw's security policy. It is printed also when nothing was reported.
 - An update from the plugin repository by the same author needs only a confirmation, unless it asks for new

@@ -451,7 +451,7 @@ describe('ServicesPanel table sizing', () => {
 });
 
 describe('ServicesPanel compact layout', () => {
-  it('moves service state and autostart into the name cell below the panel-width breakpoint', async () => {
+  it('moves state, the three action buttons and autostart into the one column below the panel-width breakpoint', async () => {
     const row = {...entry('S01a', 'running', true), pid: 1234};
 
     mockList.mockResolvedValue([row]);
@@ -479,16 +479,18 @@ describe('ServicesPanel compact layout', () => {
     observer.resize(360);
     flushSync();
 
-    await vi.waitFor(() => expect(table.hiddenColumns).toEqual(['state', 'autostart']));
+    await vi.waitFor(() => expect(table.hiddenColumns).toEqual(['state', 'autostart', 'actions']));
     expect(table.rows[0]?.compact).toBe(true);
     expect(table.minWidth).toBe('');
-    expect(table.columns.find((column) => column.id === 'service')?.width).toBe('8rem');
+    expect(table.columns.find((column) => column.id === 'service')?.width).toBeUndefined();
     await vi.waitFor(() => expect(rendererCell(target, 0).textContent).toContain('Running'));
     expect(rendererCell(target, 0).textContent).toContain('1234');
 
-    const compactSwitch = rendererCell(target, 0).querySelector('mndw-switch');
+    const compactCell = rendererCell(target, 0);
+    const compactButtons = Array.from(compactCell.querySelectorAll('mndw-button'));
 
-    expect(compactSwitch?.getAttribute('aria-label')).toBe('Disable at boot');
+    expect(compactButtons.map((button) => button.getAttribute('aria-label'))).toEqual(['Start', 'Stop', 'Restart']);
+    expect(compactCell.querySelector('mndw-switch')?.textContent?.trim()).toBe('Autostart');
 
     observer.resize(640);
     flushSync();
@@ -499,6 +501,39 @@ describe('ServicesPanel compact layout', () => {
     expect(table.columns.find((column) => column.id === 'service')?.width).toBe('10rem');
     await vi.waitFor(() => expect(rendererCell(target, 0).querySelector('.compact-details')).toBeNull());
 
+    await unmount(app);
+    target.remove();
+  });
+
+  it('asks first and then stops the service from the icon button of a compact row', async () => {
+    const row = entry('S01a', 'running');
+
+    mockList.mockResolvedValue([row]);
+    mockStatus.mockResolvedValue(row);
+    mockStop.mockResolvedValue({ok: true, service: entry('S01a', 'stopped')});
+
+    const target = createTarget();
+    const app = mount(ServicesPanel, {target, context});
+
+    await waitForTable(target);
+
+    const panel = target.querySelector('.services-panel');
+
+    if (panel === null) {
+      throw new Error('Expected services panel');
+    }
+
+    TestResizeObserver.observing(panel).resize(360);
+    flushSync();
+
+    await vi.waitFor(() => expect(rendererCell(target, 0).querySelectorAll('mndw-button')).toHaveLength(3));
+
+    const stop = rendererCell(target, 0).querySelector<HTMLElement>('mndw-button[aria-label="Stop"]');
+
+    stop?.click();
+
+    await vi.waitFor(() => expect(mockStop).toHaveBeenCalledWith('S01a'));
+    expect(confirmHost).toHaveBeenCalled();
     await unmount(app);
     target.remove();
   });

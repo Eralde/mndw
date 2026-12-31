@@ -8,6 +8,7 @@ import {hintOf, isHiddenFromAssistiveTech} from '../../testing/tooltip-hint.js';
 import type {ServiceRow} from './service-row.js';
 import ServiceActionsCell from './ServiceActionsCell.svelte';
 import ServiceAutostartCell from './ServiceAutostartCell.svelte';
+import ServiceIconActions from './ServiceIconActions.svelte';
 import ServiceNameCell from './ServiceNameCell.svelte';
 import ServiceStateCell from './ServiceStateCell.svelte';
 import type {ServiceAction} from './service-actions-renderer.svelte.js';
@@ -93,7 +94,7 @@ describe('ServiceNameCell', () => {
   it('renders the label prominently and the service name as a sub-line', async () => {
     const row: ServiceRow = {service: entry({label: 'Nginx', name: 'nginx'}), busy: false, rowError: false,
       compact: false};
-    const app = mount(ServiceNameCell, {target: host, props: {row, onToggle: () => {}}});
+    const app = mount(ServiceNameCell, {target: host, props: {row, onToggle: () => {}, onRun: () => {}}});
 
     flushSync();
 
@@ -249,5 +250,106 @@ describe('ServiceActionsCell', () => {
     expect(buttons).toHaveLength(2);
     expect(buttons.every((button) => button.disabled)).toBe(true);
     await unmount(app);
+  });
+});
+
+describe('ServiceIconActions', () => {
+  it.each(
+    [
+      {state: 'running', rowError: false, busy: false, protectedService: false, disabled: [true, false, false]},
+      {state: 'stopped', rowError: false, busy: false, protectedService: false, disabled: [false, true, true]},
+      {state: 'unknown', rowError: false, busy: false, protectedService: false, disabled: [false, false, false]},
+      {state: 'running', rowError: true, busy: false, protectedService: false, disabled: [false, false, false]},
+      {state: 'stopped', rowError: false, busy: false, protectedService: true, disabled: [false, true, true]},
+      {state: 'running', rowError: false, busy: false, protectedService: true, disabled: [true, true, true]},
+      {state: 'unknown', rowError: false, busy: false, protectedService: true, disabled: [false, true, true]},
+      {state: 'stopped', rowError: false, busy: true, protectedService: false, disabled: [true, true, true]},
+    ] as const,
+  )(
+    'keeps start, stop and restart in place and dims what the state forbids: $state, probe error $rowError, busy $busy, protected $protectedService',
+    async ({state, rowError, busy, protectedService, disabled}) => {
+      const row: ServiceRow = {service: entry({state, protected: protectedService}), busy, rowError, compact: true};
+      const app = mount(ServiceIconActions, {target: host, props: {row, onRun: () => {}}});
+
+      flushSync();
+
+      const buttons = Array.from(host.querySelectorAll<HTMLElement & {disabled: boolean}>('mndw-button'));
+
+      expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['Start', 'Stop', 'Restart']);
+      expect(buttons.map((button) => hintOf(button))).toEqual(['Start', 'Stop', 'Restart']);
+      expect(buttons.map((button) => button.disabled)).toEqual(disabled);
+      await unmount(app);
+    },
+  );
+
+  it('reports the action of the button that is pressed', async () => {
+    const row: ServiceRow = {service: entry({state: 'unknown'}), busy: false, rowError: false, compact: true};
+    const runs: ServiceAction[] = [];
+    const onRun = (action: ServiceAction): void => {
+      runs.push(action);
+    };
+    const app = mount(ServiceIconActions, {target: host, props: {row, onRun}});
+
+    flushSync();
+
+    for (const button of host.querySelectorAll('mndw-button')) {
+      button.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+    }
+
+    expect(runs).toEqual(['start', 'stop', 'restart']);
+    await unmount(app);
+  });
+
+  it('gives the reason a protected service cannot be stopped to a focusable text, since a dimmed button takes no focus', async () => {
+    const row: ServiceRow = {service: entry({protected: true}), busy: false, rowError: false, compact: true};
+    const app = mount(ServiceIconActions, {target: host, props: {row, onRun: () => {}}});
+
+    flushSync();
+
+    const label = host.querySelector('.protected-label');
+
+    expect(label?.getAttribute('tabindex')).toBe('0');
+    expect(label?.querySelector('[aria-hidden="true"]')?.textContent?.trim()).toBe('Protected');
+    expect(label?.querySelector('.mndw-visually-hidden')?.textContent?.trim()).toBe('Protected service');
+    expect(hintOf(label)).toBe('Protected service');
+    await unmount(app);
+  });
+
+  it('shows no reason for a service that is not protected', async () => {
+    const row: ServiceRow = {service: entry(), busy: false, rowError: false, compact: true};
+    const app = mount(ServiceIconActions, {target: host, props: {row, onRun: () => {}}});
+
+    flushSync();
+
+    expect(host.querySelector('.protected-label')).toBeNull();
+    await unmount(app);
+  });
+});
+
+describe('ServiceAutostartCell in a compact row', () => {
+  it('is a responsive row named by its visible text, and the wide cell keeps the inline switch with its own name', async () => {
+    const compact: ServiceRow = {service: entry({enabledAtBoot: true}), busy: false, rowError: false, compact: true};
+    const wide: ServiceRow = {...compact, compact: false};
+    const compactApp = mount(ServiceAutostartCell, {target: host, props: {row: compact, onToggle: () => {}}});
+
+    flushSync();
+
+    const compactSwitch = host.querySelector<HTMLElement & {layout: string}>('mndw-switch');
+
+    expect(compactSwitch?.layout).toBe('responsive');
+    expect(compactSwitch?.textContent?.trim()).toBe('Autostart');
+    expect(compactSwitch?.hasAttribute('aria-label')).toBe(false);
+    await unmount(compactApp);
+
+    const wideApp = mount(ServiceAutostartCell, {target: host, props: {row: wide, onToggle: () => {}}});
+
+    flushSync();
+
+    const wideSwitch = host.querySelector<HTMLElement & {layout: string}>('mndw-switch');
+
+    expect(wideSwitch?.layout).toBe('inline');
+    expect(wideSwitch?.textContent?.trim()).toBe('');
+    expect(wideSwitch?.getAttribute('aria-label')).toBe('Disable at boot');
+    await unmount(wideApp);
   });
 });

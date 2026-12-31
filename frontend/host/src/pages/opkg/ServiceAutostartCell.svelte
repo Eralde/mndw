@@ -62,17 +62,21 @@ const onChange = (event: Event): void => {
   <span
     bind:this={wrapper}
     class="lock-reason"
+    class:row={row.compact}
     tabindex={lockReason === undefined ? undefined : 0}
   >
+    <!-- In a compact row the visible text names the switch, so it gets no aria-label that would say something else. -->
     <mndw-switch
+      layout={row.compact ? 'responsive' : 'inline'}
       checked={row.service.enabledAtBoot}
       {disabled}
-      aria-label={ariaLabel}
+      aria-label={row.compact ? undefined : ariaLabel}
       onchange={onChange}
-    ></mndw-switch>
+    >{#if row.compact}{hostT('services.autostart')}{/if}</mndw-switch>
   </span>
 </mndw-tooltip>
 
 <style>
 .lock-reason { display: inline-flex; }
+.lock-reason.row { display: flex; margin-top: var(--mndw-space-2); }
 </style>

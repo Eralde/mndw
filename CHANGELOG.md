@@ -42,6 +42,8 @@ A part with nothing in it is left out.
 - On a touch screen, the buttons in the header of a dashboard card no longer cover its border.
 - The gray dot of a state such as "Offline" or "Off" is paler in the light theme and darker in the dark one. It was the
   strongest dot on the page.
+- On a phone, each service on the Entware page has three buttons that keep their places: start, stop and restart. Those
+  that make no sense now are pale. Below them is a row "Autostart" with a switch, which had no label before.
 - Switches are larger on a touch screen, and so are the chevrons that open a row.
 - On a phone, the switches in the settings of mndw and of its cards stand at the end of the row, after the text, as in
   iOS and Android. On the settings tab of the Wi-Fi system page they stand before the title on a wide screen.
@@ -533,6 +535,7 @@ A part with nothing in it is left out.
 - The gray dot of `.mndw-badge`, `<mndw-status-dot>` and the badge cell of `<mndw-table>` is `--mndw-text-subtle` mixed
   with `--mndw-bg` instead of `--mndw-text-muted`, and the dot of a badge stands in the middle of its text. A plugin
   needs no change.
+- `<mndw-icon>` has three more icons: `play`, `square` and `rotate-cw`.
 - `<mndw-switch layout="responsive">`: on a screen of 480 px or less the text stands first and the switch at the end of
   the row; on a wider screen nothing changes. It is off by default. The class `.mndw-switch-note` marks a text under such
   a row. See [Responsive rows](https://eralde.github.io/mndw/ui/switch#responsive-rows).

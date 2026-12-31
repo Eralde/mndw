@@ -44,12 +44,13 @@ const rows = $derived.by<ServiceRow[]>(() =>
 const serviceNameRenderer = svelteCellWith<
   ServiceRow,
   unknown,
-  {onToggle: (enabled: boolean) => void},
+  {onToggle: (enabled: boolean) => void; onRun: (action: ServiceAction) => void},
   ComponentProps<typeof ServiceNameCell>
 >(
   ServiceNameCell,
   (state) => ({
     onToggle: (enabled) => void toggleBoot(state.row.service, enabled),
+    onRun: (action) => void runAction(action, state.row.service.name),
   }),
 );
 const stateRenderer = svelteCell<ServiceRow>()(ServiceStateCell);
@@ -60,7 +61,7 @@ const columns = $derived.by(() => [
   column<ServiceRow>()({
     id: 'service',
     label: hostT('services.service'),
-    width: compactLayout ? '8rem' : '10rem',
+    ...(compactLayout ? {} : {width: '10rem'}),
     renderer: serviceNameRenderer,
   }),
   column<ServiceRow>()({
@@ -385,7 +386,7 @@ onMount(() => {
         columns={columns}
         rows={rows}
         rowKey={(row: ServiceRow) => row.service.name}
-        hiddenColumns={compactLayout ? ['state', 'autostart'] : []}
+        hiddenColumns={compactLayout ? ['state', 'autostart', 'actions'] : []}
         min-width={compactLayout ? '' : '42rem'}
         columnMenu={false}
         rowLabel={(row: ServiceRow) => row.service.label}

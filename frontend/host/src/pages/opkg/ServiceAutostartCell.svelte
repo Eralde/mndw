@@ -67,7 +67,6 @@ const onChange = (event: Event): void => {
   >
     <!-- In a compact row the visible text names the switch, so it gets no aria-label that would say something else. -->
     <mndw-switch
-      layout={row.compact ? 'responsive' : 'inline'}
       checked={row.service.enabledAtBoot}
       {disabled}
       aria-label={row.compact ? undefined : ariaLabel}
@@ -78,5 +77,12 @@ const onChange = (event: Event): void => {
 
 <style>
 .lock-reason { display: inline-flex; }
-.lock-reason.row { display: flex; margin-top: var(--mndw-space-2); }
+/* The word and its switch stand in the row of the buttons, at its end, and the word comes first in every window. This
+   is a row of actions and not of a form: the kit's rule for wide windows (the switch before its text) is made for
+   forms, where every row looks the same. A narrow cell moves the pair together to a second line, still at the end.
+   The track is a documented part of the switch; its order puts it after the word without a second layout value. */
+.lock-reason.row { align-items: center; min-height: var(--mndw-target-min); margin-inline-start: auto; }
+/* At a very large text size a long word must wrap inside the cell instead of pushing the switch out of it. */
+.lock-reason.row mndw-switch { overflow-wrap: anywhere; }
+.lock-reason.row mndw-switch::part(track) { order: 1; }
 </style>

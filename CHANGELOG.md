@@ -45,7 +45,8 @@ A part with nothing in it is left out.
 - The gray dot of a state such as "Offline" or "Off" is paler in the light theme and darker in the dark one. It was the
   strongest dot on the page.
 - On a phone, each service on the Entware page has three buttons that keep their places: start, stop and restart. Those
-  that make no sense now are pale. Below them is a row "Autostart" with a switch, which had no label before.
+  that make no sense now are pale. The "Autostart" switch stands in the same row and has a label, which it did not have
+  before. "Protected" stands beside the state of the service.
 - In the list of Entware packages, the check box and the arrow of a row stand beside the name of the package.
 - The bar over the Entware packages says "updated just now" after a check for updates. It kept the warning that the list
   is old, because it took the time of the files on the package server.

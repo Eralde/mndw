@@ -42,22 +42,9 @@ const unavailable = (action: ServiceAction, guardProtected: boolean): boolean =>
       </mndw-button>
     </mndw-tooltip>
   {/each}
-  {#if row.service.protected}
-    <mndw-tooltip text={hostT('services.protected')}>
-      <!-- A disabled button takes no focus, so the reason for the two dimmed ones is a stop of its own. -->
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <span
-        class="protected-label"
-        tabindex="0"
-      ><span aria-hidden="true">{hostT('services.protected-label')}</span><span class="mndw-visually-hidden">{
-          hostT('services.protected')
-        }</span></span>
-    </mndw-tooltip>
-  {/if}
 </div>
 
 <style>
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mndw-space-2); margin-top: var(--mndw-space-2); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mndw-space-3); }
 .actions mndw-button { margin: 0; }
-.protected-label { padding: 0 0.25rem; color: var(--mndw-text-subtle); font: var(--mndw-type-caption); }
 </style>

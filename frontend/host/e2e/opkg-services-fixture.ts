@@ -14,6 +14,7 @@ const params = new URLSearchParams(location.search);
 const panel = document.getElementById('panel') as HTMLElement;
 
 panel.style.width = `${params.get('width') ?? '360'}px`;
+document.documentElement.style.fontSize = params.get('text') ?? '';
 document.documentElement.dataset.mndwDensity = params.get('density') ?? 'touch';
 
 const services = createHostServices();

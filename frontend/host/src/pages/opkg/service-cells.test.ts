@@ -102,6 +102,33 @@ describe('ServiceNameCell', () => {
     expect(host.querySelector('small')?.textContent).toBe('nginx');
     await unmount(app);
   });
+
+  it('puts the reason a service is protected on the state line, as a focusable text, since a dimmed button takes no focus', async () => {
+    const row: ServiceRow = {service: entry({protected: true}), busy: false, rowError: false, compact: true};
+    const app = mount(ServiceNameCell, {target: host, props: {row, onToggle: () => {}, onRun: () => {}}});
+
+    flushSync();
+
+    const label = host.querySelector('.compact-details .protected-label');
+
+    expect(label?.getAttribute('tabindex')).toBe('0');
+    expect(label?.querySelector('[aria-hidden="true"]')?.textContent?.trim()).toBe('Protected');
+    expect(label?.querySelector('.mndw-visually-hidden')?.textContent?.trim()).toBe('Protected service');
+    expect(hintOf(label)).toBe('Protected service');
+    expect(host.querySelector('.actions .protected-label')).toBeNull();
+    await unmount(app);
+  });
+
+  it('shows no reason for a service that is not protected', async () => {
+    const row: ServiceRow = {service: entry(), busy: false, rowError: false, compact: true};
+    const app = mount(ServiceNameCell, {target: host, props: {row, onToggle: () => {}, onRun: () => {}}});
+
+    flushSync();
+
+    expect(host.querySelector('.compact-details')).not.toBeNull();
+    expect(host.querySelector('.protected-label')).toBeNull();
+    await unmount(app);
+  });
 });
 
 describe('ServiceAutostartCell', () => {
@@ -299,35 +326,10 @@ describe('ServiceIconActions', () => {
     expect(runs).toEqual(['start', 'stop', 'restart']);
     await unmount(app);
   });
-
-  it('gives the reason a protected service cannot be stopped to a focusable text, since a dimmed button takes no focus', async () => {
-    const row: ServiceRow = {service: entry({protected: true}), busy: false, rowError: false, compact: true};
-    const app = mount(ServiceIconActions, {target: host, props: {row, onRun: () => {}}});
-
-    flushSync();
-
-    const label = host.querySelector('.protected-label');
-
-    expect(label?.getAttribute('tabindex')).toBe('0');
-    expect(label?.querySelector('[aria-hidden="true"]')?.textContent?.trim()).toBe('Protected');
-    expect(label?.querySelector('.mndw-visually-hidden')?.textContent?.trim()).toBe('Protected service');
-    expect(hintOf(label)).toBe('Protected service');
-    await unmount(app);
-  });
-
-  it('shows no reason for a service that is not protected', async () => {
-    const row: ServiceRow = {service: entry(), busy: false, rowError: false, compact: true};
-    const app = mount(ServiceIconActions, {target: host, props: {row, onRun: () => {}}});
-
-    flushSync();
-
-    expect(host.querySelector('.protected-label')).toBeNull();
-    await unmount(app);
-  });
 });
 
 describe('ServiceAutostartCell in a compact row', () => {
-  it('is a responsive row named by its visible text, and the wide cell keeps the inline switch with its own name', async () => {
+  it('is named by its visible text, and the wide cell keeps its own name', async () => {
     const compact: ServiceRow = {service: entry({enabledAtBoot: true}), busy: false, rowError: false, compact: true};
     const wide: ServiceRow = {...compact, compact: false};
     const compactApp = mount(ServiceAutostartCell, {target: host, props: {row: compact, onToggle: () => {}}});
@@ -336,7 +338,7 @@ describe('ServiceAutostartCell in a compact row', () => {
 
     const compactSwitch = host.querySelector<HTMLElement & {layout: string}>('mndw-switch');
 
-    expect(compactSwitch?.layout).toBe('responsive');
+    expect(compactSwitch?.layout).toBe('inline');
     expect(compactSwitch?.textContent?.trim()).toBe('Autostart');
     expect(compactSwitch?.hasAttribute('aria-label')).toBe(false);
     await unmount(compactApp);

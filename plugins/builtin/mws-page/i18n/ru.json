@@ -466,7 +466,16 @@
     "fast-transition": "Быстрый переход",
     "download-csv": "Скачать CSV",
     "empty": "Событий пока нет",
-    "no-match": "Нет событий выбранных типов",
+    "event-type": "Тип события",
+    "filters": "Фильтры",
+    "filters-active": "Фильтры: {count}",
+    "reset": "Сбросить",
+    "showing": "Показано {shown} из {total}",
+    "showing-short": "{shown} из {total}",
+    "types-off": "Все типы событий выключены",
+    "no-match": "Нет событий, подходящих под фильтры",
+    "show-more": "Показать ещё",
+    "move-spoken": "из «{from}» в «{to}»",
     "stream-failed": "Не удалось получить журнал переходов."
   },
   "node-actions": {

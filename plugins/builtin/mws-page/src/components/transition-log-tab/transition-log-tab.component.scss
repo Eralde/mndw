@@ -1,53 +1,87 @@
+:host {
+  display: block;
+}
+
 .transition-log-tab {
   display: grid;
-  gap: 1rem;
-  padding: 1rem 0;
+  gap: var(--mndw-space-3);
+  padding: var(--mndw-space-1) 0;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mndw-space-2);
+  align-items: center;
+}
+
+.bar-group {
+  display: flex;
+  gap: var(--mndw-space-2);
+  align-items: center;
+}
+
+// The count and the CSV button stay together at the end of the bar, also when they wrap to a second line.
+.bar-end {
+  margin-inline-start: auto;
+}
+
+.count {
+  color: var(--mndw-text-subtle);
+  font: var(--mndw-type-caption);
+  white-space: nowrap;
+}
+
+// The count is already on the page as text; this region only speaks it after a filter changes.
+.announcement {
+  position: absolute;
+  overflow: hidden;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  white-space: nowrap;
+}
+
+.panel {
+  display: grid;
+  gap: var(--mndw-space-3);
+  padding-bottom: var(--mndw-space-3);
+  border-bottom: 1px solid var(--mndw-border);
 }
 
 .filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: var(--mndw-space-3);
   align-items: end;
+
+  mndw-field {
+    flex: 0 1 13rem;
+    min-width: 0;
+  }
 }
 
-.event-filter-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  align-items: center;
-}
-
-.event-filters {
-  flex: 1 1 28rem;
+.event-types {
   min-width: 0;
+  margin: 0;
   padding: 0;
   border: 0;
+
+  legend {
+    display: block;
+    margin-bottom: var(--mndw-space-1);
+    padding: 0;
+    color: var(--mndw-text);
+    font-weight: var(--mndw-weight-semibold);
+  }
 }
 
-.event-filters legend {
-  display: block;
-  margin-bottom: var(--mndw-space-1);
-  padding: 0;
-  color: var(--mndw-text);
-  font-weight: var(--mndw-weight-semibold);
-}
-
+// A gap of at least 0.5rem keeps the touch areas of neighbours apart.
 .event-options {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
-  align-items: center;
-}
-
-/* A switch's tap area is the height of a touch target; rows of 20 px would overlap it. */
-.event-options mndw-switch {
-  min-height: var(--mndw-target-min);
-}
-
-.actions {
-  align-self: flex-end;
-  margin-left: auto;
+  gap: var(--mndw-space-2);
 }
 
 mndw-table {
@@ -55,7 +89,7 @@ mndw-table {
   min-width: 0;
 
   &::part(table) {
-    min-width: 56.25rem;
+    min-width: 100%;
   }
 
   &::part(empty) {
@@ -63,15 +97,12 @@ mndw-table {
   }
 }
 
-@media (max-width: 30rem) {
-  .event-filters {
-    flex-basis: 100%;
-  }
+.more {
+  display: flex;
+  justify-content: center;
 
-  .actions {
-    display: flex;
-    flex-basis: 100%;
-    justify-content: flex-end;
+  &:focus {
+    outline: none;
   }
 }
 
@@ -80,4 +111,14 @@ mndw-table {
   border-radius: 0.25rem;
   background: var(--mndw-danger-bg);
   color: var(--mndw-color-danger, #b42318);
+}
+
+.compact .filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--mndw-space-2) var(--mndw-space-3);
+
+  mndw-field {
+    flex: none;
+  }
 }

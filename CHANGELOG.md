@@ -43,6 +43,11 @@ A part with nothing in it is left out.
   closes with the Back button.
 - On a phone, the "Extra features active" badge beside the title of the MWS page is only a round icon, so the page starts
   higher. A screen reader still reads the full text.
+- The Transition log of the MWS page fits a phone: each event takes two lines, and nothing scrolls sideways. On every
+  screen the filters are behind one **Filters** button, which shows how many are on, and **Reset** clears them. The event
+  types are buttons with a check mark; with all of them off the list is empty, where it showed every event. The log
+  starts with the newest event, and sorting by a column works. A phone shows 200 events and adds more with **Show more**;
+  the count and the CSV file always include all of them.
 - The Ports card no longer lists a device cabled to an extender under the device's own port with the same number. Two
   devices with the same name on one port are now both listed.
 - The event log uses plain words: "Internet connection is up" instead of "WAN connected", the names of plugins instead

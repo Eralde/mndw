@@ -466,7 +466,16 @@
     "fast-transition": "Fast transition",
     "download-csv": "Download CSV",
     "empty": "No events yet",
-    "no-match": "No events of the selected types",
+    "event-type": "Event type",
+    "filters": "Filters",
+    "filters-active": "Filters: {count}",
+    "reset": "Reset",
+    "showing": "Showing {shown} of {total}",
+    "showing-short": "{shown} of {total}",
+    "types-off": "All event types are off",
+    "no-match": "No events match the filters",
+    "show-more": "Show more",
+    "move-spoken": "from {from} to {to}",
     "stream-failed": "Transition log stream failed."
   },
   "node-actions": {

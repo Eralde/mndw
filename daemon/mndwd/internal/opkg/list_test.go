@@ -10,28 +10,34 @@ import (
 	"time"
 )
 
-func TestMetadataUpdatedAtUsesNewestEntryMtime(t *testing.T) {
+func TestMetadataUpdatedAtUsesNewestEntryChangeTime(t *testing.T) {
 	dir := t.TempDir()
 	oldPath := filepath.Join(dir, "old")
 	newPath := filepath.Join(dir, "new")
+	old := time.Now().Add(-48 * time.Hour)
+	var newest time.Time
+	usesChangeTime := false
 
-	if err := os.WriteFile(oldPath, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	for _, path := range []string{oldPath, newPath} {
+		if err := os.WriteFile(path, []byte("package list"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 
-	if err := os.WriteFile(newPath, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
 
-	old := time.Unix(100, 0)
-	newer := time.Unix(200, 0)
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	if err := os.Chtimes(oldPath, old, old); err != nil {
-		t.Fatal(err)
-	}
+		changed, hasChangeTime := fileChangeTime(info)
+		usesChangeTime = usesChangeTime || hasChangeTime
 
-	if err := os.Chtimes(newPath, newer, newer); err != nil {
-		t.Fatal(err)
+		if newest.IsZero() || changed.After(newest) {
+			newest = changed.UTC()
+		}
 	}
 
 	runner := func(_ context.Context, args ...string) (string, int, error) {
@@ -48,9 +54,15 @@ func TestMetadataUpdatedAtUsesNewestEntryMtime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if result.MetadataUpdatedAt == nil || !result.MetadataUpdatedAt.Equal(newest) {
+		t.Fatalf("metadataUpdatedAt = %v, want %v", result.MetadataUpdatedAt, newest)
+	}
 
-	if result.MetadataUpdatedAt == nil || !result.MetadataUpdatedAt.Equal(newer.UTC()) {
-		t.Fatalf("metadataUpdatedAt = %v, want %v", result.MetadataUpdatedAt, newer.UTC())
+	if usesChangeTime {
+		age := time.Since(*result.MetadataUpdatedAt)
+		if age < -5*time.Second || age > 5*time.Second {
+			t.Fatalf("metadataUpdatedAt = %v, want a time close to now", result.MetadataUpdatedAt)
+		}
 	}
 }
 

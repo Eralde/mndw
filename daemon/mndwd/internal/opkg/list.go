@@ -99,7 +99,8 @@ func (m *execManager) metadataUpdatedAt() (*time.Time, error) {
 			continue
 		}
 
-		modified := info.ModTime().UTC()
+		modified, _ := fileChangeTime(info)
+		modified = modified.UTC()
 
 		if newest.IsZero() || modified.After(newest) {
 			newest = modified

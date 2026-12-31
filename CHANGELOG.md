@@ -59,6 +59,7 @@ A part with nothing in it is left out.
 - The Ports card marks every port of the internet connection, and no longer marks a port that only carries IPTV or VoIP.
 - The Internet card calls a WireGuard connection "WireGuard", and when none of its peers is connected it says "No peer
   is connected" in red, where it said "Status unknown".
+- On a phone, the buttons beside the title of a page show only their icons, so the title has room.
 - The Internet card no longer shows a running time for a connection when the device reports none.
 - In the Nodes and Clients tabs of the MWS page on a narrow screen, a short name starts next to its dot instead of in
   the middle of the row.
@@ -207,6 +208,8 @@ A part with nothing in it is left out.
 
 ### For plugin authors
 
+- On a screen of 720 px or less, page header actions with an icon show only the icon, also with `showLabel: true`. The
+  label stays the accessible name, the tooltip and the text in the menu. An action without an icon keeps its text.
 - A drag over the label of `mndw-switch`, `mndw-checkbox` or `mndw-radio` selects its text and changes nothing. A click
   and a double click work as before.
 - **Breaking:** a script that approves or denies a new plugin through mndwd must send the digest of its file: `POST

@@ -56,18 +56,26 @@ export function calculatePageHeaderMeasurement(input: PageHeaderMeasurementInput
 
 function naturalTitleWidth(title: HTMLElement): number {
   const range = title.ownerDocument.createRange();
+  const whiteSpace = title.style.whiteSpace;
 
   range.selectNodeContents(title);
+
+  // Measured on one line: the lines of a wrapped title are shorter than the title, so the actions would take the room
+  // it needs and it would stay wrapped.
+  title.style.whiteSpace = 'nowrap';
 
   const widths = typeof range.getClientRects === 'function'
     ? [...range.getClientRects()].map((rect) => rect.width)
     : [];
-
-  return widths.length > 0
+  const width = widths.length > 0
     ? Math.max(...widths)
     : typeof range.getBoundingClientRect === 'function'
     ? range.getBoundingClientRect().width
     : 0;
+
+  title.style.whiteSpace = whiteSpace;
+
+  return width;
 }
 
 function cssLengthPx(value: string, fallback: number, element: HTMLElement): number {
@@ -193,6 +201,7 @@ export function createPageHeader(options: CreatePageHeaderOptions): PageHeader {
       header,
       actionsElement,
       focusFallback: title,
+      iconOnlyAtNarrowWidth: true,
       measure: () => pageMeasurement(header, title, afterTitleSlot, actionsElement as HTMLElement),
       moreLabel: (): string => hostT('dashboard.more-actions'),
       overlay: overlayBundle.service,

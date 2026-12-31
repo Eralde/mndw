@@ -29,7 +29,11 @@ function stubButtonWidths(size: number, wide: Record<string, number> = {}): void
   });
 }
 
-function setup(measurement: HeaderActionsMeasurement | null = null, moreLabel = (): string => 'More actions') {
+function setup(
+  measurement: HeaderActionsMeasurement | null = null,
+  moreLabel = (): string => 'More actions',
+  iconOnlyAtNarrowWidth = false,
+) {
   const runtime = createOverlayRuntime();
   const header = document.createElement('div');
   const title = document.createElement('h2');
@@ -40,6 +44,7 @@ function setup(measurement: HeaderActionsMeasurement | null = null, moreLabel = 
     actionsElement,
     focusFallback: title,
     measure: () => measurement,
+    iconOnlyAtNarrowWidth,
     moreLabel,
     overlay: bundle.service,
     describe: (actionId) => `Demo action "${actionId}"`,
@@ -310,6 +315,88 @@ describe('header actions', () => {
 
     expect(button?.querySelector('mndw-icon')).toBeNull();
     expect(button?.querySelector('.mndw-header-action__label')?.textContent).toBe('Download log');
+  });
+
+  it('hides icon labels at narrow widths but keeps text-only actions labeled', () => {
+    const narrowMedia = {matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn()};
+
+    vi.stubGlobal('matchMedia', () => narrowMedia);
+
+    const {actionsElement, actions} = setup(null, (): string => 'More actions', true);
+
+    actions.setActions([
+      {id: 'refresh', icon: 'refresh-cw', label: 'Refresh', showLabel: true, onClick: vi.fn()},
+      {id: 'clear', label: 'Clear logs', showLabel: true, onClick: vi.fn()},
+    ]);
+
+    const [iconButton, textButton] = actionsElement.querySelectorAll<HTMLElement>('mndw-button');
+
+    expect(iconButton?.querySelector('.mndw-header-action__label')).toBeNull();
+    expect(iconButton?.getAttribute('aria-label')).toBe('Refresh');
+    expect(actionsElement.querySelector<MndwTooltip>('mndw-tooltip')?.text).toBe('Refresh');
+    expect(textButton?.querySelector('.mndw-header-action__label')?.textContent).toBe('Clear logs');
+    expect(textButton?.hasAttribute('aria-label')).toBe(false);
+  });
+
+  it('keeps tile action labels when narrow page-header behavior is not enabled', () => {
+    const narrowMedia = {matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn()};
+
+    vi.stubGlobal('matchMedia', () => narrowMedia);
+
+    const {actionsElement, actions} = setup();
+
+    actions.setActions([{id: 'refresh', icon: 'refresh-cw', label: 'Refresh', showLabel: true, onClick: vi.fn()}]);
+
+    expect(actionsElement.querySelector('.mndw-header-action__label')?.textContent).toBe('Refresh');
+  });
+
+  it('remeasures and keeps focus when the narrow viewport breakpoint changes', () => {
+    stubButtonWidths(28);
+
+    const listeners: (() => void)[] = [];
+    const narrowMedia = {
+      matches: true,
+      addEventListener: vi.fn((_type: string, listener: unknown) => {
+        if (typeof listener === 'function') {
+          listeners.push(listener as () => void);
+        }
+      }),
+      removeEventListener: vi.fn(),
+    };
+    const coarseMedia = {matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn()};
+
+    vi.stubGlobal(
+      'matchMedia',
+      (query: string): object => {
+        return query === '(max-width: 720px)' ? narrowMedia : coarseMedia;
+      },
+    );
+
+    const {actionsElement, actions} = setup(
+      {availablePx: 200, gapPx: 2},
+      (): string => 'More actions',
+      true,
+    );
+
+    actions.setActions([{id: 'refresh', icon: 'refresh-cw', label: 'Refresh', showLabel: true, onClick: vi.fn()}]);
+
+    const button = actionsElement.querySelector<HTMLElement>('mndw-button');
+    const widthOf = vi.spyOn(Element.prototype, 'getBoundingClientRect');
+
+    button?.focus();
+    widthOf.mockClear();
+
+    narrowMedia.matches = false;
+
+    listeners[0]?.();
+
+    expect(button?.querySelector('.mndw-header-action__label')?.textContent).toBe('Refresh');
+    expect(document.activeElement).toBe(button);
+    expect(widthOf).toHaveBeenCalled();
+
+    actions.clear();
+
+    expect(narrowMedia.removeEventListener).toHaveBeenCalledTimes(1);
   });
 
   it('marks a danger action in the button and in its menu item', () => {

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import {defineMndwUi} from '@mndw/ui';
-import {afterEach, beforeEach, describe, expect, it} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {createOverlayRuntime} from '../services/overlay/overlay-manager.svelte.js';
 import {type PageHeader, calculatePageHeaderMeasurement, createPageHeader} from './page-header.js';
 import {clearPageTitleOverride, getPageTitleOverride} from './page-title.svelte.js';
@@ -50,6 +50,7 @@ afterEach(() => {
   clearPageTitleOverride('page-a');
   clearPageTitleOverride('page-b');
   document.body.replaceChildren();
+  vi.unstubAllGlobals();
 });
 
 describe('createPageHeader', () => {
@@ -67,6 +68,47 @@ describe('createPageHeader', () => {
     expect(actions?.hidden).toBe(false);
     expect(slot.parentElement).toBe(afterTitle);
     expect(slot.className).toBe('mndw-page-frame__slot mndw-page-frame__slot--after-title');
+  });
+
+  it('uses icon-only actions for page headers at narrow widths', () => {
+    vi.stubGlobal('matchMedia', () => ({matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn()}));
+
+    const {end, pageHeader} = createHeader();
+    const mount = pageHeader.createMount('page-a');
+
+    mount.setActions([{id: 'refresh', icon: 'refresh-cw', label: 'Refresh', showLabel: true, onClick: (): void => {}}]);
+
+    const button = end.querySelector<HTMLElement>('mndw-button');
+
+    expect(button?.querySelector('.mndw-header-action__label')).toBeNull();
+    expect(button?.getAttribute('aria-label')).toBe('Refresh');
+  });
+
+  it('keeps room for the whole title on one line when the title is wrapped', async () => {
+    const {end, header, title, pageHeader} = createHeader();
+
+    // The title is 100px on one line and 50px when it wraps; the header has no room for the title and both buttons.
+    vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(() =>
+      (title.style.whiteSpace === 'nowrap' ? [{width: 100}] : [{width: 50}, {width: 50}]) as unknown as DOMRectList
+    );
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function(this: Element) {
+      return {width: this === header ? 180 : 40} as DOMRect;
+    });
+
+    const mount = pageHeader.createMount('page-a');
+
+    mount.setActions([
+      {id: 'refresh', icon: 'refresh-cw', label: 'Refresh', onClick: (): void => {}},
+      {id: 'remove', icon: 'trash', label: 'Remove', onClick: (): void => {}},
+    ]);
+
+    await vi.waitFor(() => {
+      expect([...end.querySelectorAll('mndw-button')].map((button) => button.getAttribute('aria-label')))
+        .toEqual(['More actions']);
+    });
+    expect(title.style.whiteSpace).toBe('');
+
+    vi.restoreAllMocks();
   });
 
   it('creates the end slot beside the after-title slot', () => {

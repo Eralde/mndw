@@ -26,6 +26,9 @@ you leave it out, the host draws a text button. With an icon, the label is hidde
 show it after the icon, or `showLabel: false` to keep an icon-only button. A hidden label is still the accessible name,
 tooltip, and menu text. Setting `showLabel: false` without an icon throws.
 
+At viewport widths of 720px or less, page-header actions with icons show only their icon, even when `showLabel: true`;
+their labels stay accessible and appear in tooltips and the `⋯` menu. Actions without icons keep their text.
+
 Set `danger: true` for a destructive action. The host uses the danger color both inline and in the overflow menu. A
 danger action cannot also be a toggle. Set `pressed` for a toggle and `disabled: true` to disable a button. `onClick`
 receives `{anchor}`: the button itself, or the `⋯` button when the action is in the menu. Use that anchor for a popover.

@@ -1,6 +1,7 @@
 import {MNDW_ICON_NAMES, type MndwButton, type MndwTooltip} from '@mndw/ui';
 import type {OverlayService, TileAction} from '@mndw/sdk';
 import {type TileMenuItem, createTileMenu} from '../dashboard/tile-menu.js';
+import {mobileMediaQuery} from '../layout/breakpoint.js';
 
 export interface HeaderActionsMeasurement {
   /** The header's free width for the group: the "⋯" button and the inline buttons share it. */
@@ -17,6 +18,8 @@ export interface HeaderActionsOptions {
   readonly focusFallback: HTMLElement;
   /** `null` means the header can't be measured (detached, hidden): every action stays inline. */
   readonly measure: () => HeaderActionsMeasurement | null;
+  /** Page headers can hide icon-action labels on narrow viewports; tile headers keep their requested labels. */
+  readonly iconOnlyAtNarrowWidth?: boolean;
   readonly moreLabel: () => string;
   readonly overlay: OverlayService;
   /** The start of a log line about one action, for example `Widget "x" tile action "id"`. The module adds `[mndw] `. */
@@ -104,9 +107,12 @@ function setActionButton(
   actionButton: ActionButton,
   action: TileAction,
   options: Pick<HeaderActionsOptions, 'describeUnknownIcon'>,
+  iconOnlyAtNarrowWidth = false,
 ): void {
   const {button, icon, text, tooltip} = actionButton;
-  const showLabel = action.showLabel ?? action.icon === undefined;
+  const showLabel = iconOnlyAtNarrowWidth
+    ? action.icon === undefined
+    : action.showLabel ?? action.icon === undefined;
 
   if (action.icon === undefined) {
     icon.remove();
@@ -153,6 +159,7 @@ function setActionButton(
     if (button.lastElementChild !== text) {
       button.append(text);
     }
+
     button.removeAttribute('aria-label');
 
     tooltip.text = '';
@@ -169,6 +176,7 @@ function setActionButton(
 function createActionButton(
   action: TileAction,
   options: Pick<HeaderActionsOptions, 'describe' | 'describeUnknownIcon'>,
+  iconOnlyAtNarrowWidth: boolean,
 ): ActionButton {
   const tooltip = document.createElement('mndw-tooltip');
 
@@ -186,7 +194,7 @@ function createActionButton(
   };
 
   tooltip.append(button);
-  setActionButton(actionButton, action, options);
+  setActionButton(actionButton, action, options, iconOnlyAtNarrowWidth);
 
   return actionButton;
 }
@@ -230,8 +238,12 @@ export function createHeaderActions(options: HeaderActionsOptions): HeaderAction
   const resizeObserver = typeof ResizeObserver === 'undefined'
     ? null
     : new ResizeObserver((): void => resizeHandler());
+  const narrowWidth = options.iconOnlyAtNarrowWidth === true && typeof window.matchMedia === 'function'
+    ? mobileMediaQuery()
+    : null;
   // A coarse pointer makes the icon buttons larger, which no `setActions` call announces.
   const coarsePointer = typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)') : null;
+  let iconOnlyAtNarrowWidth = options.iconOnlyAtNarrowWidth === true && narrowWidth?.matches === true;
   let morePx = 0;
   let widthsStale = true;
   let watching = false;
@@ -241,6 +253,7 @@ export function createHeaderActions(options: HeaderActionsOptions): HeaderAction
 
     resizeHandler();
   };
+  const onNarrowWidthChange = (): void => resizeHandler();
 
   const watch = (on: boolean): void => {
     if (on === watching) {
@@ -251,8 +264,10 @@ export function createHeaderActions(options: HeaderActionsOptions): HeaderAction
 
     if (on) {
       coarsePointer?.addEventListener('change', onPointerChange);
+      narrowWidth?.addEventListener('change', onNarrowWidthChange);
     } else {
       coarsePointer?.removeEventListener('change', onPointerChange);
+      narrowWidth?.removeEventListener('change', onNarrowWidthChange);
     }
   };
 
@@ -385,10 +400,30 @@ export function createHeaderActions(options: HeaderActionsOptions): HeaderAction
     return inlineCount;
   };
 
+  const syncIconOnlyMode = (): void => {
+    const nextMode = options.iconOnlyAtNarrowWidth === true && narrowWidth?.matches === true;
+
+    if (nextMode === iconOnlyAtNarrowWidth) {
+      return;
+    }
+
+    iconOnlyAtNarrowWidth = nextMode;
+
+    for (const actionButton of buttons.values()) {
+      setActionButton(actionButton, actionButton.action, options, iconOnlyAtNarrowWidth);
+    }
+
+    widthsStale = true;
+    remeasureQueued = false;
+  };
+
   resizeHandler = (): void => {
     const focusedAction = [...buttons.values()].find(({button}) => button === document.activeElement);
     const focusedMore = moreButton === document.activeElement;
     const menuHadFocus = menu.containsFocus();
+
+    syncIconOnlyMode();
+
     const inlineCount = renderActions();
 
     if (menuHadFocus && overflowActions.length === 0) {
@@ -419,6 +454,8 @@ export function createHeaderActions(options: HeaderActionsOptions): HeaderAction
         return;
       }
 
+      syncIconOnlyMode();
+
       const focusedButton = [...buttons.entries()].find(([, item]) => item.button === document.activeElement);
       const focusedMore = moreButton === document.activeElement;
       const menuHadFocus = menu.containsFocus();
@@ -427,9 +464,9 @@ export function createHeaderActions(options: HeaderActionsOptions): HeaderAction
 
       for (const action of actions) {
         const existing = buttons.get(action.id);
-        const actionButton = existing ?? createActionButton(action, options);
+        const actionButton = existing ?? createActionButton(action, options, iconOnlyAtNarrowWidth);
 
-        setActionButton(actionButton, action, options);
+        setActionButton(actionButton, action, options, iconOnlyAtNarrowWidth);
         nextButtons.set(action.id, actionButton);
       }
 

@@ -340,9 +340,12 @@ h4 {
     --mndw-item-icon-size: 1.25rem;
 
     position: fixed;
-    inset: var(--mndw-header-height) auto 0 0;
+    inset: var(--mndw-header-height) 0 0;
     z-index: 89;
-    width: 100%;
+
+    /* Full width by the inset, not by `100%`: the browser animates `100%` to the desktop width when a phone is turned,
+       and the page beside the menu starts that animation with no width at all. `auto` changes at once. */
+    width: auto;
     padding: 0.5rem 0;
     border-right: 0;
     transition: transform 0.2s ease;
@@ -351,7 +354,7 @@ h4 {
 
   .mndw-sidebar.mobile-collapsed {
     overflow: hidden;
-    width: 100%;
+    width: auto;
     padding: 0.5rem 0;
     transform: translateX(-100%);
   }

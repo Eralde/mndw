@@ -20,6 +20,8 @@ A part with nothing in it is left out.
   is cut with "…" and shows in full when you hover, tap or focus it; it no longer makes the header taller.
 - On a phone, the header stays in place when you pull the page past its edge in Safari on an iPhone, as the side menu
   already did.
+- On a phone, the language list in the header shows "English" and "Русский" instead of "EN" and "RU". The button itself
+  keeps the short form, so that more of the device name fits.
 - The Clients card reads the device's client list through the same shared read as the MWS page. On an extender it no
   longer sends a command the device does not support; one broken row no longer empties the table; an online Wi-Fi
   client shows as online instead of unavailable; a link the device does not describe shows as unknown. The smallest

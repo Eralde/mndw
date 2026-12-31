@@ -199,32 +199,7 @@ describe('Header locale controls', () => {
     }
   });
 
-  it('shows the short codes on a phone, where the header has no room for names, and keeps the accessible name', () => {
-    stubMobileViewport();
-
-    const services = createHostServices();
-    const target = document.createElement('div');
-
-    document.body.appendChild(target);
-
-    const component = mount(Header, {target, context: createHostServicesContext(services)});
-
-    try {
-      flushSync();
-
-      expect([...target.querySelectorAll('mndw-option')].map((option) => option.textContent?.trim())).toEqual([
-        'EN',
-        'RU',
-      ]);
-      expect(target.querySelector<HTMLElement & {label: string}>('.mndw-header__locale-select')?.label).toBe(
-        'Language',
-      );
-    } finally {
-      void unmount(component);
-    }
-  });
-
-  it('switches between names and codes when the window crosses the phone breakpoint', async () => {
+  it('on a phone the language control shows its code and describes itself by the full language name', () => {
     const viewport = stubMobileViewport(false);
     const services = createHostServices();
     const target = document.createElement('div');
@@ -232,33 +207,37 @@ describe('Header locale controls', () => {
     document.body.appendChild(target);
 
     const component = mount(Header, {target, context: createHostServicesContext(services)});
-    const optionTexts = (): Array<string | undefined> =>
-      [...target.querySelectorAll('mndw-option')].map((option) => option.textContent?.trim());
-    // What the closed control shows, which is rebuilt from the options when their text changes.
-    const triggerText = async (): Promise<string | undefined> => {
-      const select = target.querySelector<HTMLElement & {updateComplete: Promise<unknown>}>(
-        '.mndw-header__locale-select',
-      );
+    const select = (): HTMLElement & {label: string} => {
+      const found = target.querySelector<HTMLElement & {label: string}>('.mndw-header__locale-select');
 
-      await select?.updateComplete;
+      if (found === null) {
+        throw new Error('locale select not rendered');
+      }
 
-      return select?.shadowRoot?.querySelector('[part="value"]')?.textContent?.trim();
+      return found;
     };
 
     try {
       flushSync();
-      expect(optionTexts()).toEqual(['English', 'Русский']);
-      expect(await triggerText()).toBe('English');
+      expect(select().classList.contains('mndw-header__locale-select--code')).toBe(false);
+      expect(select().hasAttribute('aria-description')).toBe(false);
 
       viewport.setMobile(true);
       flushSync();
-      expect(optionTexts()).toEqual(['EN', 'RU']);
-      await vi.waitFor(async () => expect(await triggerText()).toBe('EN'));
+      expect(select().classList.contains('mndw-header__locale-select--code')).toBe(true);
+      expect(select().style.getPropertyValue('--mndw-locale-code')).toBe('"EN"');
+      expect(select().getAttribute('aria-description')).toBe('English');
+      expect(select().hasAttribute('aria-label')).toBe(false);
+      expect(select().label).toBe('Language');
+      expect([...target.querySelectorAll('mndw-option')].map((option) => option.textContent?.trim())).toEqual([
+        'English',
+        'Русский',
+      ]);
 
       viewport.setMobile(false);
       flushSync();
-      expect(optionTexts()).toEqual(['English', 'Русский']);
-      await vi.waitFor(async () => expect(await triggerText()).toBe('English'));
+      expect(select().classList.contains('mndw-header__locale-select--code')).toBe(false);
+      expect(select().hasAttribute('aria-description')).toBe(false);
     } finally {
       void unmount(component);
     }

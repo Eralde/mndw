@@ -216,6 +216,20 @@ h4 {
   width: max-content;
 }
 
+/* The header of a phone has no room for a name: the closed control shows the code and the list keeps the full names.
+   The text of the selected option is hidden and the code is drawn after it. */
+.mndw-header__locale-select--code::part(value) {
+  display: flex;
+  align-items: center;
+  font-size: 0;
+}
+
+.mndw-header__locale-select--code::part(value)::after {
+  content: var(--mndw-locale-code);
+  font: var(--mndw-type-body);
+  font-weight: inherit;
+}
+
 .mndw-header__logout {
   display: inline-block;
 }

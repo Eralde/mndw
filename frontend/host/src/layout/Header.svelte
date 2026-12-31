@@ -19,6 +19,18 @@ let nextThemePreference = $state(services.theme.getNextThemePreference());
 // keyboard focus, so the hint also opens by keyboard and by tap.
 let deviceNameTruncated = $state(false);
 
+// The language names of the list. On a phone the closed control shows the code instead; see `.mndw-header__locale-select--code`.
+const LOCALE_NAME_KEYS: Record<string, string> = {en: 'settings.language.english', ru: 'settings.language.russian'};
+const localeCode = $derived(appState.locale.slice(0, 2).toUpperCase());
+// A code alone says little to a screen reader, so the full name of the language in use is the description. The name
+// stays "Language", which is also the title of the sheet the select opens. The select forwards `aria-description` to
+// its trigger, but its attribute types do not list it, hence the spread.
+const localeDescription = $derived.by(() => {
+  const key = LOCALE_NAME_KEYS[appState.locale];
+
+  return isMobile && key !== undefined ? {'aria-description': hostT(key)} : {};
+});
+
 // The tooltip and icon name the step a click takes, which depends on the OS theme too (see getNextThemePreference).
 const nextThemeTitle = $derived(hostT(`nav.${nextThemePreference}-theme`));
 // Back to System changes nothing on the page, so that step keeps the icon of the applied theme.
@@ -144,14 +156,17 @@ async function handleLogout(): Promise<void> {
   <div class="mndw-header__right">
     <mndw-select
       class="mndw-header__locale-select"
+      class:mndw-header__locale-select--code={isMobile}
+      style:--mndw-locale-code={`"${localeCode}"`}
       label={hostT('nav.language')}
+      {...localeDescription}
       value={appState.locale}
       aria-busy={appState.localeSwitchPending}
       onchange={handleLocaleChange}
     >
-      <!-- The same names Settings uses, each in its own language; codes only where the header has no room. -->
-      <mndw-option value="en">{isMobile ? 'EN' : hostT('settings.language.english')}</mndw-option>
-      <mndw-option value="ru">{isMobile ? 'RU' : hostT('settings.language.russian')}</mndw-option>
+      <!-- The same names Settings uses, each in its own language. -->
+      <mndw-option value="en">{hostT('settings.language.english')}</mndw-option>
+      <mndw-option value="ru">{hostT('settings.language.russian')}</mndw-option>
     </mndw-select>
     <mndw-tooltip text={nextThemeTitle}>
       <mndw-button

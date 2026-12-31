@@ -134,3 +134,41 @@ test('the focus outline of a cut-off name is not clipped by its cell', async ({p
   expect(report.outline).not.toBe('0px (none)');
   expect(report.clippedBy).toEqual([]);
 });
+
+test.describe('the language control on a phone', () => {
+  test.use({viewport: {width: 375, height: 667}, hasTouch: true, isMobile: true});
+
+  test('on a phone the language control shows its code, describes itself by the language and lists the names', async ({page}) => {
+    const select = page.locator('.mndw-header__locale-select');
+    const value = select.locator('[part="value"]');
+    const trigger = page.getByRole('button', {name: 'Language', exact: true});
+
+    await expect(trigger).toBeVisible();
+    await expect(trigger).toHaveAccessibleDescription('English');
+    await expect(value).toHaveCSS('font-size', '0px');
+
+    const code = await value.evaluate((element) => getComputedStyle(element, '::after').content);
+    const closedWidth = (await value.boundingBox())?.width ?? 0;
+
+    expect(code).toBe('"EN"');
+
+    await select.click();
+
+    const english = page.getByRole('option', {name: 'English'});
+
+    await expect(english).toBeVisible();
+    await expect(page.getByRole('option', {name: 'Русский'})).toBeVisible();
+
+    // The sheet is titled with the plain name of the control, not with the language in use.
+    const sheet = page.getByRole('dialog', {name: 'Language', exact: true});
+
+    await expect(sheet).toBeVisible();
+    await expect(sheet).not.toContainText('Language:');
+
+    const listedLabel = english.locator('span').first();
+    const listedBox = await listedLabel.boundingBox();
+    const listedWidth = listedBox?.width ?? 0;
+
+    expect(listedWidth).toBeGreaterThan(closedWidth);
+  });
+});

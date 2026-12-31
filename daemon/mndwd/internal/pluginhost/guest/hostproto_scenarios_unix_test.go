@@ -176,6 +176,7 @@ var replayScenarios = map[string]replayScenario{
 		fakeClock:         true,
 		events:            true,
 		eventCapabilities: []string{"events:wan"},
+		eventScenario:     `{"ring":[{"id":"01J5KZ00000000000000000000","ts":1725552000123,"topic":"wan.connected","source":"hook","payload":{"interface":"ppp0","address":"192.0.2.1","mask":"255.255.255.0","gateway":"192.0.2.254"}},{"id":"01J5KZ00000000000000000001","ts":1725552001123,"topic":"wan.connected","source":"hook","payload":{"interface":"ppp0","address":"192.0.2.1","mask":"255.255.255.0","gateway":"192.0.2.254","future":true}}]}`,
 	},
 	"events-publish": {
 		fakeClock: true,

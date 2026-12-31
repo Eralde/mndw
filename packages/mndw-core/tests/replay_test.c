@@ -303,7 +303,9 @@ static void events_publish(void) {
         id == 3);
   guest(4);
   host(5);
-  CHECK(str_is(expect_result(3, MNDW_E_BAD_REQUEST).message, "bad_request: invalid publish message"));
+  CHECK(str_is(expect_result(3, MNDW_E_BAD_REQUEST).message,
+               "bad_request: key must contain 1 to 64 lowercase ASCII letters and digits, start with a letter, and use "
+               "single '.', '_' or '-' separators"));
 
   CHECK(mndw_core_events_publish(test_core, MNDW_LIT("backup.failed"), MNDW_LIT("error"),
                                  MNDW_LIT("Backup failed: disk not found"), NULL, 0, 0, &id) == MNDW_OK &&

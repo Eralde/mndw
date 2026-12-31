@@ -157,7 +157,7 @@ suite "Nim SDK shared-core protocol probe":
     check invalid.isSome and invalid.get.kind == CoreEventCallResult
     if invalid.isSome:
       check invalid.get.code == CoreStatusBadRequest
-      check invalid.get.message == "bad_request: invalid publish message"
+      check invalid.get.message == "bad_request: key must contain 1 to 64 lowercase ASCII letters and digits, start with a letter, and use single '.', '_' or '-' separators"
 
     discard core.eventsPublish("backup.failed", "error", "Backup failed: disk not found", @[], 4)
     check core.takeOutput() == @[guestFrames[3]]

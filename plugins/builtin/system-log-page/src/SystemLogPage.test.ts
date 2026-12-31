@@ -296,6 +296,7 @@ describe('SystemLogPage lifecycle', () => {
     expect(viewport?.getAttribute('role')).toBe('region');
     expect(viewport?.shadowRoot?.querySelector<HTMLElement>('.layer')?.hidden).toBe(false);
     expect(viewport?.querySelector(':scope > .system-log-page__rows')).not.toBeNull();
+    expect(viewport?.style.getPropertyValue('overscroll-behavior')).toBe('contain');
 
     const scrollTo = vi.fn();
     let scrollTop = 32;
@@ -403,6 +404,48 @@ describe('SystemLogPage lifecycle', () => {
     await unmount(app);
 
     vi.unstubAllGlobals();
+  });
+
+  it.each(['touchend', 'touchcancel'])('keeps the log still under a finger and follows again on %s', async (ending) => {
+    host = document.createElement('div');
+
+    document.body.appendChild(host);
+
+    const stream$ = new Subject<NormalizedLogRecord[]>();
+    const api: SystemLogApi = {
+      showLogOnce: () => of([]),
+      startLogStream: () => ({process: process().value, data$: stream$.asObservable()}),
+      clearLog: () => of({}),
+    };
+    const {app} = mountLogPage(host, api);
+
+    flushSync();
+
+    const viewport = host.querySelector<HTMLElement>('[data-log-viewport]');
+    const scrollTo = vi.fn();
+
+    Object.defineProperties(
+      viewport,
+      {
+        scrollTop: {configurable: true, value: 32},
+        clientHeight: {configurable: true, value: 68},
+        scrollHeight: {configurable: true, value: 100},
+        scrollTo: {configurable: true, value: scrollTo},
+      },
+    );
+
+    viewport?.dispatchEvent(new Event('touchstart', {bubbles: true}));
+    stream$.next([record(1)]);
+    await settled();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    viewport?.dispatchEvent(new Event(ending, {bubbles: true}));
+
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({top: 100});
+
+    await unmount(app);
   });
 
   it('clears local state only after confirmation and successful RCI response', async () => {

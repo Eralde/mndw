@@ -12,7 +12,7 @@ import LogRow from './LogRow.svelte';
 import {createLogReconciler} from './log-reconciler';
 import {type LogConnectionState, createLogConnectionController} from './log-connection';
 import {type DownloadBrowser, downloadLog} from './log-download';
-import {isNearBottom, readScrollMetrics} from './log-scroll';
+import {LogFollower} from './log-scroll';
 import type {SystemLogApi} from './system-log-api';
 import type {NormalizedLogRecord} from './log-types';
 
@@ -43,7 +43,7 @@ let downloadError = $state('');
 let loading = $state(true);
 let filterState = $state<FilterState>({query: '', levels: new SvelteSet(ALL_LOG_LEVELS)});
 let logViewport = $state<HTMLElement | undefined>(undefined);
-let shouldStickToBottom = $state(true);
+const follower = new LogFollower(() => logViewport);
 let reconciler: ReturnType<typeof createLogReconciler> | undefined;
 let connection: ReturnType<typeof createLogConnectionController> | undefined;
 const filteredRecords = $derived(filterRecords(records, filterState));
@@ -79,43 +79,24 @@ $effect(() => {
     return;
   }
 
-  const viewport = logViewport;
-  const observer = new ResizeObserver(() => {
-    if (shouldStickToBottom) {
-      viewport.scrollTo({top: viewport.scrollHeight});
-    }
-  });
+  const observer = new ResizeObserver(() => follower.follow());
 
-  observer.observe(viewport);
+  observer.observe(logViewport);
 
   return () => observer.disconnect();
 });
-
-function updateStickiness(): void {
-  if (logViewport) {
-    shouldStickToBottom = isNearBottom(readScrollMetrics(logViewport));
-  }
-}
 
 function mergeBatch(
   reconciler: ReturnType<typeof createLogReconciler>,
   batch: NormalizedLogRecord[],
   source: 'snapshot' | 'stream',
 ): void {
-  const wasNearBottom = logViewport
-    ? isNearBottom(readScrollMetrics(logViewport))
-    : true;
-  shouldStickToBottom = wasNearBottom;
+  follower.beforeMerge();
+
   records = reconciler.merge(batch, source);
   loading = false;
 
-  if (shouldStickToBottom) {
-    void tick().then(() => {
-      if (logViewport) {
-        logViewport.scrollTo({top: logViewport.scrollHeight});
-      }
-    });
-  }
+  void tick().then(() => follower.follow());
 }
 
 function browserDownload(): DownloadBrowser {
@@ -309,15 +290,19 @@ onMount(() => {
     <p class="system-log-page__status">{t('status.loading')}</p>
   {/if}
 
-  <!-- The viewport itself scrolls natively (binding, stickiness and focus stay its own); only its bar is drawn. -->
+  <!-- The viewport itself scrolls natively (binding, stickiness and focus stay its own); only its bar is drawn. The log
+       opens at its end, so a pull there must not be handed on to the page behind it (`contain`). -->
   <div
     class="system-log-page__viewport"
     data-log-viewport
     role="region"
     aria-label={t('aria.entries')}
     bind:this={logViewport}
-    onscroll={updateStickiness}
-    {@attach scrollbar()}
+    onscroll={() => follower.onScroll()}
+    ontouchstart={() => follower.touchStart()}
+    ontouchend={() => follower.touchEnd()}
+    ontouchcancel={() => follower.touchEnd()}
+    {@attach scrollbar({overscroll: 'contain'})}
   >
     <div class="system-log-page__rows">
       {#if filteredRecords.length === 0 && !loading}

@@ -113,6 +113,21 @@ export class MndwSelect extends LitElement {
       flex-shrink: 0;
       color: var(--mndw-text-subtle);
     }
+
+    /* The icon turns, not the indicator box: the box is a line tall and the icon sits off its center. */
+    .indicator mndw-icon {
+      transition: transform var(--mndw-duration-fast) var(--mndw-easing);
+    }
+
+    [part='trigger'][aria-expanded='true'] .indicator mndw-icon {
+      transform: rotate(180deg);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .indicator mndw-icon {
+        transition: none;
+      }
+    }
   `;
 
   declare public size: MndwControlSize;

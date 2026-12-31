@@ -389,6 +389,19 @@ test('forwards panel classes from select host to the overlay layer', async ({pag
   await page.keyboard.press('Escape');
 });
 
+test('turns the select chevron up while open and down again once closed', async ({page}) => {
+  const trigger = page.locator('#select [part="trigger"]');
+  const chevron = page.locator('#select [part="indicator"] mndw-icon');
+
+  await expect(chevron).toHaveCSS('transform', 'none');
+
+  await trigger.click();
+  await expect(chevron).toHaveCSS('transform', 'matrix(-1, 0, 0, -1, 0, 0)');
+
+  await page.keyboard.press('Escape');
+  await expect(chevron).toHaveCSS('transform', 'none');
+});
+
 test('updates effective disabled state when fieldset disabled toggles', async ({page}) => {
   await page.locator('#fieldset').evaluate((element) => element.setAttribute('disabled', ''));
   await page.locator('#secondary-fieldset').evaluate((element) => element.setAttribute('disabled', ''));

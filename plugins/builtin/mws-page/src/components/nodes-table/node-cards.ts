@@ -42,11 +42,11 @@ function urgency(row: NodeRow): number {
 
 export function orderNodeRows(rows: NodeRow[], order: NodeOrder): NodeRow[] {
   if (order === 'name') {
-    return sortNodeRows(rows, 'name', 'asc');
+    return sortNodeRows(rows, 'name');
   }
 
   if (order === 'clients') {
-    return sortNodeRows(rows, 'clients', 'desc');
+    return sortNodeRows(rows, 'clients');
   }
 
   if (order === 'problems') {

@@ -11,9 +11,6 @@ export interface NodeRow {
   hints: readonly ParentHint[];
 }
 
-export type NodeSortKey = 'name' | 'alert' | 'clients' | 'uptime' | 'ip' | 'via' | 'firmware';
-export type NodeSortDir = 'asc' | 'desc';
-
 type Ipv4 = readonly [number, number, number, number];
 
 const NO_ALERTS: readonly NodeAlert[] = [];
@@ -50,35 +47,6 @@ export function filterNodeRows(rows: NodeRow[], query: string): NodeRow[] {
   return rows.filter((row) => {
     return normalizedQuery === '' || row.node.name.toLowerCase().includes(normalizedQuery);
   });
-}
-
-export function reconcileNodeRows(
-  previous: NodeRow[],
-  next: NodeRow[],
-  query: string,
-): NodeRow[] {
-  const nextById = new Map(next.map((row) => [row.id, row]));
-  const visibleNext = filterNodeRows(next, query);
-  const visibleIds = new Set(visibleNext.map((row) => row.id));
-  const result: NodeRow[] = [];
-  const retainedIds = new Set<string>();
-
-  for (const row of previous) {
-    const replacement = nextById.get(row.id);
-
-    if (replacement !== undefined && visibleIds.has(row.id)) {
-      result.push(replacement);
-      retainedIds.add(row.id);
-    }
-  }
-
-  for (const row of visibleNext) {
-    if (!retainedIds.has(row.id)) {
-      result.push(row);
-    }
-  }
-
-  return result;
 }
 
 function compareText(left: string, right: string): number {
@@ -132,69 +100,11 @@ export function compareIpStrings(left: string, right: string): number {
   return compareIpv4(leftIpv4, rightIpv4);
 }
 
-function sortValue(row: NodeRow, key: NodeSortKey): string | number | Ipv4 | null {
-  if (key === 'name') {
-    return row.node.name;
-  }
-
-  if (key === 'alert') {
-    return row.alerts.length + row.hints.length;
-  }
-
-  if (key === 'clients') {
-    return row.node.clients.length;
-  }
-
-  if (key === 'uptime') {
-    return row.node.system?.uptime ?? null;
-  }
-
-  if (key === 'ip') {
-    return parseIpv4(row.node.ip);
-  }
-
-  if (key === 'via') {
-    return row.node.parent?.node.name ?? null;
-  }
-
-  return row.node.fw;
-}
-
-function compareSortValues(
-  left: string | number | Ipv4,
-  right: string | number | Ipv4,
-): number {
-  if (typeof left === 'string' && typeof right === 'string') {
-    return compareText(left, right);
-  }
-
-  if (typeof left === 'number' && typeof right === 'number') {
-    return compareNumbers(left, right);
-  }
-
-  return compareIpv4(left as Ipv4, right as Ipv4);
-}
-
-export function sortNodeRows(rows: NodeRow[], key: NodeSortKey, dir: NodeSortDir): NodeRow[] {
-  const direction = dir === 'asc' ? 1 : -1;
-
-  return rows
-    .map((row, index) => ({row, index}))
-    .sort((left, right) => {
-      const leftValue = sortValue(left.row, key);
-      const rightValue = sortValue(right.row, key);
-
-      if (leftValue === null || rightValue === null) {
-        if (leftValue === null && rightValue === null) {
-          return left.index - right.index;
-        }
-
-        return leftValue === null ? 1 : -1;
-      }
-
-      const comparison = compareSortValues(leftValue, rightValue);
-
-      return comparison === 0 ? left.index - right.index : comparison * direction;
-    })
-    .map(({row}) => row);
+/** By name from A, or by the number of clients from the most. Equal rows keep the order they had. */
+export function sortNodeRows(rows: NodeRow[], key: 'name' | 'clients'): NodeRow[] {
+  return [...rows].sort((left, right) => {
+    return key === 'name'
+      ? compareText(left.node.name, right.node.name)
+      : right.node.clients.length - left.node.clients.length;
+  });
 }

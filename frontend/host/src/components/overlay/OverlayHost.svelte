@@ -105,9 +105,40 @@ function handleKeydown(event: KeyboardEvent): void {
   }
 }
 
+// A window with a backdrop closes on the click of a tap that began on the backdrop, not on the press. A touch is
+// followed by mouse events and a click at the spot of the finger; if the backdrop were gone by then they would reach
+// the page behind it. The click lands on the backdrop only when the press and the release were both on it, so a
+// press that began or ended inside the window never closes it.
+let armed: OverlayLayerView | null = null;
+
+function isBackdropOf(layer: OverlayLayerView, path: EventTarget[]): boolean {
+  return path.some((node) => node instanceof HTMLElement && node.dataset.backdropOf === String(layer.id));
+}
+
+// The listener sits on the element itself: iOS sends no click to a div that only an ancestor listens for.
+function dismissOnClick(layer: OverlayLayerView) {
+  return (node: HTMLElement) => {
+    const onClick = (): void => {
+      if (armed === layer) {
+        armed = null;
+
+        layer.closeWithReason('outside-click');
+      }
+    };
+
+    node.addEventListener('click', onClick);
+
+    return () => {
+      node.removeEventListener('click', onClick);
+    };
+  };
+}
+
 // Outside-click is evaluated from the top down; a dismissal does not fall through.
-function handlePointerDown(event: MouseEvent): void {
+function handlePointerDown(event: PointerEvent): void {
   const path = event.composedPath();
+
+  armed = null;
 
   for (let i = layers.length - 1; i >= 0; i--) {
     const layer = layers[i];
@@ -120,6 +151,12 @@ function handlePointerDown(event: MouseEvent): void {
     }
 
     if (layer.closeOnOutsideClick) {
+      if (isBackdropOf(layer, path)) {
+        armed = layer;
+
+        return;
+      }
+
       layer.closeWithReason('outside-click');
 
       return;
@@ -160,6 +197,8 @@ $effect(() => {
       <div
         class="mndw-overlay-backdrop"
         aria-hidden="true"
+        data-backdrop-of={layer.id}
+        {@attach dismissOnClick(layer)}
       >
       </div>
     {/if}

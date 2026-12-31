@@ -22,6 +22,8 @@ A part with nothing in it is left out.
   already did.
 - On a phone, the language list in the header shows "English" and "Русский" instead of "EN" and "RU". The button itself
   keeps the short form, so that more of the device name fits.
+- On a phone, a tap outside an open window only closes it. Before, the same tap also pressed the button behind it, for
+  example the one that changes the theme or signs you out.
 - The Clients card reads the device's client list through the same shared read as the MWS page. On an extender it no
   longer sends a command the device does not support; one broken row no longer empties the table; an online Wi-Fi
   client shows as online instead of unavailable; a link the device does not describe shows as unknown. The smallest
@@ -262,6 +264,9 @@ A part with nothing in it is left out.
 - **Breaking:** a script that approves or denies a new plugin through mndwd must send the digest of its file: `POST
   /api/mgmt/approve` and `/api/mgmt/deny` take `{"name", "install"}`, where `install` is the `installDigest` from the
   answer of the upload or from the plugin list. Without it the answer is 409.
+- A modal or a drawer that closes on an outside click now closes when the button or the finger is released, not when it
+  is pressed, and only if the press began outside as well. A right or middle click there no longer closes it. Popovers
+  work as before.
 - `align: 'end'` and `align: 'center'` on a column of `mndw-table` move the heading of a sortable column too; it stayed at
   the start before. In an `end` column the sort arrow stands before the label.
 - `mndw zip` ends with a line that says where the archive goes: "To install: in mndw, open Settings → Plugins → Add

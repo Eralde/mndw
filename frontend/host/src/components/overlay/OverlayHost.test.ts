@@ -376,7 +376,7 @@ describe('OverlayHost', () => {
     dispose();
   });
 
-  it('closes a bottom drawer from its backdrop', async () => {
+  it('closes a bottom drawer from the click of a tap that began on its backdrop, not from the press', async () => {
     const {root, layer, dispose} = await bottomDrawer();
     const backdrop = root.querySelector('.mndw-overlay-backdrop');
 
@@ -385,8 +385,35 @@ describe('OverlayHost', () => {
     }
 
     backdrop.dispatchEvent(new MouseEvent('pointerdown', {bubbles: true, composed: true}));
+    await Promise.resolve();
+
+    expect(layer.isOpen).toBe(true);
+
+    backdrop.dispatchEvent(new MouseEvent('click', {bubbles: true, composed: true}));
 
     await expect(layer.closed).resolves.toMatchObject({reason: 'outside-click'});
+    dispose();
+  });
+
+  it('does not close a drawer from a click on its backdrop that follows a press inside the window', async () => {
+    const {root, layer, dispose} = await bottomDrawer();
+    const backdrop = root.querySelector('.mndw-overlay-backdrop');
+    const inside = root.querySelector('[role="dialog"]');
+
+    if (!backdrop || !inside) {
+      throw new Error('missing overlay parts');
+    }
+
+    backdrop.dispatchEvent(new MouseEvent('pointerdown', {bubbles: true, composed: true}));
+    inside.dispatchEvent(new MouseEvent('pointerdown', {bubbles: true, composed: true}));
+    backdrop.dispatchEvent(new MouseEvent('click', {bubbles: true, composed: true}));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(layer.isOpen).toBe(true);
+
+    layer.close();
+    await layer.closed;
     dispose();
   });
 
@@ -446,6 +473,7 @@ describe('OverlayHost', () => {
     const backdrops = harness.root.querySelectorAll('.mndw-overlay-backdrop');
 
     backdrops.item(1)?.dispatchEvent(new MouseEvent('pointerdown', {bubbles: true, composed: true}));
+    backdrops.item(1)?.dispatchEvent(new MouseEvent('click', {bubbles: true, composed: true}));
     await drawer.closed;
     expect(modal.isOpen).toBe(true);
     expect(document.body.style.overflow).toBe('hidden');

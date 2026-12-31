@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Overlay backdrop browser fixture</title>
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+
+      #page {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 8px;
+      }
+
+      #bar {
+        display: flex;
+        gap: 8px;
+      }
+
+      #page button,
+      #page input {
+        min-height: 44px;
+        min-width: 44px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="page">
+      <div id="bar">
+        <button id="menu" type="button">Menu</button>
+        <button id="theme" type="button">Theme</button>
+        <button id="logout" type="button">Sign out</button>
+      </div>
+      <input id="field" type="text" />
+      <button id="bottom" type="button" style="position: fixed; left: 50%; bottom: 16px">Bottom</button>
+    </div>
+    <script type="module" src="/overlay-backdrop-fixture.ts"></script>
+  </body>
+</html>

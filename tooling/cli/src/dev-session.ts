@@ -162,9 +162,13 @@ export function buildDevDaemonArgs(config: DevSessionConfig): string[] {
   return args;
 }
 
-/** Arguments after the script name reach the script's last command, `vite`. */
+/**
+ * Arguments after the script name reach the script's last command, `vite`. The host listens on 127.0.0.1 like the
+ * daemon and the prebuilt host do: Vite's default `localhost` is `::1` alone on a machine that lists it first, and
+ * then `http://127.0.0.1:<port>` is refused while browsers still reach `http://localhost:<port>`.
+ */
 export function buildDevHostArgs(config: DevSessionConfig): string[] {
-  const args = ['--filter', '@mndw/host', 'dev'];
+  const args = ['--filter', '@mndw/host', 'dev', '--host', '127.0.0.1'];
 
   if (config.uiPort !== undefined) {
     args.push('--port', String(config.uiPort), '--strictPort');

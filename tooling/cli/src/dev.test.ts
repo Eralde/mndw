@@ -951,7 +951,7 @@ describe('runDev', () => {
     expect(h.spawn).toHaveBeenNthCalledWith(
       2,
       'pnpm',
-      ['--filter', '@mndw/host', 'dev'],
+      ['--filter', '@mndw/host', 'dev', '--host', '127.0.0.1'],
       expect.objectContaining({
         env: expect.objectContaining({
           MNDW_SANDBOX_PLUGIN: expect.stringContaining('sample-page'),
@@ -1037,7 +1037,16 @@ describe('runDev', () => {
     const {dev} = await startDev(h, 'plugins/examples/sample-page', {port: 4321, uiPort: 5180});
 
     expect(h.spawn.mock.calls[0]?.[1]).toEqual(expect.arrayContaining(['--listen', '127.0.0.1:4321']));
-    expect(h.spawn.mock.calls[1]?.[1]).toEqual(['--filter', '@mndw/host', 'dev', '--port', '5180', '--strictPort']);
+    expect(h.spawn.mock.calls[1]?.[1]).toEqual([
+      '--filter',
+      '@mndw/host',
+      'dev',
+      '--host',
+      '127.0.0.1',
+      '--port',
+      '5180',
+      '--strictPort',
+    ]);
     expect(h.spawn.mock.calls[1]?.[2]).toEqual(expect.objectContaining({cwd: '/custom/repo'}));
 
     h.getSignalHandler()?.();

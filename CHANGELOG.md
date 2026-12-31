@@ -274,6 +274,8 @@ A part with nothing in it is left out.
 - In a page header narrower than 34rem, a `.mndw-badge` in the `'after-title'` slot stands on a line of its own under
   the title. Draw an invisible badge there until the state is known, so that the page does not move. See the
   [Page header guide](https://eralde.github.io/mndw/guides/page-header).
+- `mndw dev` in a checkout of this repository answers on `http://127.0.0.1:<port>` too on a computer whose `localhost`
+  is an IPv6 address first. It answered only on `http://localhost:<port>` there.
 - `align: 'end'` and `align: 'center'` on a column of `mndw-table` move the heading of a sortable column too; it stayed at
   the start before. In an `end` column the sort arrow stands before the label.
 - `mndw zip` ends with a line that says where the archive goes: "To install: in mndw, open Settings → Plugins → Add

@@ -77,11 +77,14 @@ describe('touch sizing contracts', () => {
     expect(MndwAccordionItem.styles.cssText).toContain('.chevron::after');
   });
 
-  it('keeps the accordion chevron layout size and header gap unchanged', () => {
+  it('sizes the accordion chevron from the target token and keeps the header gap', () => {
     const cssText = MndwAccordionItem.styles.cssText;
-    const chevron = ruleBody(cssText, '.chevron');
+    const chevron = cssText.match(/(?:^|\})\s*\.chevron\s*\{([^}]*)\}/u)?.[1] ?? '';
 
     expect(cssText).toContain('gap: var(--mndw-space-2);');
-    expect(chevron).not.toMatch(/(?:^|;)\s*(?:width|height)\s*:/u);
+    expect(chevron).toContain('box-sizing: border-box;');
+    expect(chevron).toMatch(/width:\s*max\([^;]*var\(--mndw-target-min\)/u);
+    expect(chevron).toMatch(/height:\s*max\([^;]*var\(--mndw-target-min\)/u);
+    expect(chevron).toMatch(/font-size:\s*max\([^;]*var\(--mndw-target-min\)/u);
   });
 });

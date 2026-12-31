@@ -29,7 +29,7 @@ A part with nothing in it is left out.
   dialog asks before it removes a name, and says when the device refused the change, did not save it or did not answer.
 - You can select and copy the text next to a switch, a checkbox and a radio button. Selecting it does not change the
   setting.
-- Switches are larger on a touch screen.
+- Switches are larger on a touch screen, and so are the chevrons that open a row.
 - Fields that depend on a switch, a checkbox or a choice above them have a line beside them: in the settings of a client,
   of an extender and of the Wi-Fi system's map. The IP address of an extender is always shown, and can be changed while
   "Static IP" is on.
@@ -491,6 +491,8 @@ A part with nothing in it is left out.
 - On a touch screen `<mndw-switch>` is 44 × 24 px instead of 36 × 20. To keep the old size in a part of your page, set
   `--mndw-switch-w: 2.25rem` and `--mndw-switch-h: 1.25rem` there. See
   [Switch](https://eralde.github.io/mndw/ui/switch#keep-a-compact-switch-on-touch-screens).
+- On a touch screen the chevron of `mndw-accordion` is a chip of 36 px with an icon of 20 px (26 and 18 before). The height
+  of the row and the 44 px tap area stay. With `data-mndw-density="compact"` the chevron keeps its old size.
 - New CSS class `.mndw-subfields` for fields that belong to the switch, checkbox or choice above them: a line and a step
   in. See [CSS classes](https://eralde.github.io/mndw/ui/css-classes#fields-under-a-control).
 

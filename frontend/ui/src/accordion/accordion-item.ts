@@ -144,12 +144,15 @@ export class MndwAccordionItem extends LitElement {
       align-items: center;
       order: var(--_mndw-accordion-chevron-order, 0);
       justify-content: center;
+      box-sizing: border-box;
+      width: max(1.625rem, calc(var(--mndw-target-min) - 0.5rem));
+      height: max(1.625rem, calc(var(--mndw-target-min) - 0.5rem));
       padding: var(--mndw-space-1);
       border-radius: var(--mndw-radius-lg);
       background: var(--_mndw-accordion-chip, var(--mndw-surface-hover));
       color: var(--mndw-text);
       /* type-exception: icon */
-      font-size: 1.125rem;
+      font-size: max(1.125rem, calc(var(--mndw-target-min) - 1.5rem));
       cursor: pointer;
       transition: transform var(--mndw-duration-fast) var(--mndw-easing);
     }

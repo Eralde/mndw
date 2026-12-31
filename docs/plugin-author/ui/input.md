@@ -45,7 +45,9 @@ string from `.value`.
 The host owns form participation. A real native `<input>` in the shadow root owns editing, caret, selection, IME, and
 masking; the shadow root delegates focus, so a `<label for>` click or `.focus()` reaches it.
 
-`size` accepts `sm` or `md` and defaults to `md`. Properties are `value`, `type` (`text`, `password`, `search`, `number`, or `url`; default `text`, with other values
+`size` accepts `sm` or `md` and defaults to `md`. On a touch screen the text in the field is at least `1rem`, because
+iOS Safari zooms the page in when a field with smaller text takes focus; larger text set on the element stays, and the
+height of the field does not change. Properties are `value`, `type` (`text`, `password`, `search`, `number`, or `url`; default `text`, with other values
 falling back to `text`), `placeholder`,
 `readonly`, `min`, `max`, `step`, `maxlength`, `autocomplete`, and shared `name`, `disabled`, `required`, and
 `invalid`. `value` is state and does not reflect; its authored attribute remains the form-reset default. Parts are

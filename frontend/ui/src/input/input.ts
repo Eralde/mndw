@@ -94,6 +94,18 @@ export class MndwInput extends LitElement {
       font: inherit;
     }
 
+    /*
+     * iOS Safari zooms the page in when a field with small text takes focus. A touch screen gets at least 1rem and
+     * keeps larger text around the field. The line height is a length from the body role, so it stays and the field
+     * keeps its height.
+     */
+    @media (pointer: coarse) {
+      input {
+        /* type-exception: adaptive-metric */
+        font-size: max(1rem, 1em);
+      }
+    }
+
     [part='prefix']:not([hidden]) {
       padding-inline-start: var(--_mndw-control-padding);
     }

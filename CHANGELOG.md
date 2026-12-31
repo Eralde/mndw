@@ -82,6 +82,7 @@ A part with nothing in it is left out.
   page is gone, and a file dropped on the settings does nothing. If a file is refused, a line on the page names the
   file, says why and lets you choose another one.
 - The status of the plugins' background processes is now on the tab Settings → Diagnostics.
+- Safari on an iPhone no longer zooms the page in when you tap a text field.
 - When mndw cannot check the plugin repository for updates, Settings → Plugins says so instead of showing nothing.
   **Details** shows the reason.
 - Settings → Plugins has a heading, and the button **Repository** beside it opens the address and the key of the plugin

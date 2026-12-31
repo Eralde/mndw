@@ -5,7 +5,9 @@ import {defineMndwUi} from '../../src/index';
 defineMndwUi();
 
 await Promise.all(
-  [...document.querySelectorAll<HTMLElement & {updateComplete: Promise<boolean>}>('mndw-checkbox, mndw-input')]
+  [...document.querySelectorAll<HTMLElement & {updateComplete: Promise<boolean>}>(
+    'mndw-checkbox, mndw-input, mndw-textarea',
+  )]
     .map(async (element) => element.updateComplete),
 );
 

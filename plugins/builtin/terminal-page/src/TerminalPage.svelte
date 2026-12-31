@@ -499,6 +499,13 @@ onMount(() => {
   font-family: inherit;
 }
 
+/* The hidden field that takes the typing has no font size of its own; iOS Safari zooms in when a field with small text
+   takes focus. */
+.terminal-page :global(.xterm-helper-textarea) {
+  /* type-exception: adaptive-metric */
+  font-size: 1rem;
+}
+
 .terminal-page .terminal-wrap {
   display: flex;
   flex-direction: column;

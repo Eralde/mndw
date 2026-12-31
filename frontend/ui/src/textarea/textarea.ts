@@ -84,6 +84,14 @@ export class MndwTextarea extends LitElement {
       resize: vertical;
     }
 
+    /* Small text makes iOS Safari zoom in when the field takes focus; see the input. */
+    @media (pointer: coarse) {
+      textarea {
+        /* type-exception: adaptive-metric */
+        font-size: max(1rem, 1em);
+      }
+    }
+
     :host([autosize]) textarea {
       overflow: hidden;
       resize: none;

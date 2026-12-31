@@ -42,8 +42,9 @@ The control shares `<mndw-input>`'s forwarding rules, form participation, and co
 `<textarea>` in its shadow root. The shadow root delegates focus. Properties are `size`, `value`, `rows` (default `3`),
 `autosize` (default `false`), `readonly`, `maxlength`, and shared `name`, `disabled`, `required`, and `invalid`.
 `size` accepts `sm` or `md` and defaults to `md`; it shrinks the inner padding only, leaving the font size and the
-row-based height alone. Parts are `field` and `textarea`. `value` is state and does not reflect; the authored
-attribute remains the form-reset default.
+row-based height alone. On a touch screen the text is at least `1rem` (iOS Safari zooms the page in on smaller text),
+with the same line height and so the same height. Parts are `field` and `textarea`. `value` is state and does not
+reflect; the authored attribute remains the form-reset default.
 
 `input` fires on each edit; the inner native event reaches host listeners as a real `InputEvent`. `change` fires from
 the host on blur only, when the value differs from its value at focus. Read the current value from

@@ -12,6 +12,19 @@
     <div id="numerals" style="font-variant-numeric: tabular-nums">
       <mndw-input id="numerals-input" aria-label="Count"></mndw-input>
     </div>
+    <div id="fields">
+      <mndw-input id="field-md" aria-label="Medium"></mndw-input>
+      <mndw-input id="field-sm" size="sm" aria-label="Small"></mndw-input>
+      <mndw-input id="field-number" type="number" aria-label="Number"></mndw-input>
+      <mndw-input id="field-password" type="password" value="secret" aria-label="Password"></mndw-input>
+      <mndw-input id="field-affixes" aria-label="Rate"><span slot="prefix">http://</span><span slot="suffix">MB/s</span></mndw-input>
+      <mndw-textarea id="field-textarea" rows="2" aria-label="Notes"></mndw-textarea>
+      <mndw-textarea id="field-textarea-sm" size="sm" rows="2" aria-label="Short notes"></mndw-textarea>
+    </div>
+    <div id="large-text">
+      <mndw-input id="field-large" style="font-size: 1.5rem" aria-label="Large"></mndw-input>
+      <mndw-textarea id="field-textarea-large" style="font-size: 1.5rem" rows="2" aria-label="Large notes"></mndw-textarea>
+    </div>
     <script type="module" src="./typography.ts"></script>
   </body>
 </html>

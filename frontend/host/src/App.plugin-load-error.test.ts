@@ -534,6 +534,33 @@ describe('plugin list failure alert', () => {
 });
 
 describe('app shell content area', () => {
+  it('leaves the page and the load alert out of reach while the phone menu is open', async () => {
+    appState.ready = true;
+
+    await render(true);
+
+    await vi.waitFor(() => {
+      expect(target.querySelector('.mndw-plugin-load-alert')).not.toBeNull();
+    });
+
+    const reachable = (): boolean[] => {
+      return ['main.mndw-app-shell__content', '.mndw-plugin-load-alert']
+        .map((selector) => !target.querySelector<HTMLElement>(selector)?.inert);
+    };
+
+    expect(reachable()).toEqual([true, true]);
+
+    appState.mobileSidebarOpen = true;
+
+    flushSync();
+    expect(reachable()).toEqual([false, false]);
+
+    appState.mobileSidebarOpen = false;
+
+    flushSync();
+    expect(reachable()).toEqual([true, true]);
+  });
+
   it('draws the shared bar on the content area and renders the dashboard page as its direct child', async () => {
     appState.ready = true;
 

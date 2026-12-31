@@ -32,6 +32,11 @@ let previousNavInert = untrack(() => isMobile ? !appState.mobileSidebarOpen : ap
 
 const handleBreakpointChange = (event: MediaQueryListEvent): void => {
   isMobile = event.matches;
+
+  // A phone turned past the breakpoint gets the desktop menu: the open flag must not wait there for the way back.
+  if (!isMobile) {
+    appState.mobileSidebarOpen = false;
+  }
 };
 
 // Until the device has answered, the menu is unknown: only Settings is drawn. After a failed read the default is drawn.
@@ -79,6 +84,11 @@ function closeOnMobile(): void {
   }
 }
 
+// The menu opens at the current page, so focus starts there. A closed group that holds the page stands in for it.
+function currentPlace(): HTMLElement | null {
+  return sidebarElement?.querySelector<HTMLElement>('[aria-current="page"], .mndw-sidebar__group.active') ?? null;
+}
+
 function handleWindowKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape' && isMobile && appState.mobileSidebarOpen) {
     appState.mobileSidebarOpen = false;
@@ -92,6 +102,18 @@ $effect(() => {
 
   if (groupId !== undefined && untrack(() => menu.isCollapsed(groupId))) {
     untrack(() => menu.setCollapsed(groupId, false));
+  }
+});
+
+// Back and Forward change the page without a click on a link, and the open menu would cover the page they lead to.
+let shownPath = untrack(() => currentPath);
+
+$effect(() => {
+  const path = currentPath;
+
+  if (path !== shownPath) {
+    shownPath = path;
+    appState.mobileSidebarOpen = false;
   }
 });
 
@@ -118,15 +140,6 @@ $effect(() => {
 </script>
 
 <svelte:window onkeydown={handleWindowKeydown} />
-
-{#if isMobile && appState.mobileSidebarOpen}
-  <div
-    class="mndw-sidebar-backdrop"
-    role="presentation"
-    onclick={closeOnMobile}
-  >
-  </div>
-{/if}
 
 {#snippet itemLink(row: ResolvedItem<MenuNavItem>)}
   <!-- The link is the trigger, not the icon: only the link takes keyboard focus. -->
@@ -161,10 +174,14 @@ $effect(() => {
   bind:this={sidebarElement}
   class="mndw-sidebar"
   data-locale={appState.locale}
+  aria-label={hostT('settings.menu-editor.title')}
   class:collapsed={!isMobile && appState.desktopSidebarCollapsed}
   class:mobile-collapsed={isMobile && !appState.mobileSidebarOpen}
   inert={navInert}
-  use:focusTrap={{enabled: isMobile && appState.mobileSidebarOpen}}
+  use:focusTrap={{
+    enabled: isMobile && appState.mobileSidebarOpen,
+    initialFocus: currentPlace,
+  }}
   {@attach scrollbar({overscroll: 'contain'})}
 >
   <!-- The nav draws the bar; its column layout lives on this plain child. -->
@@ -271,6 +288,20 @@ $effect(() => {
 
 .mndw-sidebar__group-items .mndw-sidebar__link {
   padding-inline-start: 1.75rem;
+}
+
+/* 720px matches MOBILE_BREAKPOINT_PX in layout/breakpoint.ts. The links get the same sizes in styles/global.css. */
+@media (max-width: 720px) {
+  .mndw-sidebar__group {
+    gap: 0.75rem;
+    min-height: var(--mndw-control-h-lg);
+    font: var(--mndw-type-heading-2);
+    font-weight: var(--mndw-weight-normal);
+  }
+
+  .mndw-sidebar__group-items .mndw-sidebar__link {
+    padding-inline-start: 2rem;
+  }
 }
 
 .mndw-sidebar__warning {

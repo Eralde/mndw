@@ -116,7 +116,7 @@ async function handleLogout(): Promise<void> {
       aria-controls={SIDEBAR_ID}
       onclick={toggleSidebar}
     >
-      <mndw-icon name="menu"></mndw-icon>
+      <mndw-icon name={isMobile && appState.mobileSidebarOpen ? 'x' : 'menu'}></mndw-icon>
     </mndw-button>
     <!-- The logo word and the name stand on one baseline; the CSS aligns them, see `.mndw-header__identity`. -->
     <div class="mndw-header__identity">

@@ -129,6 +129,7 @@ async function retryPluginLoad(): Promise<void> {
         bind:this={alertElement}
         class="mndw-alert mndw-alert--danger mndw-plugin-load-alert"
         role="alert"
+        inert={appState.mobileSidebarOpen}
       >
         <span>{hostT('app.plugin-load-error')}</span>
         <mndw-button
@@ -147,6 +148,7 @@ async function retryPluginLoad(): Promise<void> {
     <!-- Overscroll stays `auto`: the page's main area is the outermost scroller. -->
     <main
       class="mndw-app-shell__content"
+      inert={appState.mobileSidebarOpen}
       {@attach scrollbar()}
     >
       {@render children()}

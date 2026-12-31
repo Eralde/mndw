@@ -287,10 +287,6 @@ h4 {
   flex: 1;
 }
 
-.mndw-sidebar-backdrop {
-  display: none;
-}
-
 /* 720px matches MOBILE_BREAKPOINT_PX in layout/breakpoint.ts. */
 @media (max-width: 720px) {
   .mndw-header {
@@ -327,29 +323,38 @@ h4 {
     line-height: 1; /* type-exception: icon */
   }
 
+  /* The menu of a phone covers the page below the header: there is no strip beside it, and the page is inert. */
   .mndw-sidebar {
+    --mndw-item-icon-size: 1.25rem;
+
     position: fixed;
     inset: var(--mndw-header-height) auto 0 0;
     z-index: 89;
-    width: min(80vw, 280px);
+    width: 100%;
     padding: 0.5rem 0;
+    border-right: 0;
     transition: transform 0.2s ease;
     transform: translateX(0);
   }
 
   .mndw-sidebar.mobile-collapsed {
     overflow: hidden;
-    width: min(80vw, 280px);
+    width: 100%;
     padding: 0.5rem 0;
     transform: translateX(-100%);
   }
 
-  .mndw-sidebar-backdrop {
-    position: fixed;
-    inset: var(--mndw-header-height) 0 0 0;
-    z-index: 88;
-    display: block;
-    background: rgb(0 0 0 / 30%);
+  .mndw-sidebar__link {
+    gap: 0.75rem;
+    min-height: var(--mndw-control-h-lg);
+    font: var(--mndw-type-heading-2);
+    font-weight: var(--mndw-weight-normal);
+  }
+}
+
+@media (max-width: 720px) and (prefers-reduced-motion: reduce) {
+  .mndw-sidebar {
+    transition: none;
   }
 }
 

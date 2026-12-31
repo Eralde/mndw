@@ -33,6 +33,9 @@ A part with nothing in it is left out.
 - Settings that act at once are switches everywhere now, also in lists and filters: in the settings of the Internet,
   Clients, Device and Temperature cards, over the Clients table, and in the Transition log of the MWS page.
 - The settings of the Wi-Fi system's map fit on a phone; some fields ran past the edge of the screen.
+- On a phone the side menu is as wide as the screen, with larger text and icons and taller rows. The menu button
+  turns into a cross while it is open, and the page behind it stays out of reach. The menu opens at the current page and
+  closes with the Back button.
 - The Ports card no longer lists a device cabled to an extender under the device's own port with the same number. Two
   devices with the same name on one port are now both listed.
 - The event log uses plain words: "Internet connection is up" instead of "WAN connected", the names of plugins instead

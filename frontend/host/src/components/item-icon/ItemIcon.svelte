@@ -51,8 +51,13 @@ const mask = $derived(state?.status === 'ready' ? state.mask : undefined);
   flex: none;
   justify-content: center;
   align-items: center;
-  width: 1rem;
-  height: 1rem;
+  width: var(--mndw-item-icon-size, 1rem);
+  height: var(--mndw-item-icon-size, 1rem);
+}
+
+.item-icon mndw-icon {
+  width: 100%;
+  height: 100%;
 }
 
 /* The file is a mask over the text color: only its shape counts, and it stays an image that never enters the document. */

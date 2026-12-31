@@ -196,6 +196,82 @@ test.describe('plugin icons', () => {
     expect(await page.evaluate(() => window.cspViolations)).toEqual([]);
   });
 
+  test.describe('on a phone', () => {
+    test.use({viewport: {width: 360, height: 740}});
+
+    // The left edge of the name in a row, whether the row is a link or the header of a group.
+    const nameLefts = (page: Page): Promise<number[]> => {
+      return page.locator('.mndw-sidebar__list > :is(a, mndw-tooltip, button)').evaluateAll((rows) => {
+        return rows.map((row) => {
+          const holder = row.matches('mndw-tooltip') ? row.firstElementChild as Element : row;
+          const text = [...holder.childNodes].find((node) =>
+            node.nodeType === Node.TEXT_NODE && node.textContent?.trim()
+          ) ?? holder.querySelector('.mndw-sidebar__group-title') as Node;
+          const range = document.createRange();
+
+          range.selectNodeContents(text);
+
+          return Math.round(range.getBoundingClientRect().left * 100) / 100;
+        });
+      });
+    };
+
+    test('the menu is as wide as the screen, with 20 px icons and the names in one column', async ({page}) => {
+      await serveIcons(page);
+      await open(page, 'view=sidebar&drawer=1');
+      await expect(page.locator('.item-icon[style*="mask-image"]')).toHaveCount(3);
+
+      const box = await page.locator('.mndw-sidebar').boundingBox();
+      const sizes = await page.locator('.mndw-sidebar .item-icon, .mndw-sidebar .menu-icon').evaluateAll((slots) => {
+        return slots.map((slot) => `${slot.getBoundingClientRect().width}x${slot.getBoundingClientRect().height}`);
+      });
+      const firstGlyph = page.locator('.item-icon mndw-icon').first();
+      const glyph = await firstGlyph.boundingBox();
+
+      expect(box?.width).toBe(360);
+      expect(new Set(sizes)).toEqual(new Set(['20x20']));
+      expect(glyph?.width).toBe(20);
+      expect(new Set(await nameLefts(page)).size).toBe(1);
+    });
+
+    test('a row is as high as a control and its text is 16 px', async ({page}) => {
+      await serveIcons(page);
+      await open(page, 'view=sidebar&drawer=1');
+
+      const rows = await page.locator('.mndw-sidebar__link, .mndw-sidebar__group').evaluateAll((items) => {
+        return items.map((item) => ({height: item.getBoundingClientRect().height,
+          text: getComputedStyle(item).fontSize})
+        );
+      });
+
+      expect(new Set(rows.map((row) => row.text))).toEqual(new Set(['16px']));
+      expect(Math.min(...rows.map((row) => row.height))).toBeGreaterThanOrEqual(40);
+    });
+
+    test('the menu does not slide when the person asks for less motion', async ({page}) => {
+      await page.emulateMedia({reducedMotion: 'reduce'});
+      await open(page, 'view=sidebar&drawer=1');
+
+      expect(await page.locator('.mndw-sidebar').evaluate((nav) => getComputedStyle(nav).transitionDuration)).toBe(
+        '0s',
+      );
+    });
+
+    test('above 720 px the same menu is the desktop one: 16 px icons and a narrow column', async ({page}) => {
+      await page.setViewportSize({width: 721, height: 740});
+      await serveIcons(page);
+      await open(page, 'view=sidebar');
+
+      const sizes = await page.locator('.mndw-sidebar .item-icon').evaluateAll((slots) => {
+        return slots.map((slot) => `${slot.getBoundingClientRect().width}x${slot.getBoundingClientRect().height}`);
+      });
+      const box = await page.locator('.mndw-sidebar').boundingBox();
+
+      expect(new Set(sizes)).toEqual(new Set(['16x16']));
+      expect(box?.width).toBeLessThan(300);
+    });
+  });
+
   test.describe('screens', () => {
     test.skip(SHOTS === undefined, 'MNDW_SHOTS names the folder for the screens');
 

@@ -85,6 +85,16 @@ describe('app state mobile default', () => {
     expect(appState.deviceInfo).toBeNull();
   });
 
+  it('closes the phone menu on logout, so the next sign-in does not start with it open', async () => {
+    const {appState, resetToLogin} = await loadAppState(false);
+
+    appState.mobileSidebarOpen = true;
+
+    resetToLogin(new ToastStore());
+
+    expect(appState.mobileSidebarOpen).toBe(false);
+  });
+
   it('mutes toasts on reset to login and unmutes on the next auth run', async () => {
     const {beginAuthRun, resetToLogin} = await loadAppState(false);
     const toast = new ToastStore();

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
+import {SvelteMap} from 'svelte/reactivity';
 
 const mobileState = vi.hoisted(() => {
   const state: {
@@ -225,6 +226,14 @@ describe('Sidebar', () => {
       getPages.mockReturnValue([]);
     });
 
+    it('names the nav landmark', () => {
+      const {component, target} = mountSidebar();
+
+      expect(target.querySelector('nav')?.getAttribute('aria-label')).toBe('Main menu');
+
+      void unmount(component);
+    });
+
     it('omits the separator and shows only Dashboard, Entware and Settings', () => {
       const {component, target} = mountSidebar();
 
@@ -333,21 +342,6 @@ describe('Sidebar', () => {
       void unmount(component);
     });
 
-    it('closes an open mobile drawer when its backdrop is clicked', () => {
-      mobileState.matches = true;
-      appState.mobileSidebarOpen = true;
-
-      const {component, target} = mountSidebar();
-
-      target.querySelector<HTMLElement>('.mndw-sidebar-backdrop')?.click();
-      flushSync();
-
-      expect(appState.mobileSidebarOpen).toBe(false);
-      expect(target.querySelector('.mndw-sidebar-backdrop')).toBeNull();
-
-      void unmount(component);
-    });
-
     it('closes an open mobile drawer when any sidebar link is clicked', () => {
       mobileState.matches = true;
       appState.mobileSidebarOpen = true;
@@ -370,34 +364,6 @@ describe('Sidebar', () => {
 
       expect(appState.desktopSidebarCollapsed).toBe(false);
 
-      void unmount(component);
-    });
-
-    it('renders the backdrop as a sibling of the sidebar nav', () => {
-      mobileState.matches = true;
-      appState.mobileSidebarOpen = true;
-
-      const {component, target} = mountSidebar();
-
-      const backdrop = target.querySelector('.mndw-sidebar-backdrop');
-      const nav = target.querySelector('.mndw-sidebar');
-
-      expect(backdrop?.parentElement).toBe(target);
-      expect(nav?.parentElement).toBe(target);
-      expect(backdrop?.nextElementSibling).toBe(nav);
-
-      void unmount(component);
-    });
-
-    it('renders the backdrop as presentation, not a button', () => {
-      mobileState.matches = true;
-      appState.mobileSidebarOpen = true;
-
-      const {component, target} = mountSidebar();
-      const backdrop = target.querySelector('.mndw-sidebar-backdrop');
-
-      expect(backdrop?.getAttribute('role')).toBe('presentation');
-      expect(backdrop?.hasAttribute('tabindex')).toBe(false);
       void unmount(component);
     });
 
@@ -561,7 +527,9 @@ describe('Sidebar', () => {
       await unmount(component);
     });
 
-    it('moves focus to the first nav link when the mobile drawer opens', async () => {
+    it('moves focus to the link of the current page when the mobile menu opens', async () => {
+      window.history.replaceState(null, '', '/settings');
+
       mobileState.matches = true;
       appState.mobileSidebarOpen = false;
 
@@ -580,7 +548,7 @@ describe('Sidebar', () => {
       const nav = target.querySelector('.mndw-sidebar');
 
       expect(nav?.hasAttribute('inert')).toBe(false);
-      expect(document.activeElement).toBe(nav?.querySelector('a.mndw-sidebar__link'));
+      expect(document.activeElement).toBe(nav?.querySelector('a[href="/settings"]'));
 
       appState.mobileSidebarOpen = false;
 
@@ -618,14 +586,12 @@ describe('Sidebar', () => {
       toggle.remove();
     });
 
-    it('does not leak mobile drawer closure into desktop presentation', () => {
+    it('closes the open mobile menu when the window becomes wide, and keeps the desktop menu as it was', () => {
       mobileState.matches = true;
       appState.mobileSidebarOpen = true;
 
       const {component, target} = mountSidebar();
 
-      target.querySelector<HTMLElement>('.mndw-sidebar-backdrop')?.click();
-      flushSync();
       dispatchBreakpoint(false);
       flushSync();
 
@@ -635,6 +601,34 @@ describe('Sidebar', () => {
       expect(target.querySelector('.mndw-sidebar')?.classList.contains('mobile-collapsed')).toBe(false);
 
       void unmount(component);
+    });
+
+    it('closes the open mobile menu when the page changes without a click on a link, as Back does', () => {
+      const path = new SvelteMap([['now', '/']]);
+      const current = vi.spyOn(services.router, 'current', 'get').mockImplementation(() =>
+        ({
+          route: {pathname: path.get('now')},
+        }) as typeof services.router.current
+      );
+
+      mobileState.matches = true;
+      appState.mobileSidebarOpen = true;
+
+      const {component} = mountSidebar();
+
+      try {
+        flushSync();
+        expect(appState.mobileSidebarOpen).toBe(true);
+
+        path.set('now', '/settings');
+        flushSync();
+
+        expect(appState.mobileSidebarOpen).toBe(false);
+      } finally {
+        // A failed expectation must not leave the faked router to the tests after this one.
+        current.mockRestore();
+        void unmount(component);
+      }
     });
   });
 
@@ -866,6 +860,32 @@ describe('Sidebar', () => {
 
       expect(header?.getAttribute('aria-expanded')).toBe('false');
       expect(header?.classList.contains('active')).toBe(true);
+
+      void unmount(component);
+    });
+
+    it('moves focus to the header of a closed group that holds the current page', async () => {
+      window.history.replaceState(null, '', '/wifi');
+
+      mobileState.matches = true;
+
+      await loadMenu(stored([
+        {kind: 'item', id: 'plugin:traffic'},
+        {kind: 'group', id: 'g-net', title: 'Network', items: [{kind: 'item', id: 'plugin:wifi'}]},
+      ]));
+
+      const {component, target} = mountSidebar();
+      const header = target.querySelector<HTMLButtonElement>('button.mndw-sidebar__group');
+
+      header?.click();
+      flushSync();
+
+      appState.mobileSidebarOpen = true;
+
+      flushSync();
+      await Promise.resolve();
+
+      expect(document.activeElement).toBe(header);
 
       void unmount(component);
     });

@@ -775,8 +775,12 @@ describe('Header menu toggle', () => {
       });
     };
 
+    // The cross shows only while the phone's menu is open: it covers the page, and the same button closes it.
+    const toggleIconName = (): string | null | undefined => menu?.querySelector('mndw-icon')?.getAttribute('name');
+
     await menu?.updateComplete;
     await expectExpanded('false');
+    expect(toggleIconName()).toBe('menu');
     expect(menu?.getAttribute('aria-controls')).toBe(SIDEBAR_ID);
     expect(menu?.getAttribute('id')).toBe(SIDEBAR_TOGGLE_ID);
 
@@ -785,12 +789,14 @@ describe('Header menu toggle', () => {
     expect(appState.desktopSidebarCollapsed).toBe(false);
     flushSync();
     await expectExpanded('true');
+    expect(toggleIconName()).toBe('x');
 
     mobileQuery.matches = false;
 
     mobileQuery.listener?.({matches: false} as MediaQueryListEvent);
     flushSync();
     await expectExpanded('true');
+    expect(toggleIconName()).toBe('menu');
 
     menu?.click();
     flushSync();
@@ -813,6 +819,7 @@ describe('Header menu toggle', () => {
     flushSync();
     expect(appState.mobileSidebarOpen).toBe(false);
     await expectExpanded('false');
+    expect(toggleIconName()).toBe('menu');
 
     await unmount(component);
   });

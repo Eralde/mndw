@@ -43,14 +43,17 @@ const mask = $derived(icon.kind === 'upload' ? menu.iconMask(icon.id) : undefine
 <style>
 mndw-icon {
   flex-shrink: 0;
+  width: var(--mndw-item-icon-size, 1rem);
+  height: var(--mndw-item-icon-size, 1rem);
 }
 
-/* The box of `<mndw-icon size="sm">`, so an uploaded icon sits where a curated one would, and an empty one holds the place. */
+/* The box of the curated icon, so an uploaded icon sits where a curated one would, and an empty one holds the place.
+   The side menu of a phone sets a larger size for all three; everywhere else it is 1rem, the box of `size="sm"`. */
 .menu-icon {
   display: inline-block;
   flex: none;
-  width: 1rem;
-  height: 1rem;
+  width: var(--mndw-item-icon-size, 1rem);
+  height: var(--mndw-item-icon-size, 1rem);
   vertical-align: -0.125em;
 }
 

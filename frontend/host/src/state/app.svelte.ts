@@ -120,6 +120,7 @@ export function resetToLogin(toast: Pick<ToastStore, 'setMuted'>): void {
   authRunController = new AbortController();
   appState.authenticated = false;
   appState.ready = false;
+  appState.mobileSidebarOpen = false;
   appState.authInitInFlight = false;
   appState.pluginLoadError = null;
   appState.loginError = null;

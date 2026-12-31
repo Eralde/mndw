@@ -18,6 +18,8 @@ A part with nothing in it is left out.
   phone. The documentation site and the README show the logo too.
 - The device name in the header is larger and easier to read, and a thin line separates it from the logo. A long name
   is cut with "…" and shows in full when you hover, tap or focus it; it no longer makes the header taller.
+- On a phone, the header stays in place when you pull the page past its edge in Safari on an iPhone, as the side menu
+  already did.
 - The Clients card reads the device's client list through the same shared read as the MWS page. On an extender it no
   longer sends a command the device does not support; one broken row no longer empties the table; an online Wi-Fi
   client shows as online instead of unavailable; a link the device does not describe shows as unknown. The smallest

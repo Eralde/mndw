@@ -289,10 +289,22 @@ h4 {
 
 /* 720px matches MOBILE_BREAKPOINT_PX in layout/breakpoint.ts. */
 @media (max-width: 720px) {
+  /* Safari on iOS moves the whole page when it is pulled past its edge, and a header in the flow goes with it while the
+     fixed side menu stays. The header is fixed too, so it stays with the menu. `top` stays `auto` to keep the place the
+     header has in the flow, below a banner above the shell, and the element after it takes the room it left. The
+     header is a stacking context now: it sits above the menu and the toasts and under the overlay layers (1000 and
+     up), where its tooltips were before. */
   .mndw-header {
+    position: fixed;
+    inset-inline: 0;
+    z-index: 950;
     gap: 0.5rem;
     overflow: hidden;
     height: var(--mndw-header-height);
+  }
+
+  .mndw-header + * {
+    margin-top: var(--mndw-header-height);
   }
 
   .mndw-header__left,

@@ -315,6 +315,29 @@ it('makes the header bar fit a 44px button on a touch screen', async () => {
   expect(coarse?.[2]).toContain('min-height: var(--mndw-header-height);');
 });
 
+it('fixes the header on a phone between the side menu and the overlay layers', async () => {
+  const source = await readFile(globalCss, 'utf8');
+  const srcDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const toast = await readFile(join(srcDir, 'components/toast/ToastHost.svelte'), 'utf8');
+  const overlay = await readFile(join(srcDir, 'components/overlay/OverlayHost.svelte'), 'utf8');
+  const block = source.match(/@media \(max-width: 720px\) \{([\s\S]*?)\n\}/u)?.[1] ?? '';
+  const rule = (selector: string): string => block.match(new RegExp(`\\n  ${selector} \\{([^}]*)\\}`, 'u'))?.[1] ?? '';
+  const zOf = (body: string): number => Number(body.match(/z-index: (\d+);/u)?.[1]);
+  const header = rule('\\.mndw-header');
+
+  // The page itself moves when it is pulled past its edge on iOS; only a fixed header stays with the fixed menu.
+  expect(header).toContain('position: fixed;');
+  // No `top`: it keeps its place under a banner above the shell.
+  expect(header).not.toMatch(/\btop:|inset:/u);
+  // The element after it takes the room, and so does nothing in a page without a header.
+  expect(rule('\\.mndw-header \\+ \\*')).toContain('margin-top: var(--mndw-header-height);');
+  // The header is a stacking context now, and its tooltips are inside it: above the menu and the toasts, under the
+  // dialogs and sheets.
+  expect(zOf(header)).toBeGreaterThan(zOf(rule('\\.mndw-sidebar')));
+  expect(zOf(header)).toBeGreaterThan(Number(toast.match(/z-index: (\d+);/u)?.[1]));
+  expect(zOf(header)).toBeLessThan(Number(overlay.match(/Z_BASE = (\d+);/u)?.[1]));
+});
+
 it('hides only the word of the logo on a narrow phone', async () => {
   const source = await readFile(globalCss, 'utf8');
   const block = source.match(/@media \(max-width: 480px\) \{([\s\S]*?)\n\}/u)?.[1] ?? '';

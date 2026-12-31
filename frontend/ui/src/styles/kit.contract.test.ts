@@ -122,6 +122,11 @@ const contracts = [
       'fieldset or role=group right after the control its fields belong to; consumer-owned aria-label and disabled state',
   },
   {
+    selector: '.mndw-switch-note',
+    markup:
+      'text a page puts right after a <mndw-switch layout="settings-row">; on a narrow screen it ends before the track',
+  },
+  {
     selector: '.mndw-link',
     markup: 'native <a> text link with hover and :focus-visible states; consumer-owned href and navigation',
   },

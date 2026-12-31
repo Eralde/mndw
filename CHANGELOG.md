@@ -514,6 +514,9 @@ A part with nothing in it is left out.
 - On a touch screen `<mndw-switch>` is 44 × 24 px instead of 36 × 20. To keep the old size in a part of your page, set
   `--mndw-switch-w: 2.25rem` and `--mndw-switch-h: 1.25rem` there. See
   [Switch](https://eralde.github.io/mndw/ui/switch#keep-a-compact-switch-on-touch-screens).
+- `<mndw-switch layout="settings-row">`: on a screen of 480 px or less the text stands first and the switch at the end of
+  the row; on a wider screen nothing changes. It is off by default. The class `.mndw-switch-note` marks a text under such
+  a row. See [Settings rows](https://eralde.github.io/mndw/ui/switch#settings-rows).
 - In `<mndw-segmented layout="grid">` the selected choice fills its whole cell, so all choices look equally wide. A word
   longer than a cell breaks inside it. The row layout does not change.
 - On a touch screen the chevron of `mndw-accordion` is a chip of 36 px with an icon of 20 px (26 and 18 before). The height

@@ -180,6 +180,61 @@ mndw-field:has(> mndw-switch) > .mndw-field__error,
   flex: 0 0 100%;
 }
 
+/* A switch with `layout="settings-row"` on a narrow screen. The switch is a row of its own with its text at the start and
+   its track at the end. A field whose label is shown carries the text itself, so its switch holds only the track and
+   stands at the end of the label's row. Hint, error and a `.mndw-switch-note` right after the switch (the text a page
+   puts under it) end before the track, so no text stands under it. Outside this query the class does nothing. */
+@media (max-width: 30rem) {
+  mndw-field:has(> mndw-switch[layout='settings-row']),
+  .mndw-field:has(> mndw-switch[layout='settings-row']) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+
+  mndw-field > mndw-switch[layout='settings-row'],
+  .mndw-field > mndw-switch[layout='settings-row'] {
+    grid-row: 1;
+    grid-column: 1 / -1;
+  }
+
+  mndw-field > .mndw-field__label:has(~ mndw-switch[layout='settings-row']) {
+    grid-area: 1 / 1;
+    padding-block-start: max(0px, calc((var(--mndw-target-min) - 1lh) / 2));
+  }
+
+  mndw-field > .mndw-field__label:not([hidden]) ~ mndw-switch[layout='settings-row'] {
+    grid-column: 2;
+    gap: 0;
+    width: auto;
+
+    /* The line height of the label is the one the track is aligned to. */
+    font: inherit;
+  }
+
+  mndw-switch[layout='settings-row'] ~ .mndw-field__hint,
+  mndw-switch[layout='settings-row'] ~ .mndw-field__error {
+    grid-column: 1 / -1;
+  }
+
+  /* The text under the row makes the room that the tap height gives a row of one line, and the tap area reaches over it.
+     The switch reads these two properties; they are not for pages to set. */
+  /* stylelint-disable custom-property-pattern -- the underscore marks the kit's own properties, as in the elements */
+  mndw-field > mndw-switch[layout='settings-row']:has(~ :is(.mndw-field__hint, .mndw-field__error):not([hidden])),
+  mndw-switch[layout='settings-row']:has(+ .mndw-switch-note) {
+    --_mndw-switch-row-min: 0px;
+    --_mndw-switch-row-end: 0px;
+  }
+
+  /* stylelint-enable custom-property-pattern */
+
+  mndw-switch[layout='settings-row'] ~ .mndw-field__hint,
+  mndw-switch[layout='settings-row'] ~ .mndw-field__error,
+  mndw-switch[layout='settings-row'] + .mndw-switch-note {
+    margin-inline-end: calc(var(--mndw-switch-w) + var(--mndw-space-2));
+  }
+}
+
 .mndw-field__label {
   color: var(--mndw-text);
   font-weight: var(--mndw-weight-semibold);

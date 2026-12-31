@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Switch row fixture</title>
+    <style>
+      /* The host resets every element like this; a switch must not lean on its own padding or margin. */
+      *,
+      ::before,
+      ::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        margin: 0;
+        padding: 16px;
+        background: var(--mndw-bg);
+        color: var(--mndw-text);
+        font: var(--mndw-type-body);
+      }
+
+      .column {
+        display: grid;
+        gap: var(--mndw-space-2);
+        max-width: 40rem;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="column" id="column">
+      <mndw-switch id="plain" layout="settings-row">Device restarted</mndw-switch>
+      <mndw-switch id="plain-default">Device restarted</mndw-switch>
+      <mndw-switch id="long" layout="settings-row">
+        The connection to the provider was lost or came back, and a message follows
+      </mndw-switch>
+      <mndw-switch id="long-default">
+        The connection to the provider was lost or came back, and a message follows
+      </mndw-switch>
+      <mndw-switch id="word" layout="settings-row">Internationalizationconfigurationprofilesettings</mndw-switch>
+      <mndw-switch id="bare" layout="settings-row" aria-label="Without text"></mndw-switch>
+      <mndw-switch id="small" layout="settings-row" size="sm">Small switch</mndw-switch>
+
+      <mndw-switch id="noted" layout="settings-row">Device restarted</mndw-switch>
+      <div id="note" class="mndw-switch-note">One message after the device starts. This text must end before the switch.</div>
+
+      <mndw-field
+        id="hinted"
+        hint="Comes again when the connection returns. If it is up but the provider has no internet, nothing is sent."
+      >
+        <mndw-switch id="hinted-switch" layout="settings-row">Provider connection</mndw-switch>
+      </mndw-field>
+
+      <mndw-field
+        id="hinted-default"
+        hint="Comes again when the connection returns. If it is up but the provider has no internet, nothing is sent."
+      >
+        <mndw-switch layout="inline">Provider connection</mndw-switch>
+      </mndw-field>
+
+      <mndw-field
+        id="labeled"
+        style="font: 1.125rem/1.75rem sans-serif"
+        label="Allow background access"
+        hint="The device keeps the session while this page is closed."
+      >
+        <mndw-switch id="labeled-switch" layout="settings-row"></mndw-switch>
+      </mndw-field>
+
+      <mndw-field
+        id="labeled-default"
+        style="font: 1.125rem/1.75rem sans-serif"
+        label="Allow background access"
+        hint="The device keeps the session while this page is closed."
+      >
+        <mndw-switch></mndw-switch>
+      </mndw-field>
+
+      <mndw-field id="errored" label="Allow background access" error="It cannot be turned on without a token.">
+        <mndw-switch id="errored-switch" layout="settings-row"></mndw-switch>
+      </mndw-field>
+
+      <div style="display: flex; flex-direction: column; align-items: flex-start">
+        <mndw-switch id="inflex" layout="settings-row">Show the speed of the connection</mndw-switch>
+        <mndw-switch id="inflex-default">Show the speed of the connection</mndw-switch>
+      </div>
+
+      <div>
+        <mndw-switch id="parent" layout="settings-row" checked>Plugin messages</mndw-switch>
+        <div class="mndw-subfields" id="subfields">
+          <mndw-switch id="child" layout="settings-row" checked>Backups</mndw-switch>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="./switch-row.ts"></script>
+  </body>
+</html>

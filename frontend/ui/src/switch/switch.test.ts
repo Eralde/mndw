@@ -61,6 +61,22 @@ describe('<mndw-switch> semantics', () => {
     expect(cssText).not.toContain(':host([size=\'compact\'])');
   });
 
+  it('keeps the inline layout unless a row layout is asked for, and reflects it', async () => {
+    const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
+
+    expect(element.layout).toBe('inline');
+    expect(element.getAttribute('layout')).toBe('inline');
+
+    const row = await mount('<mndw-switch layout="settings-row"></mndw-switch>', MNDW_SWITCH_TAG);
+
+    expect(row.layout).toBe('settings-row');
+
+    row.layout = 'inline';
+    await row.updateComplete;
+
+    expect(row.getAttribute('layout')).toBe('inline');
+  });
+
   it('sizes the checked thumb travel from the track content box at every size', () => {
     const cssText = MndwSwitch.styles.cssText;
     const hostRule = /:host\s*\{([^}]*)\}/u.exec(cssText)?.[1] ?? '';

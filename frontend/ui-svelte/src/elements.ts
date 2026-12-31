@@ -375,7 +375,7 @@ export interface MndwStatusNoticeAttributes
 }
 
 export interface MndwSwitchAttributes
-  extends Base<MndwSwitch, 'checked' | 'disabled' | 'required' | 'invalid' | 'value' | 'name' | 'size' | 'form' | 'onchange' | 'on:change' | 'oninput' | 'on:input' | 'onmndwbeforechange' | 'on:mndwbeforechange'>
+  extends Base<MndwSwitch, 'checked' | 'disabled' | 'required' | 'invalid' | 'value' | 'name' | 'size' | 'layout' | 'form' | 'onchange' | 'on:change' | 'oninput' | 'on:input' | 'onmndwbeforechange' | 'on:mndwbeforechange'>
 {
   checked?: MndwSwitch['checked'] | null | undefined;
   disabled?: MndwSwitch['disabled'] | null | undefined;
@@ -384,6 +384,7 @@ export interface MndwSwitchAttributes
   value?: MndwSwitch['value'] | null | undefined;
   name?: MndwSwitch['name'] | null | undefined;
   size?: MndwSwitch['size'] | null | undefined;
+  layout?: MndwSwitch['layout'] | null | undefined;
   form?: string | null | undefined;
   onchange?: EventHandler<Event, MndwSwitch> | null | undefined;
   'on:change'?: EventHandler<Event, MndwSwitch> | null | undefined;

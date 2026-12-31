@@ -301,3 +301,10 @@ Every backend that is a service gets an event socket in `MNDW_EVENTS_SOCKET`. A 
 
 Version 0.9 also adds the CSS class `.mndw-subfields`, which mndw uses for fields that belong to the switch or checkbox
 above them. Nothing changes for a plugin that does not use it; see [CSS classes](/ui/css-classes#fields-under-a-control).
+
+## A switch at the end of its row on a phone
+
+Version 0.9 adds `layout="settings-row"` to `<mndw-switch>`, and the class `.mndw-switch-note` for the text under it. On
+a screen of 480 px or less the text then stands first and the switch at the end of the row, as on iOS and Android; on
+a wider screen nothing changes. It is off by default, so a plugin that does not use it looks as before. See
+[Settings rows](/ui/switch#settings-rows).

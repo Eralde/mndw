@@ -2,7 +2,12 @@ import {defineConfig, devices} from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: ['**/geometry.spec.ts', '**/scroll-prototype.spec.ts', '**/table-heading.spec.ts'],
+  testMatch: [
+    '**/geometry.spec.ts',
+    '**/scroll-prototype.spec.ts',
+    '**/table-heading.spec.ts',
+    '**/switch-row.spec.ts',
+  ],
   use: {
     baseURL: 'http://127.0.0.1:4174',
     headless: true,

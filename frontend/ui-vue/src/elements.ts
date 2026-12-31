@@ -361,7 +361,7 @@ export interface MndwStatusNoticeProps
 }
 
 export interface MndwSwitchProps
-  extends Base<'checked' | 'disabled' | 'required' | 'invalid' | 'value' | 'name' | 'size' | 'form' | 'onChange' | 'onInput' | 'onMndwbeforechange'>, ReservedProps
+  extends Base<'checked' | 'disabled' | 'required' | 'invalid' | 'value' | 'name' | 'size' | 'layout' | 'form' | 'onChange' | 'onInput' | 'onMndwbeforechange'>, ReservedProps
 {
   checked?: MndwSwitch['checked'] | null | undefined;
   disabled?: MndwSwitch['disabled'] | null | undefined;
@@ -370,6 +370,7 @@ export interface MndwSwitchProps
   value?: MndwSwitch['value'] | null | undefined;
   name?: MndwSwitch['name'] | null | undefined;
   size?: MndwSwitch['size'] | null | undefined;
+  layout?: MndwSwitch['layout'] | null | undefined;
   form?: string | null;
   onChange?: On<Event, MndwSwitch>;
   onInput?: On<InputEvent, MndwSwitch>;

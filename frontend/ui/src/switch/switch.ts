@@ -15,6 +15,12 @@ import {
 export const MNDW_SWITCH_TAG = 'mndw-switch';
 
 /**
+ * `inline`: the track stands before its text, whatever the screen. `settings-row`: the same on a wide screen; on a
+ * narrow one the text comes first and the track is at the end of the row.
+ */
+export type MndwSwitchLayout = 'inline' | 'settings-row';
+
+/**
  * Immediate-effect toggle, as distinct from `<mndw-checkbox>` by semantics rather than styling: a
  * switch applies its change at once, a checkbox is submitted with a form. A caller that must confirm
  * first cancels the `mndwbeforechange` event, asks, and applies the change itself.
@@ -30,6 +36,7 @@ export class MndwSwitch extends LitElement {
     value: {type: String, reflect: true},
     name: {type: String, reflect: true},
     size: {type: String, reflect: true},
+    layout: {type: String, reflect: true},
   };
 
   public static override readonly styles = css`
@@ -119,6 +126,37 @@ export class MndwSwitch extends LitElement {
       background: var(--mndw-accent-contrast);
       transform: translateX(var(--_mndw-switch-travel));
     }
+
+    /* A row of a settings list: on a narrow screen the text stands first and the track at the end, level with the first
+       line of the text, and the whole row can be pressed. A wide screen keeps the inline look. The limit is the window,
+       not the container, as for the other narrow-screen rules of the kit. The room around the text is padding of the
+       label part and not of the host: a page that resets the padding of every element would take it away. */
+    @media (max-width: 30rem) {
+      :host([layout='settings-row']) {
+        display: flex;
+        box-sizing: border-box;
+        align-items: flex-start;
+        width: 100%;
+        /* A row of one line is as high as a tap area. */
+        min-height: var(--_mndw-switch-row-min, var(--mndw-target-min));
+        overflow-wrap: anywhere;
+      }
+
+      :host([layout='settings-row']) [part='track'] {
+        order: 1;
+        /* Level with the first line, which stands in the middle of a row of one line. */
+        margin-block-start: calc((max(var(--mndw-target-min), 1lh) - var(--_mndw-switch-h)) / 2);
+      }
+
+      :host([layout='settings-row']) [part='label'] {
+        display: block;
+        flex: 1 1 0;
+        min-width: 0;
+        padding-block-start: max(0px, calc((var(--mndw-target-min) - 1lh) / 2));
+        /* The kit sets both to 0 where text follows the row, so that the text stands close under it. */
+        padding-block-end: var(--_mndw-switch-row-end, max(0px, calc((var(--mndw-target-min) - 1lh) / 2)));
+      }
+    }
   `;
 
   declare public checked: boolean;
@@ -128,6 +166,7 @@ export class MndwSwitch extends LitElement {
   declare public value: string;
   declare public name: string;
   declare public size: MndwControlSize;
+  declare public layout: MndwSwitchLayout;
 
   private readonly formState = new FormAssociatedController(
     this,
@@ -153,6 +192,7 @@ export class MndwSwitch extends LitElement {
     this.value = 'on';
     this.name = '';
     this.size = 'md';
+    this.layout = 'inline';
 
     this.addEventListener('click', this.onClick);
     this.addEventListener('keydown', this.onKeyDown);

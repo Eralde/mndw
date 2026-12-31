@@ -130,7 +130,9 @@ test.describe('with a touch screen', () => {
   test('finger drag reorders a row without scrolling the page', async ({page}) => {
     const session = await page.context().newCDPSession(page);
 
-    await page.evaluate(() => window.scrollTo(0, 80));
+    // Small enough that the drop target stays out of the 56 px edge zone at the top of the viewport, where the drag
+    // scrolls the page by itself and the scroll position depends on how many frames the machine managed to draw.
+    await page.evaluate(() => window.scrollTo(0, 30));
 
     const from = await center(handle(page, 'flat-c'));
     const to = await upperQuarter(row(page, 'flat-b'));

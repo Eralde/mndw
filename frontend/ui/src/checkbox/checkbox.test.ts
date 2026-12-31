@@ -734,11 +734,13 @@ describe('<mndw-checkbox> required mark', () => {
     const element = await mount('<mndw-checkbox>Agree</mndw-checkbox>', MNDW_CHECKBOX_TAG);
 
     element.required = true;
+
     await settle(element);
 
     expect(element.shadowRoot?.querySelector('[part="required"]')).not.toBeNull();
 
     element.textContent = '';
+
     await settle(element, 2);
 
     expect(element.shadowRoot?.querySelector('[part="required"]')).toBeNull();

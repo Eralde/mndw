@@ -78,28 +78,59 @@ test('keeps every visible action inside the header and viewport at 350 and 768 p
   }
 });
 
-test('wraps the badge under the title and moves the last actions into the overflow menu', async ({page}, testInfo) => {
-  await page.setViewportSize({width: 390, height: 844});
+// At 720 px and less an action with an icon shows only the icon, so "Download log" stays inline longer than
+// "Clear log", which has no icon and keeps its text.
+const OVERFLOW_CASES = [
+  {width: 390, inline: ['Refresh', 'Download log'], menu: ['Clear log']},
+  {width: 350, inline: ['Refresh'], menu: ['Download log', 'Clear log']},
+] as const;
+
+for (const {width, inline, menu} of OVERFLOW_CASES) {
+  test(
+    `wraps the badge under the title and moves the last actions into the overflow menu at ${width} px`,
+    async ({page}, testInfo) => {
+      await page.setViewportSize({width, height: 844});
+      await page.reload();
+
+      const title = page.getByRole('heading', {name: 'Page frame fixture with a responsive title'});
+      const badge = page.getByText('Status: ready');
+      const titleBox = await title.boundingBox();
+      const badgeBox = await badge.boundingBox();
+
+      if (titleBox === null || badgeBox === null) {
+        throw new Error('Narrow page header fixture geometry is missing');
+      }
+
+      expect(badgeBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
+
+      for (const name of ['Refresh', 'Download log', 'Clear log']) {
+        await expect(page.getByRole('button', {name})).toHaveCount(inline.some((item) => item === name) ? 1 : 0);
+      }
+
+      await page.getByRole('button', {name: 'More actions'}).click();
+      await expect(page.getByRole('menuitem')).toHaveText(menu);
+
+      for (const name of menu) {
+        await expect(page.getByRole('menuitem', {name})).toBeVisible();
+      }
+
+      await page.screenshot({path: testInfo.outputPath(`page-frame-narrow-${width}-light.png`), fullPage: true});
+    },
+  );
+}
+
+test('shows only the icon of an action at 720 px and less and the text above', async ({page}) => {
+  const actions = page.locator('.mndw-page-frame__actions mndw-button');
+
+  // The text of an icon-only action stays its accessible name; an action without an icon keeps its text.
+  await page.setViewportSize({width: 720, height: 844});
   await page.reload();
+  await expect(actions).toHaveText(['', '', 'Clear log']);
+  await expect(page.getByRole('button', {name: 'Download log'})).toBeVisible();
 
-  const title = page.getByRole('heading', {name: 'Page frame fixture with a responsive title'});
-  const badge = page.getByText('Status: ready');
-  const titleBox = await title.boundingBox();
-  const badgeBox = await badge.boundingBox();
-
-  if (titleBox === null || badgeBox === null) {
-    throw new Error('Narrow page header fixture geometry is missing');
-  }
-
-  expect(badgeBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
-  await expect(page.getByRole('button', {name: 'Refresh'})).toBeVisible();
-  await expect(page.getByRole('button', {name: 'Download log'})).toHaveCount(0);
-  await expect(page.getByRole('button', {name: 'Clear log'})).toHaveCount(0);
-  await page.getByRole('button', {name: 'More actions'}).click();
-  await expect(page.getByRole('menuitem')).toHaveText(['Download log', 'Clear log']);
-  await expect(page.getByRole('menuitem', {name: 'Download log'})).toBeVisible();
-  await expect(page.getByRole('menuitem', {name: 'Clear log'})).toBeVisible();
-  await page.screenshot({path: testInfo.outputPath('page-frame-narrow-light.png'), fullPage: true});
+  await page.setViewportSize({width: 721, height: 844});
+  await page.reload();
+  await expect(actions).toHaveText(['', 'Download log', '']);
 });
 
 test('keeps the after-title slot focus ring visible without clipping', async ({page}) => {

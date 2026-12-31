@@ -251,6 +251,7 @@ describe.each(CASES)('<mndw-$name> required and empty', (entry) => {
 
     if (entry.hasInvalidProperty) {
       element.invalid = true;
+
       await settle(element);
 
       expect(announced(entry, element)).toBe(true);

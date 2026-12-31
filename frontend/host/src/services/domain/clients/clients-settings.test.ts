@@ -273,9 +273,9 @@ describe('the access in the settings', () => {
   });
 
   it('shows a schedule of the limit that is not in the list as it is, and does not offer it', () => {
-    const core = [{Laptop: {mac: CLIENT}}, {}, {Bridge0: bridge0}, [], schedules, policies];
+    const replies = [{Laptop: {mac: CLIENT}}, {}, {Bridge0: bridge0}, [], schedules, policies];
     const shape = {host: [{mac: CLIENT, rate: 8000, schedule: 'schedule9'}]};
-    const read = settingsOf(parseSettingsState(CLIENT, [...core, shape], null, 5, null, [], {host: []}));
+    const read = settingsOf(parseSettingsState(CLIENT, [...replies, shape], null, 5, null, [], {host: []}));
 
     expect(read.speedLimit).toEqual({kind: 'limited', downloadKbps: 8000, uploadKbps: 8000, schedule: 'schedule9'});
     expect(read.schedules.map(({id}) => id)).toEqual(['schedule0', 'schedule1']);

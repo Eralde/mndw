@@ -127,7 +127,7 @@ describe('development session configuration', () => {
       fetchDaemon,
     );
 
-    expect(fetchDaemon.mock.calls.map(([url]) => String(url))).toEqual(['http://daemon.test/api/mgmt/list']);
+    expect(fetchDaemon.mock.calls.map(([url]) => url)).toEqual(['http://daemon.test/api/mgmt/list']);
   });
 
   it('sets sandbox source path when adapter supplies one', () => {

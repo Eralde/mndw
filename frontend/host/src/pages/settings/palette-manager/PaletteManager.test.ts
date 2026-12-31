@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import {MNDW_TOKENS, type PaletteTokenMap} from '@mndw/sdk';
-import {type MndwDropzone, defineMndwUi} from '@mndw/ui';
+import {type MndwAccordionItem, type MndwDropzone, defineMndwUi} from '@mndw/ui';
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 import type {PaletteService} from '../../../services/palette.service.js';
@@ -55,6 +55,16 @@ function render(): void {
   );
 
   flushSync();
+}
+
+function paletteItem(): MndwAccordionItem {
+  const item = target.querySelector<MndwAccordionItem>('mndw-accordion-item');
+
+  if (item === null) {
+    throw new Error('palette accordion item is missing');
+  }
+
+  return item;
 }
 
 function dropzone(): MndwDropzone | null {
@@ -167,6 +177,23 @@ describe('PaletteManager', () => {
     pending.resolve(undefined);
   });
 
+  it('is closed at first, under a level 2 heading, and the person opens it', async () => {
+    render();
+
+    const item = paletteItem();
+
+    await item.updateComplete;
+
+    expect(item.open).toBe(false);
+    expect(item.getAttribute('heading-level')).toBe('2');
+    expect(item.textContent).toContain(hostT('settings.palette.title'));
+
+    item.shadowRoot?.querySelector<HTMLButtonElement>('.trigger')?.click();
+    flushSync();
+
+    expect(item.open).toBe(true);
+  });
+
   it('loads the device palette on mount', () => {
     render();
 
@@ -226,6 +253,7 @@ describe('PaletteManager', () => {
     flushSync();
 
     expect(consoleError).toHaveBeenCalled();
+    expect(paletteItem().open).toBe(true);
     expect(target.textContent).not.toContain('device offline');
     expect(button(hostT('settings.palette.confirm'))).toBeTruthy();
     expect(discardPreview).not.toHaveBeenCalled();
@@ -306,6 +334,7 @@ describe('PaletteManager', () => {
 
     expect(alert).not.toBeNull();
     expect(alert?.textContent).toContain(hostT('settings.palette.invalid-structure'));
+    expect(paletteItem().open).toBe(true);
     expect(consoleError).toHaveBeenCalled();
     expect(previewOverride).not.toHaveBeenCalled();
     expect(commitOverride).not.toHaveBeenCalled();
@@ -393,6 +422,7 @@ describe('PaletteManager', () => {
     flushSync();
 
     expect(consoleError).toHaveBeenCalled();
+    expect(paletteItem().open).toBe(true);
     expect(target.textContent).not.toContain('device offline');
     expect(dropzone()).not.toBeNull();
     expect(button(hostT('settings.palette.export')).disabled).toBe(false);

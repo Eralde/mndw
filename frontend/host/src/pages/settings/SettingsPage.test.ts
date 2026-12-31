@@ -517,7 +517,8 @@ describe('SettingsPage', () => {
 
     expect(target.querySelectorAll('h1')).toHaveLength(1);
     expect(target.querySelector('.mndw-page-frame__header h1')?.textContent).toBe('Settings');
-    expect(headings.slice(0, 3)).toEqual(['Interface', 'Palette', 'Device']);
+    expect(headings.slice(0, 2)).toEqual(['Interface', 'Device']);
+    expect(target.querySelector('.mndw-palette-manager mndw-accordion-item')?.getAttribute('heading-level')).toBe('2');
     expect(target.querySelector('.mndw-palette-manager')).not.toBeNull();
     expect(target.querySelector('.mndw-plugin-manager')).not.toBeNull();
 

@@ -243,7 +243,10 @@ function handleMoveTo(event: Event, id: string): void {
           >
             {@render handle(row)}
             <div class="menu-row__main">
-              <MenuIcon icon={row.icon} />
+              <MenuIcon
+                icon={row.icon}
+                reserve
+              />
               <span class="menu-row__label">{row.title}</span>
               <span class="menu-row__badge">{hostT(`${T}group-badge`)}</span>
             </div>

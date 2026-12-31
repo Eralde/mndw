@@ -349,6 +349,7 @@ describe('MenuSettings', () => {
 
     expect(kit.menu.layout?.items.find((entry) => entry.id === 'g-net')).not.toHaveProperty('icon');
     expect(rowIcon()).toBeUndefined();
+    expect(target.querySelector('[data-row-id="g-net"] .menu-row--group .menu-row__main > .menu-icon')).not.toBeNull();
   });
 
   it('deletes a group at once and offers Undo in a toast that brings it back', async () => {
@@ -742,7 +743,8 @@ describe('MenuSettings icon library', () => {
 
     expect(kit.mgmtClient.deleteMenuIcon).toHaveBeenCalledWith('409e07ee29bf');
     expect(names()).toEqual(['<b>nas</b>']);
-    expect(target.querySelector('[data-row-id="g-net"] .menu-icon')).toBeNull();
+    expect(target.querySelector('[data-row-id="g-net"] .menu-icon--mask')).toBeNull();
+    expect(target.querySelector('[data-row-id="g-net"] .menu-row--group .menu-row__main > .menu-icon')).not.toBeNull();
     expect(kit.menu.layout?.items[1]).toEqual({kind: 'group', id: 'g-net', title: 'Network', items: []});
     // The button that was pressed is gone: focus goes to the delete button now in its place.
     expect(document.activeElement).toBe(library().querySelector('[data-icon-delete="0123456789ab"]'));

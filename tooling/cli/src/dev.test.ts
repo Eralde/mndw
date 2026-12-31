@@ -727,7 +727,7 @@ describe('runDev', () => {
       const {dev} = await startDev(h, pluginDir);
 
       expect(warning).toHaveBeenCalledWith(expect.stringMatching(
-        /^\[mndw dev\] Icon "assets\/icon\.svg" \(the "icon" of manifest\.json\) is missing: .* The host shows the generic puzzle glyph until it is fixed\.$/u,
+        /^\[mndw dev\] Icon "assets\/icon\.svg" \(the "icon" of manifest\.json\) is missing: .* The host shows no icon until it is fixed\.$/u,
       ));
 
       h.getSignalHandler()?.();

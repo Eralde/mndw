@@ -18,7 +18,7 @@ export interface PluginIconSource {
   catalogBaseUrl?: string | undefined;
 }
 
-/** `loading` holds the slot empty; `failed` is final for the revision: the glyph of a plugin without an icon shows. */
+/** `loading` holds the slot empty; `failed` is final for the revision: the slot stays empty. */
 export type PluginIconState = {status: 'loading'} | {status: 'ready'; mask: string} | {status: 'failed'};
 
 /**

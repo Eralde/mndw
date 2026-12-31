@@ -52,7 +52,7 @@ rejected by SDK validation and host routing.
 
 `icon` is optional. It is a relative path to an SVG file in the plugin, and the host draws it before the plugin's name in
 the sidebar, in the **Add widget** list and in the menu editor. A widget and a page both accept it. Without `icon`, the
-host draws a puzzle piece.
+host draws nothing and keeps the place of the icon empty, so the names of all plugins start at the same place.
 
 ```json
 {
@@ -117,7 +117,7 @@ If your editor adds what the list refuses, export the file this way, then run `m
 
 `mndw validate`, `mndw pack` and `mndw zip` stop with a sentence that names the file and says what to change when
 the file is missing or breaks a rule. When `mndw dev` starts it prints the same sentence as a warning and keeps
-running; the host then draws the puzzle piece.
+running; the host then draws no icon.
 
 The host asks for the file once for each plugin version. In `mndw dev`, reload the page to see a changed icon file.
 

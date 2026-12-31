@@ -708,7 +708,7 @@ describe('Sidebar', () => {
       void unmount(component);
     });
 
-    it('draws the icon of a group before its title, and none for a reference the menu does not know', async () => {
+    it('draws the icon of a group before its title, and an empty place for a group without one', async () => {
       await loadMenu(stored([
         {
           kind: 'group',
@@ -740,6 +740,15 @@ describe('Sidebar', () => {
 
       expect(icons).toEqual(['network', undefined, undefined]);
       expect(headers[0].firstElementChild?.getAttribute('name')).toBe('network');
+
+      // An unknown reference and no reference both keep the box, so the titles stand in one column.
+      for (const header of headers.slice(1)) {
+        const box = header.firstElementChild;
+
+        expect(box?.classList.contains('menu-icon')).toBe(true);
+        expect(box?.classList.contains('menu-icon--mask')).toBe(false);
+        expect(box?.getAttribute('aria-hidden')).toBe('true');
+      }
 
       void unmount(component);
     });

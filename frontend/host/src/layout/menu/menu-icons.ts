@@ -43,6 +43,3 @@ export const HOST_ITEM_ICONS: Readonly<Record<string, MndwIconName>> = {
   'host:packages': 'package',
   'host:settings': 'settings',
 };
-
-/** What a plugin shows when it has no icon, or its file cannot be drawn. */
-export const PLUGIN_FALLBACK_ICON: MndwIconName = 'puzzle';

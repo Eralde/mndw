@@ -42,7 +42,7 @@ describe('MenuSettings item icons', () => {
     };
 
     expect(glyph('host:dashboard')).toBe('layout-dashboard');
-    expect(glyph('plugin:backup')).toBe('puzzle');
+    expect(glyph('plugin:backup')).toBeUndefined();
     expect(row('plugin:backup')?.querySelectorAll('.item-icon')).toHaveLength(1);
     expect(
       row('plugin:backup')?.querySelector('[data-control="handle"]')

@@ -259,7 +259,7 @@ describe('plugin icon', () => {
 
       expect(warnings).toHaveLength(1);
       expect(warnings[0]).toContain('is missing');
-      expect(warnings[0]).toMatch(/The host shows the generic puzzle glyph until it is fixed\.$/u);
+      expect(warnings[0]).toMatch(/The host shows no icon until it is fixed\.$/u);
     });
 
     it('adds the SDK warning for a good icon of a project that builds with an older SDK', () => {

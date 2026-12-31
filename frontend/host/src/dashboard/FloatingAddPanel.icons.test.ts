@@ -96,7 +96,8 @@ describe('FloatingAddPanel icons', () => {
 
     expect(rows.map((row) => row.querySelectorAll('.item-icon').length)).toEqual([1, 1]);
     expect(rows[0]?.querySelector('.item-icon')?.getAttribute('style')).toContain('data:image/svg+xml;base64,');
-    expect(rows[1]?.querySelector('.item-icon mndw-icon')?.getAttribute('name')).toBe('puzzle');
+    expect(rows[1]?.querySelector('.item-icon')?.childElementCount).toBe(0);
+    expect(rows[1]?.querySelector('.item-icon')?.getAttribute('style')).toBeNull();
     expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual(['alpha About alpha.', 'beta About beta.']);
   });
 

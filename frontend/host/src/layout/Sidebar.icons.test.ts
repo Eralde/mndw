@@ -127,11 +127,16 @@ describe('Sidebar icons', () => {
     expect(glyphs('Dashboard')).toEqual(['layout-dashboard']);
     expect(glyphs('Entware')).toEqual(['package']);
     expect(glyphs('Settings')).toEqual(['settings']);
-    expect(glyphs('beta')).toEqual(['puzzle']);
+    expect(glyphs('beta')).toEqual([]);
     expect(
       link('alpha')?.querySelector('.item-icon')
         ?.getAttribute('style'),
     ).toContain('data:image/svg+xml;base64,');
+
+    const betaSlot = link('beta')?.querySelector('.item-icon');
+
+    expect(betaSlot).not.toBeNull();
+    expect(betaSlot?.hasAttribute('style')).toBe(false);
     expect(link('alpha')?.textContent?.trim()).toBe('alpha');
     expect(target.querySelectorAll('.mndw-sidebar__link .item-icon')).toHaveLength(5);
   });

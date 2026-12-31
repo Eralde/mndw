@@ -96,14 +96,16 @@ describe('ItemIcon', () => {
     expect(slot()?.getAttribute('aria-hidden')).toBe('true');
   });
 
-  it('shows the puzzle glyph for a plugin without an icon, and asks for nothing', () => {
+  it('keeps an empty slot for a plugin without an icon, and asks for nothing', () => {
     draw({id: 'plugin:alpha', source: plugin({icon: undefined})});
 
-    expect(glyph()).toBe('puzzle');
+    expect(slot()).not.toBeNull();
+    expect(slot()?.childElementCount).toBe(0);
+    expect(slot()?.classList.contains('item-icon--mask')).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('shows the puzzle glyph when the file is missing', async () => {
+  it('keeps the empty slot when the file is missing, and the same when the file is refused', async () => {
     fetchMock.mockImplementation(() => Promise.resolve(new Response('', {status: 404})));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -111,7 +113,20 @@ describe('ItemIcon', () => {
 
     await settle();
 
-    expect(glyph()).toBe('puzzle');
+    expect(slot()?.childElementCount).toBe(0);
+    expect(slot()?.classList.contains('item-icon--mask')).toBe(false);
     expect(console.warn).toHaveBeenCalledTimes(1);
+
+    unmountCurrent();
+    pluginIcons.clear();
+
+    fetchMock.mockImplementation(() => Promise.resolve(new Response('<html></html>')));
+
+    draw({id: 'plugin:alpha', source: plugin()});
+
+    await settle();
+
+    expect(slot()?.childElementCount).toBe(0);
+    expect(slot()?.classList.contains('item-icon--mask')).toBe(false);
   });
 });

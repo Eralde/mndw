@@ -187,7 +187,10 @@ $effect(() => {
           aria-controls="{SIDEBAR_ID}-items-{row.id}"
           onclick={() => menu.setCollapsed(row.id, open)}
         >
-          <MenuIcon icon={row.icon} />
+          <MenuIcon
+            icon={row.icon}
+            reserve
+          />
           <span class="mndw-sidebar__group-title">{row.title}</span>
           <mndw-icon
             class="mndw-sidebar__chevron"

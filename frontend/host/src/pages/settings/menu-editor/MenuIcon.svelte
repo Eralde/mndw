@@ -5,11 +5,14 @@ import type {ResolvedIcon} from '../../../layout/menu/menu-layout.js';
 
 interface Props {
   icon: ResolvedIcon;
+  /** Keep the place of the icon when there is nothing to draw (no icon, or an upload that has not arrived yet). */
+  reserve?: boolean;
 }
 
 // The one place that draws a menu icon: the group rows of the editor, the group headers of the sidebar, the picker and
-// the icon library all come here. The icon is decoration, the text next to it is the name.
-let {icon}: Props = $props();
+// the icon library all come here. The icon is decoration, the text next to it is the name. The rows that stand in a
+// column with other rows ask to `reserve` the place, so a title does not stand left of its neighbors.
+let {icon, reserve = false}: Props = $props();
 
 const menu = getHostServices().menu;
 
@@ -26,9 +29,14 @@ const mask = $derived(icon.kind === 'upload' ? menu.iconMask(icon.id) : undefine
   </mndw-icon>
 {:else if mask !== undefined}
   <span
-    class="menu-icon"
+    class="menu-icon menu-icon--mask"
     aria-hidden="true"
     style:mask-image={mask}
+  ></span>
+{:else if reserve}
+  <span
+    class="menu-icon"
+    aria-hidden="true"
   ></span>
 {/if}
 
@@ -37,13 +45,16 @@ mndw-icon {
   flex-shrink: 0;
 }
 
-/* The box of `<mndw-icon size="sm">`, so an uploaded icon sits where a curated one would. */
+/* The box of `<mndw-icon size="sm">`, so an uploaded icon sits where a curated one would, and an empty one holds the place. */
 .menu-icon {
   display: inline-block;
   flex: none;
   width: 1rem;
   height: 1rem;
   vertical-align: -0.125em;
+}
+
+.menu-icon--mask {
   background-color: currentcolor;
   mask-repeat: no-repeat;
   mask-position: center;

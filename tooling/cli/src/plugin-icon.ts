@@ -185,14 +185,14 @@ export const iconSdkWarnings = (pluginDir: string, manifest: PluginManifestOutpu
 
 /**
  * What `mndw dev` says about the icon: the same problems as `validate`, as warnings, because the development host
- * draws the plugin anyway (with the generic glyph) and a session must not stop for a picture.
+ * draws the plugin anyway (with an empty place for the icon) and a session must not stop for a picture.
  */
 export const iconDevWarnings = (pluginDir: string, manifest: PluginManifestOutput): string[] => {
   try {
     readPluginIcon(pluginDir, manifest);
   } catch (error) {
     if (error instanceof CliError) {
-      return [`${error.message} The host shows the generic puzzle glyph until it is fixed.`];
+      return [`${error.message} The host shows no icon until it is fixed.`];
     }
 
     throw error;

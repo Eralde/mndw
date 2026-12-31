@@ -1,5 +1,5 @@
 <script lang="ts">
-import {HOST_ITEM_ICONS, PLUGIN_FALLBACK_ICON} from '../../layout/menu/menu-icons.js';
+import {HOST_ITEM_ICONS} from '../../layout/menu/menu-icons.js';
 import {type PluginIconSource, pluginIconUrl, pluginIcons} from '../../runtime/plugin-icons.js';
 import {appState} from '../../state/app.svelte.js';
 
@@ -13,7 +13,8 @@ interface Props {
 }
 
 // An icon is decoration: the text next to it is the name of the row, so nothing here is read out. The box has its size
-// from the first paint, so the text does not move when the file arrives.
+// from the first paint, so the text does not move when the file arrives. A plugin without an icon, or whose file is
+// missing or refused, keeps the empty box: the names of all rows stand at one place.
 let {id, source, active = true}: Props = $props();
 
 const hostGlyph = $derived(HOST_ITEM_ICONS[id]);
@@ -26,13 +27,6 @@ $effect(() => {
   }
 });
 
-const glyph = $derived.by(() => {
-  if (hostGlyph !== undefined) {
-    return hostGlyph;
-  }
-
-  return url === undefined || state?.status === 'failed' ? PLUGIN_FALLBACK_ICON : undefined;
-});
 const mask = $derived(state?.status === 'ready' ? state.mask : undefined);
 </script>
 
@@ -42,9 +36,9 @@ const mask = $derived(state?.status === 'ready' ? state.mask : undefined);
   aria-hidden="true"
   style:mask-image={mask}
 >
-  {#if glyph !== undefined}
+  {#if hostGlyph !== undefined}
     <mndw-icon
-      name={glyph}
+      name={hostGlyph}
       size="sm"
     >
     </mndw-icon>

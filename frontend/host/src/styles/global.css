@@ -289,6 +289,11 @@ h4 {
 
 /* 720px matches MOBILE_BREAKPOINT_PX in layout/breakpoint.ts. */
 @media (max-width: 720px) {
+  .mndw-settings mndw-tab-panel,
+  .package-manager mndw-tab-panel {
+    padding-inline: 0;
+  }
+
   /* Safari on iOS moves the whole page when it is pulled past its edge, and a header in the flow goes with it while the
      fixed side menu stays. The header is fixed too, so it stays with the menu. `top` stays `auto` to keep the place the
      header has in the flow, below a banner above the shell, and the element after it takes the room it left. The

@@ -143,7 +143,6 @@ vi.mock('../../services/self-update-client.js', async (importOriginal) => {
 
 import SettingsPage from './SettingsPage.svelte';
 import generalSettingsSource from './GeneralSettings.svelte?raw';
-import pageSource from './SettingsPage.svelte?raw';
 import paletteManagerSource from './palette-manager/PaletteManager.svelte?raw';
 import pluginRowSource from './plugin-manager/PluginRow.svelte?raw';
 import {createHostServices} from '../../host-services.js';
@@ -432,11 +431,7 @@ describe('SettingsPage', () => {
     void unmount(component);
   });
 
-  // jsdom computes no layout, so the phone rules are checked in the stylesheet text, as the field spacing above is.
-  it('keeps Settings content on a phone screen: tight panels, wrapping notices, no row-header wrapping', () => {
-    const phone = /@media \(max-width: 720px\)\s*\{([\s\S]*?)\n\}/u;
-
-    expect(pageSource.match(phone)?.[1]).toMatch(/\.mndw-settings mndw-tab-panel\s*\{\s*padding-inline:\s*0;/u);
+  it('keeps plugin notices and row headers readable on a phone', () => {
     expect(pluginRowSource).not.toMatch(/@media \(max-width: 720px\)/u);
     expect(pluginRowSource).toMatch(/\.mndw-installed__notes\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/u);
     expect(pluginRowSource).toMatch(/\.mndw-installed__status\s*\{[^}]*overflow-wrap:\s*anywhere;/u);

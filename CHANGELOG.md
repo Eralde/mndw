@@ -90,6 +90,8 @@ A part with nothing in it is left out.
   the progress, or the reason a file is refused, shows beside the button, and you can choose another file at once. The
   dialog closes when the device has the file. If you close it earlier, the upload goes on and the line shows on the
   page under **Add plugin**.
+- The Entware page starts as far from the edge of the screen as Settings, and the package list no longer scrolls sideways
+  on a narrow phone.
 - The status of the plugins' background processes is now on the tab Settings → Diagnostics.
 - Safari on an iPhone no longer zooms the page in when you tap a text field.
 - When mndw cannot check the plugin repository for updates, Settings → Plugins says so instead of showing nothing.

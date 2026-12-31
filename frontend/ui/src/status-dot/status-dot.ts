@@ -1,6 +1,7 @@
 import {LitElement, type PropertyDeclarations, type TemplateResult, css, html} from 'lit';
 import {LocaleController} from '../locale-controller.js';
 import {getMndwUiText} from '../i18n.js';
+import {neutralDotColor} from '../styles/base.js';
 
 export const MNDW_STATUS_DOT_TAG = 'mndw-status-dot';
 
@@ -37,7 +38,8 @@ export class MndwStatusDot extends LitElement {
       width: var(--mndw-space-2);
       height: var(--mndw-space-2);
       border-radius: 50%;
-      background: var(--mndw-text-muted);
+      background: var(--mndw-text-subtle);
+      background: ${neutralDotColor};
     }
 
     :host([state='danger']) [part='dot'] {

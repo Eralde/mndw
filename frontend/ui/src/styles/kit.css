@@ -65,7 +65,8 @@
 }
 
 /* A flex row keeps the second line of a wrapped text under the text, not under the dot. The dot stands on the baseline
-   of the first line, raised to the middle of its lowercase letters. */
+   of the first line: its middle is half a pixel from the middle of the lowercase letters and from that of the capitals.
+   The gray of a dot without a tone is the same expression as `neutralDotColor` in `styles/base.ts`. */
 .mndw-badge {
   display: inline-flex;
   align-items: baseline;
@@ -76,8 +77,6 @@
 
 .mndw-badge::before {
   content: '';
-  position: relative;
-  inset-block-start: -0.1em;
   display: inline-block;
   flex: none;
   box-sizing: border-box;
@@ -85,7 +84,10 @@
   height: var(--mndw-space-2);
   margin-inline-end: var(--mndw-space-2);
   border-radius: 50%;
-  background: var(--mndw-text-muted);
+
+  /* A browser without color-mix drops the second line and keeps the first: the dot is never missing. */
+  background: var(--mndw-text-subtle);
+  background: color-mix(in srgb, var(--mndw-text-subtle) 60%, var(--mndw-bg));
 }
 
 .mndw-badge--danger::before {

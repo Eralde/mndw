@@ -4,6 +4,7 @@ import {type CellContext, type MndwTable, column, defineMndwUi} from '@mndw/ui';
 import iconSpriteUrl from '@mndw/ui/icons.svg?url&no-inline';
 import clientsStyles from '../../../plugins/builtin/mws-page/src/components/clients-table/clients-table.component.scss?inline';
 import nodesStyles from '../../../plugins/builtin/mws-page/src/components/nodes-table/nodes-table.component.scss?inline';
+import statusDotStyles from '../../../plugins/builtin/mws-page/src/components/status-dot.scss?inline';
 import '../src/styles/global.css';
 
 interface Row {
@@ -29,7 +30,7 @@ window.mwsNameCellFixture = {clicks};
 
 const style = document.createElement('style');
 
-style.textContent = kind === 'clients' ? clientsStyles : nodesStyles;
+style.textContent = `${kind === 'clients' ? clientsStyles : nodesStyles}\n${statusDotStyles}`;
 
 document.head.append(style);
 

@@ -38,18 +38,6 @@ h3 {
   }
 }
 
-.status-dot {
-  flex: 0 0 auto;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background: var(--mndw-text-subtle);
-
-  &.connected {
-    background: var(--mndw-success);
-  }
-}
-
 .details {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);

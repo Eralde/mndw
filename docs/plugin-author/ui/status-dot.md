@@ -24,9 +24,10 @@ uses `role="img"`, so an adjacent copy of the label is unnecessary.
 
 ARIA is supplied through `ElementInternals`, so an authored `aria-label` takes precedence.
 
-The `dot` and `label` parts are available for styling. States use `--mndw-text-muted`, `--mndw-success`,
-`--mndw-warning`, `--mndw-danger`, and `--mndw-info` respectively. The dot keeps a visible outline in forced-colors
-mode.
+The `dot` and `label` parts are available for styling. The neutral state uses a gray dot, `--mndw-text-subtle` mixed 60 %
+toward `--mndw-bg`, which is paler than the text in the light theme and darker than it in the dark one. The other states
+use `--mndw-success`, `--mndw-warning`, `--mndw-danger`, and `--mndw-info`. The dot keeps a visible outline in
+forced-colors mode.
 
 ## ARIA
 

@@ -34,7 +34,7 @@ import {
   standalone: true,
   imports: [MndwTableDirective, MndwCellDirective],
   templateUrl: './clients-table.component.html',
-  styleUrls: ['./clients-table.component.scss', '../entry-cards.scss'],
+  styleUrls: ['./clients-table.component.scss', '../entry-cards.scss', '../status-dot.scss'],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   host: {'[class.narrow]': 'narrow()'},
 })

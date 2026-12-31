@@ -38,6 +38,8 @@ A part with nothing in it is left out.
   loaded, read or saved, so you see the message.
 - The rows of the plugin list in Settings are a little taller, so on a phone it is easier to press the right switch.
 - On a touch screen, the buttons in the header of a dashboard card no longer cover its border.
+- The gray dot of a state such as "Offline" or "Off" is paler in the light theme and darker in the dark one. It was the
+  strongest dot on the page.
 - Switches are larger on a touch screen, and so are the chevrons that open a row.
 - On a phone, the switches in the settings of mndw and of its cards stand at the end of the row, after the text, as in
   iOS and Android. On the settings tab of the Wi-Fi system page they stand before the title on a wide screen.
@@ -526,6 +528,9 @@ A part with nothing in it is left out.
 - The actions of a page header (`ctx.page.setActions`) are drawn with borders and a wider gap; a pressed one has a
   colored border. On a narrow screen the last action can move to the "More actions" menu a little earlier. Tile headers
   do not change.
+- The gray dot of `.mndw-badge`, `<mndw-status-dot>` and the badge cell of `<mndw-table>` is `--mndw-text-subtle` mixed
+  with `--mndw-bg` instead of `--mndw-text-muted`, and the dot of a badge stands in the middle of its text. A plugin
+  needs no change.
 - `<mndw-switch layout="responsive">`: on a screen of 480 px or less the text stands first and the switch at the end of
   the row; on a wider screen nothing changes. It is off by default. The class `.mndw-switch-note` marks a text under such
   a row. See [Responsive rows](https://eralde.github.io/mndw/ui/switch#responsive-rows).

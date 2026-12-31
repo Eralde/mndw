@@ -57,6 +57,15 @@ export const invalidField: CSSResult = css`
 export const placeholderColor: CSSResult =
   css`color-mix(in srgb, var(--mndw-text-subtle) 70%, var(--mndw-surface-raised))`;
 
+/**
+ * Dot of a state that has no tone (off, offline, unknown). `--mndw-text-muted` is nearly the text color in both themes
+ * (about 14:1), so a gray dot was the strongest mark on a page; mixing `--mndw-text-subtle` toward the page keeps it
+ * at 3:1 or more on every surface in both themes and makes it paler in the light theme and darker in the dark one.
+ * `.mndw-badge` in `kit.css` and the MWS page carry the same expression: plain CSS cannot import this one. Put
+ * `var(--mndw-text-subtle)` on the line before it, for a browser without `color-mix`.
+ */
+export const neutralDotColor: CSSResult = css`color-mix(in srgb, var(--mndw-text-subtle) 60%, var(--mndw-bg))`;
+
 /** Shared hover treatment for bordered fields. */
 export const fieldHover: CSSResult = css`
   border-color: var(--mndw-text-subtle);

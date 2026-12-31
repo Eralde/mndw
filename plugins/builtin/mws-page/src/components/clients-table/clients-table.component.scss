@@ -59,18 +59,6 @@
   white-space: nowrap;
 }
 
-.status-dot {
-  flex-shrink: 0;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background: var(--mndw-text-subtle);
-
-  &.active {
-    background: var(--mndw-success);
-  }
-}
-
 // The node name of a client limited to chosen nodes. The color alone would not tell it apart, so it also gets the
 // dotted underline that marks text with a tooltip.
 .limited-node {

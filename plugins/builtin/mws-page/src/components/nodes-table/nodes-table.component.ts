@@ -45,7 +45,7 @@ import {type NodeHintsByMac, type NodeRow, buildNodeRows, compareIpStrings, filt
   standalone: true,
   imports: [MndwTableDirective, MndwCellDirective],
   templateUrl: './nodes-table.component.html',
-  styleUrls: ['./nodes-table.component.scss', '../entry-cards.scss'],
+  styleUrls: ['./nodes-table.component.scss', '../entry-cards.scss', '../status-dot.scss'],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   host: {'[class.narrow]': 'narrow()'},
 })

@@ -310,7 +310,13 @@ describe('mndw-badge contract', () => {
     expect(dot).toMatch(/box-sizing:\s*border-box/u);
     expect(dot).toMatch(/width:\s*var\(--mndw-space-2\)/u);
     expect(dot).toMatch(/height:\s*var\(--mndw-space-2\)/u);
-    expect(dot).toMatch(/background:\s*var\(--mndw-text-muted\)/u);
+    // The dot rests on the baseline with no offset of its own: it stands between the middle of the lowercase letters
+    // and that of the capitals.
+    expect(dot).not.toMatch(/inset|position|transform|margin-block|vertical-align/u);
+    // The gray line before the color-mix line is what a browser without color-mix keeps.
+    expect(dot).toMatch(
+      /background:\s*var\(--mndw-text-subtle\);\s*background:\s*color-mix\(in srgb, var\(--mndw-text-subtle\) 60%, var\(--mndw-bg\)\);/u,
+    );
     expect(plain).toMatch(/color:\s*var\(--mndw-text-muted\)/u);
     expect(plain).not.toMatch(/border|background|padding|border-radius|font|fill/u);
     expect(ruleBody(css, '.mndw-badge.mndw-badge--plain::before')).toMatch(/content:\s*none/u);
@@ -322,6 +328,17 @@ describe('mndw-badge contract', () => {
     for (const tone of ['danger', 'success', 'warning', 'info']) {
       expect(ruleBody(css, `.mndw-badge--${tone}::before`)).toMatch(/background:\s*var\(--mndw-/u);
     }
+  });
+});
+
+describe('neutral dot color', () => {
+  it('is the one expression in kit.css and in the elements', async () => {
+    const css = await readFile(resolve(process.cwd(), 'src/styles/kit.css'), 'utf8');
+    const base = await readFile(resolve(process.cwd(), 'src/styles/base.ts'), 'utf8');
+    const expression = base.match(/neutralDotColor: CSSResult = css`([^`]+)`/u)?.[1];
+
+    expect(expression).toBeDefined();
+    expect(ruleBody(css, '.mndw-badge::before')).toContain(`background: ${expression};`);
   });
 });
 

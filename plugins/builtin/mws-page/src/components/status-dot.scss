@@ -1,0 +1,18 @@
+// The state dot before a name in the Nodes and Clients lists and in the client drawer. The gray is the kit's dot
+// without a tone (`neutralDotColor` in `@mndw/ui`); the plugin cannot import it, so the expression is written here.
+.status-dot {
+  flex: 0 0 auto;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+
+  // A browser without color-mix drops the second line and keeps the first.
+  background: var(--mndw-text-subtle);
+  background: color-mix(in srgb, var(--mndw-text-subtle) 60%, var(--mndw-bg));
+
+  &.online,
+  &.active,
+  &.connected {
+    background: var(--mndw-success);
+  }
+}

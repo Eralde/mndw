@@ -6,7 +6,7 @@ import {LocaleController} from '../locale-controller.js';
 import {type UiLayer, getOverlayProvider} from '../overlay.js';
 import {type AttachedReorder, attachReorder} from '../reorder/reorder.js';
 import {ScrollbarController} from '../scroll-area/scrollbar-controller.js';
-import {focusRing, hostTypography, surfaceHover, touchTarget} from '../styles/base.js';
+import {focusRing, hostTypography, neutralDotColor, surfaceHover, touchTarget} from '../styles/base.js';
 import {CellRegistry} from './table-cells.js';
 import {type FocusChainEntry, resolveFocusedRowKey} from './table-focus.js';
 import {
@@ -421,8 +421,6 @@ export class MndwTable<Row = unknown> extends LitElement {
     }
 
     [part='badge-dot'] {
-      position: relative;
-      inset-block-start: -0.1em;
       display: inline-block;
       flex: none;
       box-sizing: border-box;
@@ -430,7 +428,8 @@ export class MndwTable<Row = unknown> extends LitElement {
       height: var(--mndw-space-2);
       margin-inline-end: var(--mndw-space-2);
       border-radius: 50%;
-      background: var(--mndw-text-muted);
+      background: var(--mndw-text-subtle);
+      background: ${neutralDotColor};
     }
 
     [part='badge-dot'][tone='danger'] {

@@ -73,7 +73,7 @@ function isAbortError(error: unknown): boolean {
   imports: [ClientAccessComponent, ClientLimitsComponent],
   providers: [ClientAccessStore, ClientLimitsStore],
   templateUrl: './client-drawer.component.html',
-  styleUrls: ['./client-drawer.component.scss'],
+  styleUrls: ['./client-drawer.component.scss', '../status-dot.scss'],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
 })
 export class ClientDrawerComponent implements OnDestroy {

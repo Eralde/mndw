@@ -63,18 +63,6 @@
   white-space: nowrap;
 }
 
-.status-dot {
-  flex-shrink: 0;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background: var(--mndw-text-subtle);
-
-  &.online {
-    background: var(--mndw-success);
-  }
-}
-
 .node-name:focus-visible {
   outline: var(--mndw-focus-w) solid var(--mndw-focus-ring);
   outline-offset: 0.125rem;

@@ -2,6 +2,7 @@ export const TOKENS_REQUIRED = [
   '--mndw-accent',
   '--mndw-accent-contrast',
   '--mndw-accent-hover',
+  '--mndw-bg',
   '--mndw-border',
   '--mndw-border-w',
   '--mndw-control-h',

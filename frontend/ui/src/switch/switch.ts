@@ -15,10 +15,10 @@ import {
 export const MNDW_SWITCH_TAG = 'mndw-switch';
 
 /**
- * `inline`: the track stands before its text, whatever the screen. `settings-row`: the same on a wide screen; on a
+ * `inline`: the track stands before its text, whatever the screen. `responsive`: the same on a wide screen; on a
  * narrow one the text comes first and the track is at the end of the row.
  */
-export type MndwSwitchLayout = 'inline' | 'settings-row';
+export type MndwSwitchLayout = 'inline' | 'responsive';
 
 /**
  * Immediate-effect toggle, as distinct from `<mndw-checkbox>` by semantics rather than styling: a
@@ -132,7 +132,7 @@ export class MndwSwitch extends LitElement {
        not the container, as for the other narrow-screen rules of the kit. The room around the text is padding of the
        label part and not of the host: a page that resets the padding of every element would take it away. */
     @media (max-width: 30rem) {
-      :host([layout='settings-row']) {
+      :host([layout='responsive']) {
         display: flex;
         box-sizing: border-box;
         align-items: flex-start;
@@ -142,13 +142,13 @@ export class MndwSwitch extends LitElement {
         overflow-wrap: anywhere;
       }
 
-      :host([layout='settings-row']) [part='track'] {
+      :host([layout='responsive']) [part='track'] {
         order: 1;
         /* Level with the first line, which stands in the middle of a row of one line. */
         margin-block-start: calc((max(var(--mndw-target-min), 1lh) - var(--_mndw-switch-h)) / 2);
       }
 
-      :host([layout='settings-row']) [part='label'] {
+      :host([layout='responsive']) [part='label'] {
         display: block;
         flex: 1 1 0;
         min-width: 0;

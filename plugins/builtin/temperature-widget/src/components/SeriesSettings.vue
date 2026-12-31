@@ -34,7 +34,7 @@ function onToggle(id: SeriesId, event: Event): void {
         v-for="definition in offered"
         :key="definition.id"
         class="temperature-settings__row"
-        layout="settings-row"
+        layout="responsive"
         :checked="shownIds.includes(definition.id)"
         :disabled="shownIds.length === 1 && shownIds[0] === definition.id"
         @change="onToggle(definition.id, $event)"

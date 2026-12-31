@@ -67,9 +67,9 @@ describe('<mndw-switch> semantics', () => {
     expect(element.layout).toBe('inline');
     expect(element.getAttribute('layout')).toBe('inline');
 
-    const row = await mount('<mndw-switch layout="settings-row"></mndw-switch>', MNDW_SWITCH_TAG);
+    const row = await mount('<mndw-switch layout="responsive"></mndw-switch>', MNDW_SWITCH_TAG);
 
-    expect(row.layout).toBe('settings-row');
+    expect(row.layout).toBe('responsive');
 
     row.layout = 'inline';
     await row.updateComplete;

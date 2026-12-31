@@ -99,7 +99,7 @@ function formatRefreshInterval(value: number): string {
         v-for="column in COLUMNS"
         :key="column.key"
         class="clients-settings__row"
-        layout="settings-row"
+        layout="responsive"
         :checked="visibility[column.key] !== false"
         @change="onToggle(column.key, $event)"
       >

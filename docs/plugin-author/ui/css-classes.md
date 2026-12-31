@@ -143,7 +143,7 @@ group inside a group.
 - `<mndw-field>` groups a label, control, hint, and error through its `label`, `hint`, and `error` properties. It wires `for`, `aria-describedby`, and `aria-invalid`. Use a UI control such as `<mndw-input>`; the field does not paint a native input's border or background.
 - `.mndw-simple-table` styles native table markup. `.mndw-simple-table--sticky-head` opts into a sticky header, and native `aria-sort` communicates sort state. For sorting, selection, and virtual rows, use [`<mndw-table>`](/ui/table).
 - `.mndw-subfields` marks the fields that belong to the control right above them: a line at the start edge and a step in. mndw puts it on a `<fieldset>` (or an element with `role="group"`) and names it with the control's label through `aria-label`. The class sets no state: `disabled` stays on each field. Use one level only.
-- `.mndw-switch-note` marks the text a page puts right after a `<mndw-switch layout="settings-row">`. On a narrow screen it ends before the switch's track; on a wide screen it does nothing. See [Settings rows](/ui/switch#settings-rows).
+- `.mndw-switch-note` marks the text a page puts right after a `<mndw-switch layout="responsive">`. On a narrow screen it ends before the switch's track; on a wide screen it does nothing. See [Responsive rows](/ui/switch#responsive-rows).
 - Native `[hidden]` controls visibility; no state classes are provided.
 
 Host pages import `@mndw/sdk/tokens.css` and `@mndw/ui/styles.css` once.

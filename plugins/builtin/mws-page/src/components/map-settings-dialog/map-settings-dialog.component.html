@@ -1,7 +1,7 @@
 <div class="mws-page map-settings-dialog">
   <mndw-switch
     data-field="show-speed"
-    layout="settings-row"
+    layout="responsive"
     [attr.aria-label]="t('graph.show-speed')"
     [checked]="settings().showSpeed"
     (change)="onShowSpeedChange($event)"
@@ -42,7 +42,7 @@
   <div class="map-settings-load">
     <mndw-switch
       data-field="show-load"
-      layout="settings-row"
+      layout="responsive"
       [attr.aria-label]="t('graph.show-load')"
       [checked]="settings().showLoad"
       (change)="onShowLoadChange($event)"

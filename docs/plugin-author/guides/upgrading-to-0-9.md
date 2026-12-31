@@ -304,7 +304,7 @@ above them. Nothing changes for a plugin that does not use it; see [CSS classes]
 
 ## A switch at the end of its row on a phone
 
-Version 0.9 adds `layout="settings-row"` to `<mndw-switch>`, and the class `.mndw-switch-note` for the text under it. On
+Version 0.9 adds `layout="responsive"` to `<mndw-switch>`, and the class `.mndw-switch-note` for the text under it. On
 a screen of 480 px or less the text then stands first and the switch at the end of the row, as on iOS and Android; on
 a wider screen nothing changes. It is off by default, so a plugin that does not use it looks as before. See
-[Settings rows](/ui/switch#settings-rows).
+[Responsive rows](/ui/switch#responsive-rows).

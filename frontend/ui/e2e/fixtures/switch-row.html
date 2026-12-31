@@ -31,26 +31,26 @@
   </head>
   <body>
     <div class="column" id="column">
-      <mndw-switch id="plain" layout="settings-row">Device restarted</mndw-switch>
+      <mndw-switch id="plain" layout="responsive">Device restarted</mndw-switch>
       <mndw-switch id="plain-default">Device restarted</mndw-switch>
-      <mndw-switch id="long" layout="settings-row">
+      <mndw-switch id="long" layout="responsive">
         The connection to the provider was lost or came back, and a message follows
       </mndw-switch>
       <mndw-switch id="long-default">
         The connection to the provider was lost or came back, and a message follows
       </mndw-switch>
-      <mndw-switch id="word" layout="settings-row">Internationalizationconfigurationprofilesettings</mndw-switch>
-      <mndw-switch id="bare" layout="settings-row" aria-label="Without text"></mndw-switch>
-      <mndw-switch id="small" layout="settings-row" size="sm">Small switch</mndw-switch>
+      <mndw-switch id="word" layout="responsive">Internationalizationconfigurationprofilesettings</mndw-switch>
+      <mndw-switch id="bare" layout="responsive" aria-label="Without text"></mndw-switch>
+      <mndw-switch id="small" layout="responsive" size="sm">Small switch</mndw-switch>
 
-      <mndw-switch id="noted" layout="settings-row">Device restarted</mndw-switch>
+      <mndw-switch id="noted" layout="responsive">Device restarted</mndw-switch>
       <div id="note" class="mndw-switch-note">One message after the device starts. This text must end before the switch.</div>
 
       <mndw-field
         id="hinted"
         hint="Comes again when the connection returns. If it is up but the provider has no internet, nothing is sent."
       >
-        <mndw-switch id="hinted-switch" layout="settings-row">Provider connection</mndw-switch>
+        <mndw-switch id="hinted-switch" layout="responsive">Provider connection</mndw-switch>
       </mndw-field>
 
       <mndw-field
@@ -66,7 +66,7 @@
         label="Allow background access"
         hint="The device keeps the session while this page is closed."
       >
-        <mndw-switch id="labeled-switch" layout="settings-row"></mndw-switch>
+        <mndw-switch id="labeled-switch" layout="responsive"></mndw-switch>
       </mndw-field>
 
       <mndw-field
@@ -79,18 +79,18 @@
       </mndw-field>
 
       <mndw-field id="errored" label="Allow background access" error="It cannot be turned on without a token.">
-        <mndw-switch id="errored-switch" layout="settings-row"></mndw-switch>
+        <mndw-switch id="errored-switch" layout="responsive"></mndw-switch>
       </mndw-field>
 
       <div style="display: flex; flex-direction: column; align-items: flex-start">
-        <mndw-switch id="inflex" layout="settings-row">Show the speed of the connection</mndw-switch>
+        <mndw-switch id="inflex" layout="responsive">Show the speed of the connection</mndw-switch>
         <mndw-switch id="inflex-default">Show the speed of the connection</mndw-switch>
       </div>
 
       <div>
-        <mndw-switch id="parent" layout="settings-row" checked>Plugin messages</mndw-switch>
+        <mndw-switch id="parent" layout="responsive" checked>Plugin messages</mndw-switch>
         <div class="mndw-subfields" id="subfields">
-          <mndw-switch id="child" layout="settings-row" checked>Backups</mndw-switch>
+          <mndw-switch id="child" layout="responsive" checked>Backups</mndw-switch>
         </div>
       </div>
     </div>

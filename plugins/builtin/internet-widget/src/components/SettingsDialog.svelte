@@ -49,7 +49,7 @@ function changeAskBeforeTurningOff(event: Event): void {
     </mndw-radio-group>
   </mndw-field>
   <mndw-switch
-    layout="settings-row"
+    layout="responsive"
     checked={currentAskBeforeTurningOff}
     onchange={changeAskBeforeTurningOff}
   >

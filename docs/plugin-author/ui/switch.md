@@ -25,8 +25,8 @@ which is zero with a mouse:
 }
 ```
 
-A switch with `layout="settings-row"` needs none of this: it is that row, on a narrow screen. See
-[Settings rows](#settings-rows).
+A switch with `layout="responsive"` needs none of this: it is that row, on a narrow screen. See
+[Responsive rows](#responsive-rows).
 
 ## Examples
 
@@ -52,15 +52,18 @@ A switch with `layout="settings-row"` needs none of this: it is that row, on a n
 </div>
 ```
 
-### Settings rows
+### Responsive rows
 
-On a phone, iOS and Android put the switch at the end of its row, with the text first. Set `layout="settings-row"` to
-get the same. It changes nothing unless the window is 480 px (`30rem`) wide or narrower; on a wider window the switch
-stands before its text as usual. It is off by default, so a switch without it looks as it always did.
+A switch with `layout="responsive"` adapts by itself to the width of the window: set the attribute once and do not
+switch it from code. Nothing changes above 480 px (`30rem`), so on a desktop you will see no difference.
+
+On a phone, iOS and Android put the switch at the end of its row, with the text first, and a responsive switch does the
+same when the window is 480 px wide or narrower. On a wider window it stands before its text as usual. The attribute is
+off by default, so a switch without it looks as it always did.
 
 The limit is the width of the window, not of the container: a small dialog on a desktop keeps the usual look.
 
-On a narrow screen a `settings-row` switch:
+On a narrow screen a `responsive` switch:
 
 - fills the width of its container, with the text at the start and the track at the end, level with the first line of
   the text;
@@ -73,8 +76,8 @@ A plain row:
 
 ```html demo
 <div style="display:grid;gap:var(--mndw-space-2);max-width:32rem">
-  <mndw-switch layout="settings-row" checked>Device restarted</mndw-switch>
-  <mndw-switch layout="settings-row">The connection to the provider was lost or came back</mndw-switch>
+  <mndw-switch layout="responsive" checked>Device restarted</mndw-switch>
+  <mndw-switch layout="responsive">The connection to the provider was lost or came back</mndw-switch>
 </div>
 ```
 
@@ -84,7 +87,7 @@ switch; on a wide screen it does nothing:
 
 ```html demo
 <div style="max-width:32rem">
-  <mndw-switch layout="settings-row" aria-describedby="restart-note" checked>Device restarted</mndw-switch>
+  <mndw-switch layout="responsive" aria-describedby="restart-note" checked>Device restarted</mndw-switch>
   <p id="restart-note" class="mndw-switch-note" style="margin:0">
     One message after the device starts. The message also tells how long it was off.
   </p>
@@ -96,10 +99,10 @@ the switches inside it end at the same edge as the one above:
 
 ```html demo
 <div style="display:grid;gap:var(--mndw-space-2);max-width:32rem">
-  <mndw-switch layout="settings-row" checked>Messages from plugins</mndw-switch>
+  <mndw-switch layout="responsive" checked>Messages from plugins</mndw-switch>
   <fieldset class="mndw-subfields" aria-label="Messages from plugins">
-    <mndw-switch layout="settings-row" checked>Backups</mndw-switch>
-    <mndw-switch layout="settings-row">Disk checks</mndw-switch>
+    <mndw-switch layout="responsive" checked>Backups</mndw-switch>
+    <mndw-switch layout="responsive">Disk checks</mndw-switch>
   </fieldset>
 </div>
 ```
@@ -110,7 +113,7 @@ else; the hint ends before the track:
 ```html demo
 <div style="display:grid;gap:var(--mndw-space-3);max-width:32rem">
   <mndw-field hint="Sent again when the connection returns. Nothing is sent if the provider has no internet.">
-    <mndw-switch layout="settings-row">Provider connection</mndw-switch>
+    <mndw-switch layout="responsive">Provider connection</mndw-switch>
   </mndw-field>
 </div>
 ```
@@ -121,7 +124,7 @@ one row:
 ```html demo
 <div style="display:grid;gap:var(--mndw-space-3);max-width:32rem">
   <mndw-field label="Background access" hint="The device keeps the session while this page is closed.">
-    <mndw-switch layout="settings-row"></mndw-switch>
+    <mndw-switch layout="responsive"></mndw-switch>
   </mndw-field>
 </div>
 ```
@@ -132,7 +135,7 @@ Resize the window to 480 px or less to see the track move.
 
 `checked` and `value` reflect. `value` defaults to `on` and is the token submitted while the switch is on. `size`
 accepts `sm` or `md` and defaults to `md`; it shrinks the track, the thumb, and the label gap without changing the font
-size. `layout` accepts `inline` (the default) or `settings-row` and reflects; see [Settings rows](#settings-rows). The
+size. `layout` accepts `inline` (the default) or `responsive` and reflects; see [Responsive rows](#responsive-rows). The
 shared form properties are `name`, `disabled`, `required`, and `invalid`. Parts are `track`, `thumb`, and
 `label`. The standard track is 36 × 20 px with a mouse and 44 × 24 px on a coarse pointer. `size="sm"` stays 30 × 16
 px. Both sizes keep a 44 px tap area on touch screens.

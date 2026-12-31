@@ -689,7 +689,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
         <mndw-field label={hostT('settings.persistent-tokenless-toggle')}>
           <mndw-switch
             id="mndw-persistent-rci-enabled"
-            layout="settings-row"
+            layout="responsive"
             checked={persistentCapability?.controller.enabled ?? false}
             disabled={persistentActionLoading}
             onchange={(event: Event) => void setTokenlessEnabled(event)}
@@ -701,7 +701,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
         <mndw-field label={hostT('settings.configure-persistent')}>
           <mndw-switch
             id="mndw-persistent-rci-enabled"
-            layout="settings-row"
+            layout="responsive"
             checked={persistentEnabled}
             disabled={persistentLoading || persistentActionLoading}
             onchange={setPersistentEnabled}
@@ -865,7 +865,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
     <mndw-field label={hostT('settings.telemetry-toggle')}>
       <mndw-switch
         id="mndw-telemetry-enabled"
-        layout="settings-row"
+        layout="responsive"
         checked={telemetryEnabled}
         disabled={telemetryLoading || !telemetrySessionPresent}
         onchange={setTelemetryEnabled}

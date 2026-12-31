@@ -124,7 +124,7 @@ const contracts = [
   {
     selector: '.mndw-switch-note',
     markup:
-      'text a page puts right after a <mndw-switch layout="settings-row">; on a narrow screen it ends before the track',
+      'text a page puts right after a <mndw-switch layout="responsive">; on a narrow screen it ends before the track',
   },
   {
     selector: '.mndw-link',

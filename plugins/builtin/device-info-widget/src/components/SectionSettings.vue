@@ -29,7 +29,7 @@ function onToggle(key: string, event: Event): void {
         v-for="section in SECTIONS"
         :key="section.key"
         class="device-info-settings__row"
-        layout="settings-row"
+        layout="responsive"
         :checked="visibility[section.key] !== false"
         @change="onToggle(section.key, $event)"
       >

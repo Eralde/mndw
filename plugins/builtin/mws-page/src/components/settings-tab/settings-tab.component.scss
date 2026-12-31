@@ -11,9 +11,10 @@
 }
 
 .setting-section {
+  /* The switch stands before the title on a wide screen. */
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.75rem 1rem;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.75rem var(--mndw-space-2);
   align-items: start;
   padding: 1.25rem 0;
   border-bottom: 1px solid var(--mndw-border);
@@ -29,7 +30,13 @@
 
 .setting-copy {
   display: grid;
+  grid-row: 1;
+  grid-column: 2;
   gap: 0.25rem;
+
+  /* A long word of a title breaks inside the column and does not run under the switch, also at a doubled text size. */
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .setting-description {
@@ -37,12 +44,17 @@
   color: var(--mndw-text-subtle);
 }
 
+/* The markup keeps the title and the text first, so a screen reader reads them before the switch. The switch is level
+   with the first line of the title. */
 .setting-section > mndw-switch {
-  justify-self: end;
+  grid-row: 1;
+  grid-column: 1;
+  margin-block-start: calc((var(--mndw-type-heading-2-line-height) - var(--mndw-switch-h)) / 2);
 }
 
+/* Fields that depend on the switch start under the text of its row. */
 .schedule-field {
-  grid-column: 1 / -1;
+  grid-column: 2;
 
   mndw-select {
     width: 16rem;
@@ -50,13 +62,23 @@
   }
 }
 
+/* On a narrow screen the text stands first and the switch at the end of the row, as on iOS and Android. */
 @media (max-width: 30rem) {
   .setting-section {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 1rem;
+  }
+
+  .setting-copy {
+    grid-column: 1;
   }
 
   .setting-section > mndw-switch {
-    justify-self: start;
+    grid-column: 2;
+  }
+
+  .schedule-field {
+    grid-column: 1 / -1;
   }
 }
 

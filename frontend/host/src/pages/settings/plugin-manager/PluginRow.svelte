@@ -1054,6 +1054,7 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
             >
               <mndw-switch
                 data-capability={capability}
+                layout="settings-row"
                 checked={capabilityGranted(capability)}
                 disabled={model.busy || (!capabilityGranted(capability) && !capabilityAvailable)}
                 onmndwbeforechange={(event: Event) => onCapabilityToggle(capability, event)}

@@ -99,6 +99,7 @@ function formatRefreshInterval(value: number): string {
         v-for="column in COLUMNS"
         :key="column.key"
         class="clients-settings__row"
+        layout="settings-row"
         :checked="visibility[column.key] !== false"
         @change="onToggle(column.key, $event)"
       >
@@ -162,9 +163,6 @@ function formatRefreshInterval(value: number): string {
 }
 
 .clients-settings__row {
-  display: flex;
-  gap: var(--mndw-space-2);
-  align-items: center;
   min-height: var(--mndw-target-min);
 }
 

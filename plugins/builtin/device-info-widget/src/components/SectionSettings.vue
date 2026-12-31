@@ -29,6 +29,7 @@ function onToggle(key: string, event: Event): void {
         v-for="section in SECTIONS"
         :key="section.key"
         class="device-info-settings__row"
+        layout="settings-row"
         :checked="visibility[section.key] !== false"
         @change="onToggle(section.key, $event)"
       >
@@ -55,9 +56,6 @@ function onToggle(key: string, event: Event): void {
 }
 
 .device-info-settings__row {
-  display: flex;
-  gap: var(--mndw-space-2);
-  align-items: center;
   min-height: var(--mndw-target-min);
 }
 </style>

@@ -34,6 +34,7 @@ function onToggle(id: SeriesId, event: Event): void {
         v-for="definition in offered"
         :key="definition.id"
         class="temperature-settings__row"
+        layout="settings-row"
         :checked="shownIds.includes(definition.id)"
         :disabled="shownIds.length === 1 && shownIds[0] === definition.id"
         @change="onToggle(definition.id, $event)"
@@ -60,9 +61,6 @@ function onToggle(id: SeriesId, event: Event): void {
 }
 
 .temperature-settings__row {
-  display: flex;
-  gap: var(--mndw-space-2);
-  align-items: center;
   min-height: var(--mndw-target-min);
 }
 </style>

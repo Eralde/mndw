@@ -3,6 +3,8 @@ import type {MwsNode} from '../../domain/mws/mws.types';
 import {DEFAULT_LAYOUT_CONFIG} from './graph-layout';
 import {
   EDGE_LABEL_GAP,
+  columnEdgePath,
+  columnTrunkPath,
   edgeLabelPosition,
   edgeMidpoint,
   edgePath,
@@ -143,5 +145,22 @@ describe('graph rendering helpers', () => {
     it('returns 1 for unknown quality', () => {
       expect(signalBars('unknown')).toBe(1);
     });
+  });
+
+  it('draws a column as one line down from the parent and a short line across to each child', () => {
+    const parent = {x: 90, y: 32};
+    const child = {x: 118, y: 150};
+
+    // 8 px inside the parent's left side (0), down from its bottom (a 64 px block, center 32) to the last child.
+    expect(columnTrunkPath({source: parent, target: child}, 32)).toBe('M 8 64 V 150');
+    expect(columnEdgePath({source: parent, target: child})).toBe('M 8 150 H 28');
+  });
+
+  it('draws the line of a deep column halfway to the child when the step is under 16 px', () => {
+    const parent = {x: 90, y: 32};
+    const child = {x: 98, y: 150};
+
+    expect(columnEdgePath({source: parent, target: child})).toBe('M 4 150 H 8');
+    expect(columnTrunkPath({source: parent, target: child}, 32)).toBe('M 4 64 V 150');
   });
 });

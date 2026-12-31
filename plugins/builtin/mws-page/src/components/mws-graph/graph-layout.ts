@@ -194,3 +194,61 @@ export function layoutForest(
 
   return {nodes, edges, width, height, rowShifts: rowShift};
 }
+
+/** Map width under which the levels no longer fit side by side and the map is drawn as a column. */
+export const COLUMN_MAX_WIDTH = 640;
+/** Space left and right of the column, in pixels at scale 1. */
+export const COLUMN_MARGIN = 8;
+const COLUMN_GAP = 22;
+const COLUMN_STEP_MAX = 28;
+const COLUMN_STEP_MIN = 8;
+
+/**
+ * One block under the other, every child a step to the right of its parent: for a map too narrow to draw the
+ * levels side by side. The step shrinks for a deep chain, down to a minimum; the view scales the rest to fit.
+ */
+export function layoutColumn(
+  roots: MwsNode[],
+  width: number,
+  nodeHeightOf: NodeHeight,
+  config: GraphLayoutConfig = DEFAULT_LAYOUT_CONFIG,
+): GraphLayout {
+  const {nodeWidth, nodeHeight} = config;
+  const depthOf = (node: MwsNode): number => 1 + Math.max(0, ...node.children.map((child) => depthOf(child.node)));
+  const levels = Math.max(1, ...roots.map(depthOf));
+  const room = width - COLUMN_MARGIN * 2 - nodeWidth;
+  const step = levels === 1 ? 0 : Math.max(COLUMN_STEP_MIN, Math.min(COLUMN_STEP_MAX, room / (levels - 1)));
+  const nodes: PositionedNode[] = [];
+  const edges: PositionedEdge[] = [];
+  let top = 0;
+
+  const visit = (node: MwsNode, level: number, parent: PositionedNode | null): void => {
+    const y = top + nodeHeight / 2;
+    const entry: PositionedNode = {node, x: level * step + nodeWidth / 2, y, rowY: y};
+
+    nodes.push(entry);
+
+    if (parent !== null) {
+      edges.push({source: parent, target: entry});
+    }
+
+    top += nodeHeightOf(node) + COLUMN_GAP;
+
+    for (const child of node.children) {
+      visit(child.node, level + 1, entry);
+    }
+  };
+
+  // The controller comes first; an extender with no known parent starts a column of its own after it.
+  for (const root of [...roots].sort((a, b) => Number(b.isController) - Number(a.isController))) {
+    visit(root, 0, null);
+  }
+
+  return {
+    nodes,
+    edges,
+    width: (levels - 1) * step + nodeWidth,
+    height: Math.max(0, top - COLUMN_GAP),
+    rowShifts: new Map(),
+  };
+}

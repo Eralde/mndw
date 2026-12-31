@@ -8,6 +8,7 @@ import {
   DEFAULT_LAYOUT_CONFIG,
   type GraphLayout,
   type PositionedNode,
+  layoutColumn,
   layoutForest,
   topologySignature,
 } from './graph-layout';
@@ -267,5 +268,66 @@ describe('layoutForest', () => {
 
     expect(topologySignature(roots)).toBe(topologySignature(copy));
     expect(topologySignature(roots)).toContain('02:7d:4a:91:c3:21>02:7d:4a:91:c3:10');
+  });
+});
+
+describe('layoutColumn', () => {
+  const height = (): number => nodeBodyHeight(true, 0);
+  const left = (positioned: PositionedNode): number => positioned.x - DEFAULT_LAYOUT_CONFIG.nodeWidth / 2;
+
+  it('puts the controller first, a child a step right of its parent, and a parentless extender last', () => {
+    const controller = makeNode('controller');
+    const first = makeNode('first');
+    const nested = makeNode('nested');
+    const second = makeNode('second');
+    const loose = makeNode('loose');
+
+    controller.isController = true;
+    loose.isOnline = false;
+
+    link(controller, first);
+    link(first, nested);
+    link(controller, second);
+
+    const layout = layoutColumn([loose, controller], 375, height);
+
+    expect(layout.nodes.map(({node}) => node.id)).toEqual(['controller', 'first', 'nested', 'second', 'loose']);
+    expect(layout.nodes.map(left)).toEqual([0, 28, 56, 28, 0]);
+    expect(layout.edges.map(({source, target}) => `${source.node.id}>${target.node.id}`))
+      .toEqual(['controller>first', 'first>nested', 'controller>second']);
+  });
+
+  it('stacks blocks by their own heights with the same gap, and reports where the last one ends', () => {
+    const controller = makeNode('controller');
+    const tall = makeNode('tall');
+    const short = makeNode('short');
+
+    controller.isController = true;
+
+    link(controller, tall);
+    link(controller, short);
+
+    const heights: Record<string, number> = {controller: 64, tall: 100, short: 68};
+    const layout = layoutColumn([controller], 375, (node) => heights[node.id]);
+    const tops = layout.nodes.map(({y}) => y - DEFAULT_LAYOUT_CONFIG.nodeHeight / 2);
+
+    expect(tops).toEqual([0, 64 + 22, 64 + 22 + 100 + 22]);
+    expect(layout.height).toBe(64 + 22 + 100 + 22 + 68);
+  });
+
+  it('narrows the step of a deep chain to fit 264 px, down to 8 px', () => {
+    const ids = Array.from({length: 12}, (_, index) => `n${index}`);
+    const five = layoutColumn([chain(ids.slice(0, 5))], 264, height);
+    const twelve = layoutColumn([chain(ids)], 264, height);
+
+    expect(five.nodes.map(left)).toEqual([0, 17, 34, 51, 68]);
+    expect(five.width).toBe(264 - 16);
+    expect(twelve.nodes.map(left).slice(0, 3)).toEqual([0, 8, 16]);
+    // Wider than the map: the view scales this one down.
+    expect(twelve.width).toBe(11 * 8 + DEFAULT_LAYOUT_CONFIG.nodeWidth);
+  });
+
+  it('lays out nothing for no nodes', () => {
+    expect(layoutColumn([], 375, height)).toEqual({nodes: [], edges: [], width: 180, height: 0, rowShifts: new Map()});
   });
 });

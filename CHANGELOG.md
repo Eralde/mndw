@@ -39,6 +39,9 @@ A part with nothing in it is left out.
   Clients, Device and Temperature cards, and over the Clients table.
 - The System Log page fits a phone: the log takes most of the screen, where it had a single line, and the filters stand in
   rows. The log keeps following new lines when you open the filters or the connection is lost.
+- On a phone, the map of the Wi-Fi system is a column with text of normal size: the controller first, and each extender
+  under the node it is connected through. A swipe moves it up and down, and the button with the target goes back to the
+  controller. **Rearrange** is on a wide map only; what you arranged there is kept.
 - The settings of the Wi-Fi system's map fit on a phone; some fields ran past the edge of the screen.
 - On a phone the side menu is as wide as the screen, with larger text and icons and taller rows. The menu button
   turns into a cross while it is open, and the page behind it stays out of reach. The menu opens at the current page and

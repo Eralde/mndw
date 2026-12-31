@@ -8,10 +8,12 @@ import {
   HostListener,
   type OnDestroy,
   ViewChild,
+  computed,
   effect,
   inject,
   input,
   output,
+  signal,
 } from '@angular/core';
 import * as d3 from 'd3';
 import type {BandLoadResult, NodeLoadResult} from '../../domain/mws/airtime-load';
@@ -24,10 +26,13 @@ import {RssiThresholdsStore} from '../../services/rssi-thresholds.store';
 import {LoadThresholdsStore} from '../../services/load-thresholds.store';
 import {NodeLoadService} from '../../services/node-load.service';
 import {
+  COLUMN_MARGIN,
+  COLUMN_MAX_WIDTH,
   DEFAULT_LAYOUT_CONFIG,
   type GraphLayout,
   type PositionedEdge,
   type PositionedNode,
+  layoutColumn,
   layoutForest,
   topologySignature,
 } from './graph-layout';
@@ -42,6 +47,8 @@ import {
   NODE_MODEL_Y,
   NODE_NAME_Y,
   NODE_STATUS_Y,
+  columnEdgePath,
+  columnTrunkPath,
   edgeLabelPosition,
   edgePath,
   effectivePosition,
@@ -54,6 +61,12 @@ import {openMapSettingsDialog} from '../../open-map-settings-dialog';
 
 export const FIT_PADDING = 40;
 export const CLICK_SLOP = 4;
+/** Room above the first block of a column for the word "controller", before the buttons are measured. */
+const COLUMN_TOP_MIN = 24;
+/** Room under the last block of a column for the zoom buttons, before they are measured. */
+const COLUMN_BOTTOM_MIN = 64;
+/** Space between the last block and the zoom buttons when the column is moved to its end. */
+const COLUMN_CONTROL_GAP = 8;
 const MAX_TEXT_FIT_RETRIES = 2;
 const NAME_AVERAGE_GLYPH_WIDTH = 8.5;
 const DETAIL_AVERAGE_GLYPH_WIDTH = 7.5;
@@ -73,6 +86,14 @@ interface DragState {
   moved: boolean;
 }
 
+interface ColumnRoom {
+  /** Left side and bottom of the "Settings" button in the map. */
+  settingsLeft: number;
+  settingsBottom: number;
+  /** Height at the bottom of the map taken by the zoom buttons. */
+  bottom: number;
+}
+
 interface NodeIcon {
   name: MndwIconName;
   label: string;
@@ -82,6 +103,24 @@ interface NodeIcon {
 interface NodeLoadBand {
   band: 'wifi24' | 'wifi5';
   result: BandLoadResult;
+}
+
+/** Keeps an offset between `last` and `first`; content that fits the map (`last >= first`) stays at `first`. */
+function clampOffset(offset: number, first: number, last: number): number {
+  return last >= first ? first : Math.min(first, Math.max(last, offset));
+}
+
+/** How far to move [start, end] to bring it inside [min, max]; its start wins when it is longer. */
+function shiftInto(start: number, end: number, min: number, max: number): number {
+  if (start < min || end - start > max - min) {
+    return min - start;
+  }
+
+  return end > max ? max - end : 0;
+}
+
+function isNarrow(width: number): boolean {
+  return width > 0 && width < COLUMN_MAX_WIDTH;
 }
 
 function truncateTextByEstimatedWidth(value: string, maxWidth: number, averageGlyphWidth: number): string {
@@ -193,25 +232,27 @@ function truncateSvgText(
       ><mndw-icon name="minus"></mndw-icon></mndw-button>
       <mndw-button
         variant="secondary"
-        [attr.aria-label]="t('action.fit')"
-        [attr.title]="t('action.fit')"
+        [attr.aria-label]="column() ? t('action.to-controller') : t('action.fit')"
+        [attr.title]="column() ? t('action.to-controller') : t('action.fit')"
         (click)="recenter()"
       ><mndw-icon name="locate"></mndw-icon></mndw-button>
-      <div class="graph-action-group">
-        @if (editMode()) {
-          <mndw-button variant="primary" class="graph-action" [attr.aria-label]="t('action.auto-layout')" (click)="requestAutoLayout()">{{ t('action.auto-layout') }}</mndw-button>
-          <mndw-button variant="primary" class="graph-action" [attr.aria-label]="t('action.done')" (click)="requestDoneEditing()">{{ t('action.done') }}</mndw-button>
-        }
-        <mndw-button
-          variant="secondary"
-          type="button"
-          class="graph-action rearrange-button"
-          [attr.aria-label]="t('action.rearrange')"
-          [attr.aria-pressed]="editMode()"
-          [disabled]="editMode()"
-          (click)="toggleEditMode()"
-        ><mndw-icon name="pencil"></mndw-icon>{{ t('action.rearrange') }}</mndw-button>
-      </div>
+      @if (!column()) {
+        <div class="graph-action-group">
+          @if (editMode()) {
+            <mndw-button variant="primary" class="graph-action" [attr.aria-label]="t('action.auto-layout')" (click)="requestAutoLayout()">{{ t('action.auto-layout') }}</mndw-button>
+            <mndw-button variant="primary" class="graph-action" [attr.aria-label]="t('action.done')" (click)="requestDoneEditing()">{{ t('action.done') }}</mndw-button>
+          }
+          <mndw-button
+            variant="secondary"
+            type="button"
+            class="graph-action rearrange-button"
+            [attr.aria-label]="t('action.rearrange')"
+            [attr.aria-pressed]="editMode()"
+            [disabled]="editMode()"
+            (click)="toggleEditMode()"
+          ><mndw-icon name="pencil"></mndw-icon>{{ t('action.rearrange') }}</mndw-button>
+        </div>
+      }
     </div>
     <svg #svg class="mws-graph" role="group" [attr.aria-label]="t('graph.topology')" tabindex="0"></svg>
   `,
@@ -225,6 +266,15 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
   private readonly loads = inject(NodeLoadService);
   private readonly overlay = inject(OVERLAY);
   private readonly appRef = inject(ApplicationRef);
+
+  /** The map is too narrow for the levels side by side. */
+  private readonly narrow = signal(false);
+
+  /**
+   * A narrow map is drawn as a column, except while it is being rearranged: the person finishes editing first, and
+   * the column comes when they press "Done".
+   */
+  protected readonly column = computed(() => this.narrow() && !this.editMode());
 
   public readonly roots = input.required<MwsNode[]>();
 
@@ -283,6 +333,9 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
   private pointerNodeId: string | null = null;
   private focusNodeId: string | null = null;
   private activeSource: 'pointer' | 'focus' | null = null;
+  /** The width of the map the column was last put at its start for; 0 when it is not placed. */
+  private columnWidth = 0;
+  private columnRoom: ColumnRoom = {settingsLeft: Infinity, settingsBottom: 0, bottom: COLUMN_BOTTOM_MIN};
 
   private readonly inputEffect = effect(() => {
     this.roots();
@@ -323,8 +376,10 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     this.svg = d3.select(svgElement);
     this.zoomGroup = this.svg.append('g');
     this.unsubscribeIconSprite = subscribeMndwIconSprite(() => this.refreshNodeIconHrefs());
+
     this.zoom = d3.zoom<SVGSVGElement, unknown>()
       .scaleExtent([0.1, 10])
+      .constrain((transform) => this.column() ? this.constrainColumn(transform) : transform)
       .on(
         'start',
         (event) => {
@@ -437,6 +492,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       const {width, height} = this.geometry(host, svgElement);
 
       this.svg?.attr('width', width).attr('height', height);
+      this.followSize(width);
 
       if (this.pendingFit && width > 0 && height > 0) {
         this.pendingFit = false;
@@ -451,9 +507,36 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
 
     this.resizeObserver.observe(host);
 
+    // The buttons are measured to leave room for them; they have their size only after they are upgraded.
+    for (const control of [this.settingsButtonRef?.nativeElement, host.querySelector('.graph-view-controls')]) {
+      if (control !== undefined && control !== null) {
+        this.resizeObserver.observe(control);
+      }
+    }
+
     const {width, height} = this.geometry(host, svgElement);
 
     this.svg?.attr('width', width).attr('height', height);
+    this.narrow.set(isNarrow(width));
+  }
+
+  /**
+   * Only a change of the width draws the column again and puts it back at the start. A change of the height (the
+   * bars of the browser slide away, the keyboard opens) keeps the place, within the new limits. A hidden tab has no
+   * width: the drawing and the place stay as they are until it is shown again.
+   */
+  private followSize(width: number): void {
+    if (width <= 0) {
+      return;
+    }
+
+    this.narrow.set(isNarrow(width));
+
+    if (this.needsPlacing(this.column(), width)) {
+      this.render();
+    } else if (this.column()) {
+      this.followRoom();
+    }
   }
 
   private zoomBy(factor: number): void {
@@ -473,11 +556,16 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       return;
     }
 
-    const signature = this.layoutSignature();
+    const column = this.column();
+    // In a hidden tab the map has no width; new data is then laid out for the width it had.
+    const width = column ? this.viewport().width || this.columnWidth : 0;
+    const signature = this.layoutSignature(column, width);
     const topologyChanged = signature !== this.lastTopologySignature;
 
     if (topologyChanged || this.layout === null) {
-      this.layout = layoutForest(this.roots(), DEFAULT_LAYOUT_CONFIG, (node) => this.layoutHeight(node));
+      this.layout = column
+        ? layoutColumn(this.roots(), width, (node) => this.bodyHeight(node))
+        : layoutForest(this.roots(), DEFAULT_LAYOUT_CONFIG, (node) => this.layoutHeight(node));
       this.lastTopologySignature = signature;
     } else {
       this.repointLayout(this.layout);
@@ -499,9 +587,24 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       this.initialPositionFit = true;
     }
 
-    const shouldFit = this.forceFit
+    // A column goes back to its start when it appears and when the map gets another width, and only then: new data
+    // (a node goes offline, a client joins) leaves the view where the person put it. The positions they arranged
+    // for the wide map play no part in a column, so loading them does not move it either.
+    const placeAgain = this.needsPlacing(column, width);
+
+    if (placeAgain) {
+      this.userAdjusted = false;
+
+      if (!column) {
+        this.columnWidth = 0;
+      }
+    }
+
+    const shouldFit = placeAgain || (!column && (
+      this.forceFit
       || (topologyChanged && !this.userAdjusted)
-      || (positionLoadFinished && this.positionsLoadOutcome() === 'applied' && !this.userAdjusted);
+      || (positionLoadFinished && this.positionsLoadOutcome() === 'applied' && !this.userAdjusted)
+    ));
 
     if (shouldFit) {
       this.fitToContent(false);
@@ -509,13 +612,20 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       if (!this.pendingFit) {
         this.forceFit = false;
       }
+    } else if (column) {
+      this.followRoom();
     }
   }
 
-  private layoutSignature(): string {
+  /** A column is placed when it first has blocks and when the map gets another width; the tree, when it returns. */
+  private needsPlacing(column: boolean, width: number): boolean {
+    return column ? width !== this.columnWidth : this.columnWidth !== 0;
+  }
+
+  private layoutSignature(column: boolean, width: number): string {
     const heights: string[] = [];
     const visit = (node: MwsNode): void => {
-      heights.push(`${node.id}:${this.layoutHeight(node)}`);
+      heights.push(`${node.id}:${column ? this.bodyHeight(node) : this.layoutHeight(node)}`);
 
       for (const child of node.children) {
         visit(child.node);
@@ -526,7 +636,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       visit(root);
     }
 
-    return `${topologySignature(this.roots())}\n#${heights.sort().join(',')}`;
+    return `${topologySignature(this.roots())}\n#${heights.sort().join(',')}\n#${width}`;
   }
 
   private repointLayout(layout: GraphLayout): void {
@@ -569,6 +679,19 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
   ): void {
     const selected = this.selectionState();
     const thresholds = this.thresholdsStore.thresholds();
+    const lastChildEdges = new Map<string, PositionedEdge>();
+
+    if (this.column()) {
+      for (const edge of edges) {
+        lastChildEdges.set(edge.source.node.id, edge);
+      }
+    }
+
+    group.selectAll<SVGPathElement, PositionedEdge>('path.trunk')
+      .data([...lastChildEdges.values()], (edge) => edge.source.node.id)
+      .join((enter) => enter.insert('path', ':first-child'))
+      .attr('class', 'trunk')
+      .attr('d', (edge) => columnTrunkPath(edge, this.sourceOffset(edge.source.node)));
 
     group.selectAll<SVGPathElement, PositionedEdge>('path.edge')
       .data(edges, (edge) => `${edge.source.node.id}->${edge.target.node.id}`)
@@ -613,31 +736,29 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       .attr('class', 'edge-label')
       .attr('aria-hidden', 'true')
       .attr('data-target-id', (edge) => edge.target.node.id)
-      .attr(
-        'x',
-        (edge) =>
-          edgeLabelPosition(
-            effectivePosition(edge.target, this.nodePositions(), this.dragPositions, this.rowShift(edge.target)),
-          ).x,
-      )
-      .attr(
-        'y',
-        (edge) =>
-          edgeLabelPosition(
-            effectivePosition(edge.target, this.nodePositions(), this.dragPositions, this.rowShift(edge.target)),
-          ).y,
-      )
+      .attr('x', (edge) => edgeLabelPosition(this.positionOf(edge.target)).x)
+      .attr('y', (edge) => edgeLabelPosition(this.positionOf(edge.target)).y)
       .text((edge) => edgeLinkValue(this.translator, edge.target.node) ?? '');
   }
 
   private edgeGeometry(edge: PositionedEdge): string {
+    const positions = {source: this.positionOf(edge.source), target: this.positionOf(edge.target)};
+
+    if (this.column()) {
+      return columnEdgePath(positions);
+    }
+
     return edgePath(
-      {
-        source: effectivePosition(edge.source, this.nodePositions(), this.dragPositions, this.rowShift(edge.source)),
-        target: effectivePosition(edge.target, this.nodePositions(), this.dragPositions, this.rowShift(edge.target)),
-      },
+      positions,
       {source: this.sourceOffset(edge.source.node), target: DEFAULT_LAYOUT_CONFIG.nodeHeight / 2},
     );
+  }
+
+  /** Where a block is drawn. The positions arranged for the wide map are kept, and a column does not use them. */
+  private positionOf(positioned: PositionedNode): Position {
+    return this.column()
+      ? {x: positioned.x, y: positioned.y}
+      : effectivePosition(positioned, this.nodePositions(), this.dragPositions, this.rowShift(positioned));
   }
 
   private showSpeed(): boolean {
@@ -769,12 +890,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       .attr(
         'transform',
         (positioned) => {
-          const position = effectivePosition(
-            positioned,
-            this.nodePositions(),
-            this.dragPositions,
-            this.rowShift(positioned),
-          );
+          const position = this.positionOf(positioned);
 
           return `translate(${position.x},${position.y})`;
         },
@@ -796,8 +912,13 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       )
       .on(
         'focusin',
-        (_event: FocusEvent, positioned: PositionedNode) => {
+        (event: FocusEvent, positioned: PositionedNode) => {
           this.onFocusIn(positioned.node.id);
+
+          // A tap moves focus to a block too; the map must not move under the finger before the click lands.
+          if ((event.currentTarget as Element).matches(':focus-visible')) {
+            this.revealNode(positioned.node.id);
+          }
         },
       )
       .on(
@@ -1489,6 +1610,16 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       return;
     }
 
+    if (this.column()) {
+      this.measureColumnRoom();
+
+      this.moveTo(this.columnStart(viewport.width), animate);
+
+      this.columnWidth = viewport.width;
+
+      return;
+    }
+
     const {nodeWidth, nodeHeight} = DEFAULT_LAYOUT_CONFIG;
     const positions = this.layout.nodes.map((positioned) => {
       return {
@@ -1508,6 +1639,14 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       .translate(viewport.width / 2 - scale * ((minX + maxX) / 2), viewport.height / 2 - scale * ((minY + maxY) / 2))
       .scale(scale);
 
+    this.moveTo(transform, animate);
+  }
+
+  private moveTo(transform: d3.ZoomTransform, animate: boolean): void {
+    if (this.svg === null || this.zoom === null) {
+      return;
+    }
+
     this.pendingFit = false;
 
     const zoom = this.zoom;
@@ -1518,6 +1657,130 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     } else {
       this.svg.call((selection) => zoom.transform(selection, transform));
     }
+  }
+
+  /** The controller at the top left at scale 1; a chain too deep for the width is scaled down to fit it. */
+  private columnStart(width: number): d3.ZoomTransform {
+    const layoutWidth = this.layout?.width ?? DEFAULT_LAYOUT_CONFIG.nodeWidth;
+    const scale = Math.max(0.1, Math.min(1, (width - COLUMN_MARGIN * 2) / layoutWidth));
+
+    return d3.zoomIdentity.translate(COLUMN_MARGIN, this.columnTop(scale)).scale(scale);
+  }
+
+  /** Where the first block starts: under the "Settings" button when the button would be over it. */
+  private columnTop(scale: number): number {
+    const blockRight = COLUMN_MARGIN + DEFAULT_LAYOUT_CONFIG.nodeWidth * scale;
+
+    return this.columnRoom.settingsLeft <= blockRight
+      ? this.columnRoom.settingsBottom + COLUMN_TOP_MIN
+      : COLUMN_TOP_MIN;
+  }
+
+  /**
+   * Up and down only while the column is taller than the map, sideways only when it is wider (zoomed in): the map
+   * never shows more empty space than the start does. The room under the last block lets it clear the zoom buttons.
+   */
+  private constrainColumn(transform: d3.ZoomTransform): d3.ZoomTransform {
+    const {layout} = this;
+    const {width, height} = this.viewport();
+
+    if (layout === null || width <= 0 || height <= 0) {
+      return transform;
+    }
+
+    const x = clampOffset(transform.x, COLUMN_MARGIN, width - layout.width * transform.k - COLUMN_MARGIN);
+    const y = clampOffset(
+      transform.y,
+      this.columnTop(transform.k),
+      height - layout.height * transform.k - this.columnRoom.bottom,
+    );
+
+    return x === transform.x && y === transform.y ? transform : d3.zoomIdentity.translate(x, y).scale(transform.k);
+  }
+
+  /**
+   * The buttons around the column get their size after it is first placed (they are upgraded, the language changes),
+   * and the map gets another height. A view nobody has moved since it was put at the start follows the start, also
+   * while "Fit" is still moving it there; any other stays where it is, inside its limits.
+   */
+  private followRoom(): void {
+    this.measureColumnRoom();
+
+    if (this.userAdjusted) {
+      this.holdInsideColumn();
+    } else {
+      this.fitToContent(false);
+    }
+  }
+
+  private holdInsideColumn(): void {
+    const svgElement = this.svgRef?.nativeElement;
+    const zoom = this.zoom;
+
+    if (svgElement === undefined || this.svg === null || zoom === null) {
+      return;
+    }
+
+    const current = d3.zoomTransform(svgElement);
+    const held = this.constrainColumn(current);
+
+    if (held !== current) {
+      this.svg.call((selection) => zoom.transform(selection, held));
+    }
+  }
+
+  /** Move the map, if it has to, so the block with the keyboard focus is whole in view and clear of the buttons. */
+  private revealNode(id: string): void {
+    const svgElement = this.svgRef?.nativeElement;
+    const zoom = this.zoom;
+    const {layout} = this;
+    const positioned = layout?.nodes.find((entry) => entry.node.id === id);
+
+    if (
+      !this.column() || svgElement === undefined || this.svg === null || zoom === null || layout === null
+      || positioned === undefined
+    ) {
+      return;
+    }
+
+    const {nodeWidth, nodeHeight} = DEFAULT_LAYOUT_CONFIG;
+    const current = d3.zoomTransform(svgElement);
+    const viewport = this.viewport();
+    const left = current.applyX(positioned.x - nodeWidth / 2);
+    const top = current.applyY(positioned.y - nodeHeight / 2);
+    const clearTop = this.columnRoom.settingsLeft <= current.applyX(layout.width)
+      ? this.columnRoom.settingsBottom + COLUMN_CONTROL_GAP
+      : 0;
+    const dx = shiftInto(left, left + nodeWidth * current.k, 0, viewport.width);
+    const dy = shiftInto(
+      top,
+      top + this.bodyHeight(positioned.node) * current.k,
+      clearTop,
+      viewport.height - this.columnRoom.bottom,
+    );
+
+    if (dx !== 0 || dy !== 0) {
+      this.userAdjusted = true;
+
+      this.svg.call((selection) => zoom.translateBy(selection, dx / current.k, dy / current.k));
+    }
+  }
+
+  private measureColumnRoom(): void {
+    const host = this.svgRef?.nativeElement.parentElement;
+    const map = host?.getBoundingClientRect();
+    const settings = this.settingsButtonRef?.nativeElement.getBoundingClientRect();
+    const controls = host?.querySelector('.graph-view-controls')?.getBoundingClientRect();
+
+    if (map === undefined || settings === undefined || controls === undefined) {
+      return;
+    }
+
+    this.columnRoom = {
+      settingsLeft: settings.left - map.left,
+      settingsBottom: settings.bottom - map.top,
+      bottom: controls.height === 0 ? COLUMN_BOTTOM_MIN : map.bottom - controls.top + COLUMN_CONTROL_GAP,
+    };
   }
 
   private viewport(): {width: number; height: number} {

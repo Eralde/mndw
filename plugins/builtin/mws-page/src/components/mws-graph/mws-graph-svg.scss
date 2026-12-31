@@ -3,6 +3,13 @@
 // name it as a quoted path, or the Angular compiler treats it as a component stylesheet and it stops shipping in
 // index.css. Everything stays scoped under the plugin class.
 .mws-page .mws-graph {
+  // The line a column draws down from a parent; each child leaves it with its own colored `.edge`.
+  .trunk {
+    fill: none;
+    stroke: var(--mndw-border);
+    stroke-width: 2;
+  }
+
   .edge {
     fill: none;
     stroke: var(--mndw-border);

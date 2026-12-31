@@ -65,6 +65,29 @@ export function edgePath(
   return `M ${edge.source.x} ${y1} C ${edge.source.x} ${midY} ${edge.target.x} ${midY} ${edge.target.x} ${y2}`;
 }
 
+/** How far inside its parent's left side the line of a column runs down. */
+const COLUMN_LINE_INSET = 8;
+
+function columnLineX(source: GraphPosition, target: GraphPosition): number {
+  // A deep chain has less than two insets between one level and the next: the line then meets the child halfway.
+  return source.x - DEFAULT_LAYOUT_CONFIG.nodeWidth / 2 + Math.min(COLUMN_LINE_INSET, (target.x - source.x) / 2);
+}
+
+/** In a column: the short line across from the parent's line to the left side of the child. */
+export function columnEdgePath(edge: {source: GraphPosition; target: GraphPosition}): string {
+  return `M ${columnLineX(edge.source, edge.target)} ${edge.target.y} H ${
+    edge.target.x - DEFAULT_LAYOUT_CONFIG.nodeWidth / 2
+  }`;
+}
+
+/** In a column: the line down from the bottom of a parent to its last child, drawn once for all its children. */
+export function columnTrunkPath(
+  edge: {source: GraphPosition; target: GraphPosition},
+  bottomOffset: number,
+): string {
+  return `M ${columnLineX(edge.source, edge.target)} ${edge.source.y + bottomOffset} V ${edge.target.y}`;
+}
+
 export function nodeClass(node: MwsNode, selection: GraphSelectionState, loadHigh = false): string {
   const stateClass = [
     node.isController ? 'controller' : '',

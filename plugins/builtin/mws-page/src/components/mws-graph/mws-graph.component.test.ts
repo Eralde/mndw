@@ -5,7 +5,8 @@ import {defineMndwUi} from '@mndw/ui';
 import {createTranslatorSignals} from '@mndw/sdk/angular';
 import {TestBed} from '@angular/core/testing';
 import {createTestI18n} from '@mndw/sdk/testing';
-import {beforeEach, describe, expect, it, vi} from 'vitest';
+import * as d3 from 'd3';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {BandLoadResult, NodeLoadResult} from '../../domain/mws/airtime-load';
 import {buildMap} from '../../domain/mws/map-builder';
 import type {ControllerInfo, MwsNode} from '../../domain/mws/mws.types';
@@ -704,7 +705,7 @@ describe('MwsGraphComponent', () => {
       Object.defineProperties(
         name.ownerSVGElement?.parentElement,
         {
-          clientWidth: {configurable: true, value: 400},
+          clientWidth: {configurable: true, value: 800},
           clientHeight: {configurable: true, value: 300},
         },
       );
@@ -1855,6 +1856,339 @@ describe('MwsGraphComponent', () => {
     expect(disconnect).toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
+
+  describe('as a column on a narrow map', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('draws a column under 640 px of map width and a tree from 640 px, in the order of the column', () => {
+      const roots = withExtenders(fixtureRoots(), 3);
+      const map = sizedMap({width: 800, height: 600}, roots);
+      const order = collectNodes(roots[0]).map(({id}) => id);
+
+      expect(map.element.querySelectorAll('path.trunk')).toHaveLength(0);
+
+      map.resize(639, 600);
+
+      expect(map.nodes().map(({id}) => id)).toEqual(order);
+      expect(map.nodes().map(({x}) => x)).toEqual([90, 118, 146, 118, 118, 118]);
+      expect(new Set(map.nodes().map(({y}) => y)).size).toBe(6);
+      expect(map.element.querySelectorAll('path.trunk')).toHaveLength(2);
+      // The line of the controller, the lowest in the drawing order, goes down to its last child.
+      expect([...map.element.querySelectorAll('path.trunk')].map((path) => path.getAttribute('d')?.split(' V ')[1]))
+        .toContain(String(map.nodes().at(-1)?.y));
+
+      map.resize(640, 600);
+
+      expect(new Set(map.nodes().map(({y}) => y)).size).toBeLessThan(6);
+      expect(map.element.querySelectorAll('path.trunk')).toHaveLength(0);
+    });
+
+    it('keeps the positions arranged for the wide map and does not use them in a column', () => {
+      const roots = fixtureRoots();
+      const last = collectNodes(roots[0])[2].id;
+      const map = sizedMap({width: 639, height: 600}, roots, {nodePositions: new Map([[last, {x: 500, y: 700}]])});
+
+      expect(map.nodes().find(({id}) => id === last)?.x).toBe(146);
+
+      map.resize(1280, 800);
+
+      expect(map.nodes().find(({id}) => id === last)).toMatchObject({x: 500});
+    });
+
+    it('leaves the wide map where the person moved it when new data arrive after a column', () => {
+      const roots = fixtureRoots();
+      const map = sizedMap({width: 319, height: 600}, roots);
+
+      map.resize(1280, 800);
+      map.move(-70, -50);
+
+      const view = map.view();
+
+      map.update([...roots]);
+
+      expect(map.view()).toEqual(view);
+    });
+
+    it('shows "Rearrange" on a wide map only', () => {
+      const map = sizedMap({width: 639, height: 600}, fixtureRoots());
+
+      expect(map.element.querySelector('.rearrange-button')).toBeNull();
+
+      map.resize(1000, 600);
+
+      expect(map.element.querySelector('.rearrange-button')).not.toBeNull();
+    });
+
+    it('names the button with the target "To the controller" in a column and "Fit to content" on a wide map', () => {
+      const names = (element: HTMLElement): (string | null)[] => {
+        const button = element.querySelector('mndw-icon[name="locate"]')?.closest('mndw-button');
+
+        return [button?.getAttribute('aria-label') ?? null, button?.getAttribute('title') ?? null];
+      };
+      const map = sizedMap({width: 639, height: 600}, fixtureRoots());
+
+      expect(names(map.element)).toEqual(['To the controller', 'To the controller']);
+
+      map.resize(1000, 600);
+
+      expect(names(map.element)).toEqual(['Fit to content', 'Fit to content']);
+    });
+
+    it('starts at the controller at scale 1, under "Settings" only when the button would cover the block', () => {
+      const beside = sizedMap({width: 319, height: 428}, fixtureRoots(), {}, {settings: box(193, 12, 307, 52)});
+      const under = sizedMap({width: 264, height: 201}, fixtureRoots(), {}, {settings: box(139, 12, 252, 52)});
+
+      expect(beside.view()).toEqual({x: 8, y: 24, k: 1});
+      expect(under.view()).toEqual({x: 8, y: 52 + 24, k: 1});
+    });
+
+    it('puts the column at its start when the blocks arrive after an empty map', () => {
+      const map = sizedMap({width: 319, height: 428}, []);
+
+      map.update(fixtureRoots());
+
+      expect(map.view()).toEqual({x: 8, y: 24, k: 1});
+    });
+
+    it('moves a start that is still where it began when the button gets its size later, and only then', () => {
+      const boxes = {settings: box(193, 12, 307, 52)};
+      const map = sizedMap({width: 319, height: 428}, withExtenders(fixtureRoots(), 8), {}, boxes);
+
+      expect(map.watched).toEqual([
+        map.element,
+        map.element.querySelector('.settings-button'),
+        map.element.querySelector('.graph-view-controls'),
+      ]);
+
+      boxes.settings = box(139, 12, 252, 52);
+
+      map.resize(319, 428);
+
+      expect(map.view().y).toBe(52 + 24);
+
+      map.move(0, -100);
+
+      boxes.settings = box(193, 12, 307, 52);
+
+      map.resize(319, 428);
+
+      expect(map.view().y).toBe(52 + 24 - 100);
+    });
+
+    it('scales a chain too deep for the width down to fit it', () => {
+      const map = sizedMap({width: 264, height: 400}, withChain(fixtureRoots(), 9));
+      const {x, k} = map.view();
+
+      expect(map.nodes()).toHaveLength(12);
+      expect(k).toBeLessThan(1);
+      expect(Math.max(...map.nodes().map((node) => x + (node.x + 90) * k))).toBeLessThanOrEqual(264);
+      expect(Math.min(...map.nodes().map((node) => x + (node.x - 90) * k))).toBeGreaterThanOrEqual(0);
+    });
+
+    it('moves up and down only, from the start to the last block with room for the buttons under it', () => {
+      const map = sizedMap(
+        {width: 319, height: 300},
+        withExtenders(fixtureRoots(), 8),
+        {},
+        {controls: box(120, 248, 307, 288)},
+      );
+      const start = map.view();
+
+      map.move(200, 0);
+      map.move(0, 5000);
+
+      expect(map.view()).toEqual(start);
+
+      map.move(0, -100);
+
+      expect(map.view()).toEqual({...start, y: start.y - 100});
+
+      map.move(0, -99999);
+
+      expect(map.blockBottom(map.nodes().at(-1)?.id ?? '')).toBe(300 - (300 - 248 + 8));
+    });
+
+    it('moves sideways only after zooming in, and goes back to the start with "Fit"', async () => {
+      const map = sizedMap({width: 319, height: 300}, withExtenders(fixtureRoots(), 8));
+      const start = map.view();
+
+      map.component.zoomIn();
+      map.component.zoomIn();
+      map.move(-1000, 0);
+
+      expect(map.view().k).toBeCloseTo(1.96);
+      // The column is 236 px wide at scale 1.
+      expect(map.view().x).toBeCloseTo(319 - 236 * 1.96 - 8);
+
+      map.move(1000, 0);
+
+      expect(map.view().x).toBeCloseTo(8);
+
+      map.component.recenter();
+
+      await vi.waitFor(() => expect(map.view().k).toBeCloseTo(start.k));
+
+      expect(map.view().x).toBeCloseTo(start.x);
+      expect(map.view().y).toBeCloseTo(start.y);
+    });
+
+    it('keeps the place when only the height changes, and moves back inside the limits when it must', () => {
+      const map = sizedMap({width: 319, height: 300}, withExtenders(fixtureRoots(), 8));
+      const start = map.view();
+
+      map.move(0, -150);
+      map.resize(319, 400);
+
+      expect(map.view()).toEqual({...start, y: start.y - 150});
+
+      map.move(0, -99999);
+      map.resize(319, 700);
+
+      expect(map.blockBottom(map.nodes().at(-1)?.id ?? '')).toBe(700 - 64);
+    });
+
+    it('keeps the column and the place while the tab is hidden, also when new data arrive there', () => {
+      const roots = withExtenders(fixtureRoots(), 8);
+      const map = sizedMap({width: 319, height: 300}, roots);
+
+      map.move(0, -150);
+
+      const view = map.view();
+
+      map.resize(0, 0);
+
+      expect(map.element.querySelectorAll('path.trunk').length).toBeGreaterThan(0);
+
+      map.update([...roots]);
+      map.resize(319, 300);
+
+      expect(map.view()).toEqual(view);
+    });
+
+    it('starts at the controller when the map was opened in a hidden tab', () => {
+      const map = sizedMap({width: 0, height: 0}, fixtureRoots());
+
+      map.resize(319, 300);
+
+      expect(map.element.querySelectorAll('path.trunk').length).toBeGreaterThan(0);
+      expect(map.view()).toEqual({x: 8, y: 24, k: 1});
+    });
+
+    it('reaches the start with "Fit" when new data arrive on the way', async () => {
+      const roots = withExtenders(fixtureRoots(), 8);
+      const map = sizedMap({width: 319, height: 300}, roots);
+      const start = map.view();
+
+      map.move(0, -500);
+
+      const from = map.view().y;
+
+      map.component.recenter();
+
+      await vi.waitFor(() => expect(map.view().y).not.toBe(from), {interval: 5});
+
+      map.update([...roots]);
+
+      await vi.waitFor(() => expect(map.view()).toEqual(start));
+    });
+
+    it('lays out again and goes back to the start when the width changes', () => {
+      const map = sizedMap({width: 319, height: 300}, withChain(fixtureRoots(), 4));
+      const wide = map.nodes()[1].x;
+
+      map.move(0, -150);
+      map.resize(264, 300);
+
+      expect(map.nodes()[1].x).toBeLessThan(wide);
+      expect(map.view()).toEqual({x: 8, y: 24, k: 1});
+    });
+
+    it('leaves the view alone when the data change, and lays the blocks out again', () => {
+      const roots = withExtenders(fixtureRoots(), 8);
+      const map = sizedMap({width: 319, height: 300}, roots);
+      const [, , , first, second] = collectNodes(roots[0]);
+
+      map.move(0, -150);
+
+      const view = map.view();
+      const secondY = map.nodes().find(({id}) => id === second.id)?.y ?? 0;
+
+      first.clients = [
+        {mac: '02:00:00:00:00:01', name: 'Client', ip: null, uptime: null, lastSeen: null, connection: 'wifi'} as never,
+      ];
+
+      map.update([...roots]);
+
+      expect(map.view()).toEqual(view);
+      expect(map.nodes().find(({id}) => id === second.id)?.y).toBeGreaterThan(secondY);
+    });
+
+    it('finishes editing before it turns narrow: nothing is saved, and the column comes with "Done"', () => {
+      const map = sizedMap({width: 800, height: 600}, fixtureRoots(), {editMode: true});
+      const emitted = vi.fn();
+
+      map.component.nodePositionChanged.subscribe(emitted);
+      map.component.doneEditingRequested.subscribe(emitted);
+      map.component.editModeToggled.subscribe(emitted);
+      map.resize(500, 600);
+
+      expect(new Set(map.nodes().map(({x}) => x)).size).toBe(1);
+      expect(map.element.querySelector('[aria-label="Done"]')).not.toBeNull();
+      expect(emitted).not.toHaveBeenCalled();
+
+      map.update(undefined, {editMode: false});
+
+      expect(map.nodes().map(({x}) => x)).toEqual([90, 118, 146]);
+      expect(map.element.querySelector('.rearrange-button')).toBeNull();
+      expect(map.view()).toEqual({x: 8, y: 24, k: 1});
+    });
+
+    it('moves the block with the keyboard focus clear of "Settings" and sideways, and leaves it there', () => {
+      const roots = withExtenders(fixtureRoots(), 8);
+      const map = sizedMap({width: 264, height: 400}, roots, {}, {settings: box(139, 12, 252, 52)});
+      const [first, second] = map.nodes();
+      const topOf = (y: number): number => map.view().y + (y - DEFAULT_LAYOUT_CONFIG.nodeHeight / 2) * map.view().k;
+
+      map.move(0, -99999);
+      map.focus(second.id, true);
+
+      expect(topOf(second.y)).toBeCloseTo(52 + 8);
+
+      const view = map.view();
+
+      map.update([...roots]);
+
+      expect(map.view()).toEqual(view);
+
+      map.component.zoomIn();
+      map.move(-99999, 0);
+      map.focus(first.id, true);
+
+      expect(map.view().x + (first.x - 90) * map.view().k).toBeCloseTo(0);
+    });
+
+    it('moves the block with the keyboard focus into view, but not the one under a tap', () => {
+      const roots = withExtenders(fixtureRoots(), 8);
+      const map = sizedMap({width: 319, height: 300}, roots);
+      const last = map.nodes().at(-1)?.id ?? '';
+      const start = map.view();
+
+      map.focus(last, false);
+
+      expect(map.view()).toEqual(start);
+
+      map.focus(last, true);
+
+      expect(map.blockBottom(last)).toBeLessThanOrEqual(300 - 64);
+      expect(map.view().y).toBeLessThan(start.y);
+
+      const view = map.view();
+
+      map.update([...roots]);
+
+      expect(map.view()).toEqual(view);
+    });
+  });
 });
 
 describe('mws-graph d3 stylesheet', () => {
@@ -1936,4 +2270,170 @@ function dispatchNodeEvent(
   }
 
   node.dispatchEvent(new Event(type, {bubbles: true}));
+}
+
+const box = (left: number, top: number, right: number, bottom: number): DOMRect =>
+  ({left, top, right, bottom, width: right - left, height: bottom - top}) as DOMRect;
+
+/** More extenders, each one with the controller as parent. */
+function withExtenders(roots: MwsNode[], count: number): MwsNode[] {
+  const [controller] = roots;
+  const template = collectNodes(controller)[1];
+
+  for (let index = 0; index < count; index += 1) {
+    const id = `extra-${index}`;
+
+    controller.children.push({
+      type: 'wired',
+      node: {...template, id, mac: id, name: id, children: [], clients: [], parent: {type: 'wired', node: controller}},
+    });
+  }
+
+  return roots;
+}
+
+/** A chain of extenders under the last node. */
+function withChain(roots: MwsNode[], count: number): MwsNode[] {
+  let parent = collectNodes(roots[0]).at(-1) as MwsNode;
+  const template = parent;
+
+  for (let index = 0; index < count; index += 1) {
+    const id = `deep-${index}`;
+    const node: MwsNode = {...template, id, mac: id, name: id, children: [], clients: [],
+      parent: {type: 'wired', node: parent}};
+
+    parent.children.push({type: 'wired', node});
+
+    parent = node;
+  }
+
+  return roots;
+}
+
+/**
+ * A map of the given size, with the observer the test fires and the boxes the browser would report. The boxes
+ * default to none, as in a runner without layout.
+ */
+function sizedMap(
+  size: {width: number; height: number},
+  roots: MwsNode[],
+  inputs: Record<string, unknown> = {},
+  boxes: {settings?: DOMRect; controls?: DOMRect} = {},
+) {
+  let observed: ResizeObserverCallback = () => undefined;
+  const watched: Element[] = [];
+
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      public constructor(callback: ResizeObserverCallback) {
+        observed = callback;
+      }
+
+      public observe(target: Element): void {
+        watched.push(target);
+      }
+
+      public disconnect(): void {}
+    },
+  );
+
+  const fixture = TestBed.createComponent(MwsGraphComponent);
+  const element = fixture.nativeElement as HTMLElement;
+  const stub = (target: Element | null, rect: () => DOMRect | undefined): void => {
+    if (target !== null) {
+      vi.spyOn(target, 'getBoundingClientRect').mockImplementation(() => rect() ?? box(0, 0, 0, 0));
+    }
+  };
+
+  Object.defineProperties(
+    element,
+    {
+      clientWidth: {configurable: true, get: () => size.width},
+      clientHeight: {configurable: true, get: () => size.height},
+    },
+  );
+  vi.spyOn(element, 'getBoundingClientRect').mockImplementation(() => box(0, 0, size.width, size.height));
+  stub(element.querySelector('.settings-button'), () => boxes.settings);
+  stub(element.querySelector('.graph-view-controls'), () => boxes.controls);
+
+  fixture.componentRef.setInput('roots', roots);
+
+  for (const [name, value] of Object.entries(inputs)) {
+    fixture.componentRef.setInput(name, value);
+  }
+
+  fixture.detectChanges();
+
+  const view = (): {x: number; y: number; k: number} => {
+    const [, x, y, k] = /translate\(([-\d.]+),([-\d.]+)\) scale\(([-\d.]+)\)/
+      .exec(element.querySelector('svg > g')?.getAttribute('transform') ?? '') ?? [];
+
+    return {x: Number(x), y: Number(y), k: Number(k)};
+  };
+  const nodes = (): {id: string; x: number; y: number; height: number}[] =>
+    [...element.querySelectorAll<SVGGElement>('g.node')].map((node) => {
+      const [, x, y] = /translate\(([-\d.]+),([-\d.]+)\)/.exec(node.getAttribute('transform') ?? '') ?? [];
+
+      return {
+        id: node.dataset.nodeId ?? '',
+        x: Number(x),
+        y: Number(y),
+        height: Number(node.querySelector('rect.node-body')?.getAttribute('height')),
+      };
+    });
+
+  return {
+    fixture,
+    element,
+    watched,
+    component: fixture.componentInstance,
+    view,
+    nodes,
+    resize: (width: number, height: number): void => {
+      size.width = width;
+      size.height = height;
+
+      observed([], {} as ResizeObserver);
+      fixture.detectChanges();
+    },
+    update: (next?: MwsNode[], more: Record<string, unknown> = {}): void => {
+      fixture.componentRef.setInput('roots', next ?? roots);
+
+      for (const [name, value] of Object.entries(more)) {
+        fixture.componentRef.setInput(name, value);
+      }
+
+      fixture.detectChanges();
+    },
+    /** A swipe of the column by this many pixels, through the same limits a finger meets. */
+    move: (dx: number, dy: number): void => {
+      const zoom = (fixture.componentInstance as unknown as {zoom: d3.ZoomBehavior<SVGSVGElement, unknown>}).zoom;
+      const {k} = view();
+
+      zoom.translateBy(
+        d3.select(element.querySelector<SVGSVGElement>('svg') as SVGSVGElement),
+        dx / k,
+        dy / k,
+        new Event('touchmove'),
+      );
+    },
+    /** Focus on a block; `visible` is what the browser says for a key, and not for a tap. */
+    focus: (id: string, visible: boolean): void => {
+      const node = [...element.querySelectorAll<SVGGElement>('g.node')].find((entry) => entry.dataset.nodeId === id);
+
+      if (node !== undefined) {
+        vi.spyOn(node, 'matches').mockImplementation((selector) => selector === ':focus-visible' && visible);
+      }
+
+      dispatchNodeEvent(fixture, id, 'focusin');
+    },
+    /** Where the bottom of a block is in the map. */
+    blockBottom: (id: string): number => {
+      const node = nodes().find((entry) => entry.id === id);
+      const {y, k} = view();
+
+      return y + ((node?.y ?? 0) - DEFAULT_LAYOUT_CONFIG.nodeHeight / 2 + (node?.height ?? 0)) * k;
+    },
+  };
 }

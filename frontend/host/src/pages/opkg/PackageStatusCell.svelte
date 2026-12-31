@@ -15,16 +15,12 @@ const label = $derived.by(() =>
     ? hostT('packages.available')
     : value
 );
+const toneClass = $derived.by(() =>
+  value === 'installed' ? 'mndw-badge--success' : value === 'update_available' ? 'mndw-badge--warning' : ''
+);
 </script>
 
 <span
-  class="badge badge-{value}"
+  class="mndw-badge {toneClass}"
   data-col={colId}
 >{label}</span>
-
-<style>
-.badge { display: inline-block; padding: 0.125rem 0.5rem; border-radius: 0.625rem; font: var(--mndw-type-caption); }
-.badge-installed { color: var(--mndw-success); }
-.badge-update_available { color: var(--mndw-warning); }
-.badge-available { color: var(--mndw-text-subtle); }
-</style>

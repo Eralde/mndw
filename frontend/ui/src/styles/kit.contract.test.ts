@@ -74,7 +74,11 @@ const contracts = [
   },
   {
     selector: '.mndw-badge',
-    markup: 'inline status badge with --danger|--success|--warning|--info modifiers; no injected role',
+    markup: 'inline state text with a tone-colored dot; no injected role',
+  },
+  {
+    selector: '.mndw-badge.mndw-badge--plain',
+    markup: 'muted caption text for information that is not a state; no dot or box',
   },
   {
     selector: '.mndw-badge--danger',
@@ -283,13 +287,35 @@ describe('mndw-link contract', () => {
 });
 
 describe('mndw-badge contract', () => {
-  it('draws no visible border and keeps one box for every tone', async () => {
+  it('shows state with a fixed dot and uses muted plain text for information', async () => {
     const css = await readFile(resolve(process.cwd(), 'src/styles/kit.css'), 'utf8');
+    const badge = ruleBody(css, '.mndw-badge');
+    const dot = ruleBody(css, '.mndw-badge::before');
+    const plain = ruleBody(css, '.mndw-badge.mndw-badge--plain');
 
-    expect(ruleBody(css, '.mndw-badge')).toMatch(/border:\s*var\(--mndw-border-w\) solid transparent;/u);
+    expect(badge).toMatch(/color:\s*var\(--mndw-text\)/u);
+    expect(badge).toMatch(/font:\s*var\(--mndw-type-caption\)/u);
+    expect(badge).toMatch(/fill:\s*currentcolor/u);
+    expect(badge).not.toMatch(/border|background|padding|border-radius|font-weight/u);
+    expect(dot).toMatch(/display:\s*inline-block/u);
+    // Without a flex row the second line of a wrapped text starts under the dot.
+    expect(badge).toMatch(/display:\s*inline-flex/u);
+    expect(badge).toMatch(/align-items:\s*baseline/u);
+    expect(dot).toMatch(/flex:\s*none/u);
+    expect(dot).toMatch(/box-sizing:\s*border-box/u);
+    expect(dot).toMatch(/width:\s*var\(--mndw-space-2\)/u);
+    expect(dot).toMatch(/height:\s*var\(--mndw-space-2\)/u);
+    expect(dot).toMatch(/background:\s*var\(--mndw-text-muted\)/u);
+    expect(plain).toMatch(/color:\s*var\(--mndw-text-muted\)/u);
+    expect(plain).not.toMatch(/border|background|padding|border-radius|font|fill/u);
+    expect(ruleBody(css, '.mndw-badge.mndw-badge--plain::before')).toMatch(/content:\s*none/u);
+    expect(css).toMatch(/\.mndw-badge--warning::before \{[^}]*background:\s*var\(--mndw-warning\)/u);
+    expect(css).toMatch(/\.mndw-badge\[title\][^{]*\{[^}]*text-decoration:\s*underline dotted/u);
+    expect(css).toMatch(/\.mndw-badge\.mndw-badge--plain\[title\][^{]*\{[^}]*text-decoration:\s*underline dotted/u);
+    expect(css).toMatch(/@media \(forced-colors: active\)[\s\S]*\.mndw-badge:not\(\.mndw-badge--plain\)::before/u);
 
     for (const tone of ['danger', 'success', 'warning', 'info']) {
-      expect(ruleBody(css, `.mndw-badge--${tone}`)).not.toMatch(/border|padding|font/u);
+      expect(ruleBody(css, `.mndw-badge--${tone}::before`)).toMatch(/background:\s*var\(--mndw-/u);
     }
   });
 });

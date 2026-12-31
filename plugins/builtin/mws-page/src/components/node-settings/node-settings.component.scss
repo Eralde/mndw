@@ -59,17 +59,7 @@ fieldset.networks {
 }
 
 .network-chip {
-  padding: 0.125rem 0.5rem;
-  border: 1px solid var(--mndw-border);
-  border-radius: 62.4375rem;
-  color: var(--mndw-text-subtle);
-  font: var(--mndw-type-caption);
   white-space: nowrap;
-
-  &[data-status='active'] {
-    border-color: var(--mndw-success);
-    color: var(--mndw-success);
-  }
 }
 
 .network-bands {

@@ -34,7 +34,7 @@ A part with nothing in it is left out.
   of an extender and of the Wi-Fi system's map. The IP address of an extender is always shown, and can be changed while
   "Static IP" is on.
 - Settings that act at once are switches everywhere now, also in lists and filters: in the settings of the Internet,
-  Clients, Device and Temperature cards, over the Clients table, and in the Transition log of the MWS page.
+  Clients, Device and Temperature cards, and over the Clients table.
 - The System Log page fits a phone: the log takes most of the screen, where it had a single line, and the filters stand in
   rows. The log keeps following new lines when you open the filters or the connection is lost.
 - The settings of the Wi-Fi system's map fit on a phone; some fields ran past the edge of the screen.
@@ -50,6 +50,8 @@ A part with nothing in it is left out.
   the count and the CSV file always include all of them.
 - The Ports card no longer lists a device cabled to an extender under the device's own port with the same number. Two
   devices with the same name on one port are now both listed.
+- A state such as "Connected" is now a colored dot with plain words, without a box around it, so it no longer looks like a
+  button. Information such as the type and the source of a plugin is plain muted text.
 - The event log uses plain words: "Internet connection is up" instead of "WAN connected", the names of plugins instead
   of their ids, and the reason a plugin stopped. It says how long an extender was away or that it restarted, when
   there is enough space on the storage again, and shows messages that plugins send.
@@ -473,9 +475,9 @@ A part with nothing in it is left out.
   `aria-invalid` (also `false`) now wins and is never overwritten. A test that expected `aria-invalid="true"` right
   after mounting an empty required control must touch it first. See
   [required fields](https://eralde.github.io/mndw/ui/field#required).
-- `.mndw-badge` without a tone no longer has a visible border: it is a gray tint with muted text, like the toned badges,
-  so it no longer looks like a button. Its size does not change; the Internet card's neutral status is the one place
-  the dashboard uses it.
+- `.mndw-badge` and the badges of `mndw-table` are a colored dot with plain text now, without a box, so they no longer look
+  like buttons. Your plugin gets this without a change. For text that is information and not a state, add the new class
+  `.mndw-badge--plain`: muted text without a dot. See [CSS classes](https://eralde.github.io/mndw/ui/css-classes).
 - The class names of a Svelte plugin's scoped styles now come from the plugin's name and the path of the file in the
   plugin, and no longer from the folder `mndw pack` runs in. Before, two plugins that both had `src/App.svelte` got the
   same class name and could restyle each other on one dashboard, and the same plugin packed from another folder got

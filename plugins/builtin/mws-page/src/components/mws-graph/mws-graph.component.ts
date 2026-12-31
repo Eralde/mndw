@@ -752,7 +752,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
         nodeGroup.append('rect').attr('class', 'selection-ring');
         nodeGroup.append('rect').attr('class', 'node-body');
         nodeGroup.append('rect').attr('class', 'focus-ring');
-        nodeGroup.append('text').attr('class', 'controller-badge');
+        nodeGroup.append('text').attr('class', 'controller-badge mndw-badge mndw-badge--plain');
         nodeGroup.append('text').attr('class', 'name');
         nodeGroup.append('text').attr('class', 'model');
         nodeGroup.append('text').attr('class', 'client-count status-line');

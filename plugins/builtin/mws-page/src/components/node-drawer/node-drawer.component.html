@@ -48,10 +48,10 @@
             ><mndw-icon name="pencil"></mndw-icon></mndw-button>
           </div>
           @if (n.isController) {
-            <span class="role-badge">{{ t('drawer.controller') }}</span>
+            <span class="role-badge mndw-badge mndw-badge--plain">{{ t('drawer.controller') }}</span>
           }
           @if (n.hasModem) {
-            <span class="role-badge internet-badge" [attr.title]="t('nodes.internet-hint')">{{ t('nodes.internet') }}</span>
+            <span class="role-badge internet-badge mndw-badge mndw-badge--plain" [attr.title]="t('nodes.internet-hint')">{{ t('nodes.internet') }}</span>
           }
           @if (canOpenWebPanel(n)) {
             <button
@@ -257,7 +257,7 @@
                   <td>{{ dash(client.ip) }}</td>
                   <td>{{ client.mac }}</td>
                   <td>
-                    <span class="link-badge" [class.wired]="client.connection === 'wired'">
+                    <span class="link-badge mndw-badge mndw-badge--plain">
                       {{ t(connectionLabelKey(client.connection)) }}
                     </span>
                   </td>

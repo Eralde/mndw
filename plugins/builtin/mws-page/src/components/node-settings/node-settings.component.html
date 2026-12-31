@@ -103,7 +103,11 @@
             >
               <div class="network-head">
                 <span class="network-name" [id]="'network-name-' + position">{{ network.name }}</span>
-                <span class="network-chip" [attr.data-status]="network.status">{{ t(networkStatusKey(network)) }}</span>
+                <span
+                  class="network-chip mndw-badge"
+                  [class.mndw-badge--success]="network.status === 'active'"
+                  [attr.data-status]="network.status"
+                >{{ t(networkStatusKey(network)) }}</span>
               </div>
               @if (bands().length > 0) {
                 <div class="network-bands">

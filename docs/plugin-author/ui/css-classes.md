@@ -14,6 +14,7 @@ with an element.
   <header style="display:flex;flex-wrap:wrap;gap:var(--mndw-space-2);align-items:center">
     <h3 class="mndw-type-heading-3">Gateway</h3>
     <span class="mndw-badge mndw-badge--success">Online</span>
+    <span class="mndw-badge mndw-badge--plain">Controller</span>
   </header>
   <mndw-status-dot state="success" label="Connected to the network"></mndw-status-dot>
   <mndw-status-dot state="warning" label="Update available"></mndw-status-dot>
@@ -129,7 +130,11 @@ group inside a group.
 
 - `.mndw-type-heading-1`, `-heading-2`, `-heading-3`, `-body`, `-caption`, `-micro` and `-metric` set one typography role as a `font` shorthand and nothing else. `.mndw-type-mono` and `.mndw-type-numeric` change the family or the figures. Pick the element for the outline, such as `<h3>`, and the class for the look. See [Typography](/ui/typography).
 - `.mndw-alert` supports `--danger`, `--success`, `--warning`, and `--info`; its title and body use `.mndw-alert__title` and `.mndw-alert__body`. Markup owns its role and live-region behavior. For a notice with details and actions and a managed live region, use [`<mndw-status-notice>`](/ui/status-notice).
-- `.mndw-badge` supports `--danger`, `--success`, `--warning`, and `--info`; without a modifier it is a gray tint. No badge has a visible border: that marks what can be pressed. For a state marker with text, use [`<mndw-status-dot>`](/ui/status-dot).
+- `.mndw-badge` marks a state with a small dot and normal caption text; its dot is gray without a tone and uses
+  `--danger`, `--success`, `--warning`, or `--info` when set. Use `.mndw-badge mndw-badge--plain` for muted caption text that
+  describes information, such as a kind or source, without a dot. Neither style draws a box. A title or tooltip keeps
+  its dotted underline. Use [`<mndw-status-dot>`](/ui/status-dot) when you want a named state component; use
+  `.mndw-badge` to style existing markup.
 - `<mndw-progress>` renders a bar from `value` and `max`, or an indeterminate animated bar without a finite `value`; its `role="progressbar"` and `aria-value*` live on the element. For an operation announced as loading, use [`<mndw-spinner>`](/ui/spinner).
 - [`<mndw-empty-state>`](/ui/empty-state) owns its icon, heading, optional text, and action slot. It does not create a live region.
 - No shared card or toolbar utility classes are provided; use semantic HTML and your own layout CSS.

@@ -296,7 +296,6 @@ function toggleDetails(): void {
 
 :global(.internet-widget) .connection-card__status {
   justify-self: end;
-  gap: var(--mndw-space-1);
   white-space: normal;
 }
 

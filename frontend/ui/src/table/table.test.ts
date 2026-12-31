@@ -1232,7 +1232,7 @@ describe('MndwTable built-in cells', () => {
     expect(shadowOf(el).querySelector('tbody td')?.textContent).toBe('Node A');
   });
 
-  it('renders a badge with text/surface tokens and a tone dot', async () => {
+  it('renders badge text and its requested dot tone', async () => {
     const el = makeTable();
 
     el.columns = [
@@ -1249,10 +1249,20 @@ describe('MndwTable built-in cells', () => {
     await el.updateComplete;
 
     const badge = shadowOf(el).querySelector('[part="badge"]');
+    const badgeDot = shadowOf(el).querySelector('[part="badge-dot"]');
 
     expect(badge?.textContent).toContain('cherry');
-    expect(shadowOf(el).querySelector('[part="badge-dot"]')).not.toBeNull();
+    expect(badgeDot?.getAttribute('tone')).toBe('danger');
     expect(shadowOf(el).querySelector('mndw-switch')).toBeNull();
+  });
+
+  it('keeps a wrapped badge text beside its dot and gives every tone the same dot in forced colors', () => {
+    const css = [MndwTable.styles].flat(Infinity).map(String).join('\n');
+    const forced = css.slice(css.indexOf('@media (forced-colors: active)'));
+
+    expect(css).toMatch(/\[part='badge'\] \{[^}]*display:\s*inline-flex/u);
+    // A bare part selector loses to the tone rules, and the dot keeps its color.
+    expect(forced).toMatch(/\[part='badge-dot'\]\[tone\] \{[^}]*background:\s*Canvas/u);
   });
 });
 

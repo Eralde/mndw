@@ -64,39 +64,71 @@
   color: var(--mndw-info);
 }
 
-/* A border belongs to what can be pressed, so no badge draws one. The border stays, transparent: the size does not
-   depend on the tone, and forced-colors mode still outlines the badge. The neutral fill is a tint of the border
-   color, which every palette defines; the hover tokens are not in all of them and vanish on a hovered row. */
+/* A flex row keeps the second line of a wrapped text under the text, not under the dot. The dot stands on the baseline
+   of the first line, raised to the middle of its lowercase letters. */
 .mndw-badge {
   display: inline-flex;
-  align-items: center;
-  padding: calc(var(--mndw-space-1) - var(--mndw-border-w)) calc(var(--mndw-space-2) - var(--mndw-border-w));
-  border: var(--mndw-border-w) solid transparent;
-  border-radius: var(--mndw-radius-sm);
-  background: color-mix(in srgb, var(--mndw-border) 22%, transparent);
-  color: var(--mndw-text-muted);
+  align-items: baseline;
+  color: var(--mndw-text);
   font: var(--mndw-type-caption);
-  font-weight: var(--mndw-weight-semibold);
+  fill: currentcolor;
 }
 
-.mndw-badge--danger {
-  background: var(--mndw-danger-bg);
-  color: var(--mndw-danger);
+.mndw-badge::before {
+  content: '';
+  position: relative;
+  inset-block-start: -0.1em;
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--mndw-space-2);
+  height: var(--mndw-space-2);
+  margin-inline-end: var(--mndw-space-2);
+  border-radius: 50%;
+  background: var(--mndw-text-muted);
 }
 
-.mndw-badge--success {
-  background: var(--mndw-success-bg);
-  color: var(--mndw-success);
+.mndw-badge--danger::before {
+  background: var(--mndw-danger);
 }
 
-.mndw-badge--warning {
-  background: var(--mndw-warning-bg);
-  color: var(--mndw-warning);
+.mndw-badge--success::before {
+  background: var(--mndw-success);
 }
 
-.mndw-badge--info {
-  background: var(--mndw-info-bg);
-  color: var(--mndw-info);
+.mndw-badge--warning::before {
+  background: var(--mndw-warning);
+}
+
+.mndw-badge--info::before {
+  background: var(--mndw-info);
+}
+
+.mndw-badge.mndw-badge--plain {
+  color: var(--mndw-text-muted);
+}
+
+.mndw-badge.mndw-badge--plain::before {
+  content: none;
+}
+
+.mndw-badge[title],
+.mndw-badge[aria-describedby],
+.mndw-badge.mndw-badge--plain[title],
+.mndw-badge.mndw-badge--plain[aria-describedby],
+mndw-tooltip .mndw-badge,
+mndw-tooltip .mndw-badge.mndw-badge--plain {
+  text-decoration: underline dotted;
+  text-decoration-thickness: var(--mndw-border-w);
+  text-underline-offset: 0.2em;
+}
+
+@media (forced-colors: active) {
+  .mndw-badge:not(.mndw-badge--plain)::before {
+    border: 1px solid CanvasText;
+    forced-color-adjust: none;
+    background: Canvas;
+  }
 }
 
 /* Text color + underline: --mndw-accent on --mndw-bg is below 4.5:1 in the dark theme. Hover thickens the

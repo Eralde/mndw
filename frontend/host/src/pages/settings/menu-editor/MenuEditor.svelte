@@ -248,7 +248,7 @@ function handleMoveTo(event: Event, id: string): void {
                 reserve
               />
               <span class="menu-row__label">{row.title}</span>
-              <span class="menu-row__badge">{hostT(`${T}group-badge`)}</span>
+              <span class="menu-row__badge mndw-badge mndw-badge--plain">{hostT(`${T}group-badge`)}</span>
             </div>
             <div
               class="menu-row__controls"
@@ -417,7 +417,6 @@ function handleMoveTo(event: Event, id: string): void {
   color: var(--mndw-text-muted);
 }
 
-.menu-row__badge,
 .menu-row__note {
   color: var(--mndw-text-muted);
   font: var(--mndw-type-caption);

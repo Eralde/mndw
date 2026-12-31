@@ -931,6 +931,7 @@ describe('InstalledPluginList', () => {
 
     try {
       expect(badge?.textContent?.trim()).toBe('Built for another SDK version');
+      expect(badge?.classList.contains('mndw-badge--warning')).toBe(true);
       expect(warning?.textContent?.trim())
         .toBe('Built for @mndw/sdk 0.1.6; this dashboard provides 0.2.0. The plugin may not work.');
       expect(badge?.getAttribute('role')).toBeNull();

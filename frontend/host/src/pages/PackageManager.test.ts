@@ -198,15 +198,20 @@ describe('PackageManager', () => {
       ),
     );
     flushSync();
-    await vi.waitFor(() => expect(host.querySelector('.badge-available')).not.toBeNull());
+    await vi.waitFor(() => expect(host.querySelector('.mndw-badge')).not.toBeNull());
 
     const nameCell = host.querySelector('.package-name');
 
     expect(nameCell?.textContent).toBe('installed');
     expect(nameCell?.hasAttribute('title')).toBe(false);
-    expect(host.querySelector('.badge-installed')?.textContent).toBe('Installed');
-    expect(host.querySelector('.badge-update_available')?.textContent).toBe('Update available');
-    expect(host.querySelector('.badge-available')?.textContent).toBe('Available');
+    expect(host.querySelector('.mndw-badge--success')?.textContent).toBe('Installed');
+    expect(host.querySelector('.mndw-badge--warning')?.textContent).toBe('Update available');
+
+    const availableBadge = [...host.querySelectorAll<HTMLElement>('.mndw-badge')]
+      .find((badge) => badge.textContent?.trim() === 'Available');
+
+    expect(availableBadge?.classList.contains('mndw-badge--success')).toBe(false);
+    expect(availableBadge?.classList.contains('mndw-badge--warning')).toBe(false);
 
     expect(tableRoot(host).querySelectorAll('mndw-checkbox')).toHaveLength(4);
 
@@ -365,7 +370,7 @@ describe('PackageManager', () => {
       installedTab.dispatchEvent(arrowLeft);
       flushSync();
 
-      await vi.waitFor(() => expect(host.querySelector('.badge-available')).not.toBeNull());
+      await vi.waitFor(() => expect(host.querySelector('.mndw-badge')).not.toBeNull());
       expect(filterTabs.value).toBe('all');
       expect(document.activeElement).toBe(allTab);
       expect(router.route.pathname).toBe(packageManagerPath('packages'));

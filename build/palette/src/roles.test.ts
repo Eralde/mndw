@@ -55,6 +55,21 @@ describe('validatePalette (WCAG gate)', () => {
     expect(contrastRatio(p.text, p.surface)).toBeGreaterThanOrEqual(4.5);
   });
 
+  it('keeps state dot colors at 3:1 on page, card, and hovered-row surfaces', () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const palette = buildPalette(theme);
+
+      for (const dot of ['textMuted', 'danger', 'success', 'warning', 'info'] as const) {
+        for (const background of ['bg', 'surface', 'surfaceHover'] as const) {
+          expect(
+            contrastRatio(palette[dot], palette[background]),
+            `${theme} ${dot} on ${background}`,
+          ).toBeGreaterThanOrEqual(3);
+        }
+      }
+    }
+  });
+
   it('exports all contrast pairs, including new status and surface relationships', () => {
     expect(PAIRS).toHaveLength(17);
     expect(PAIRS).toEqual(expect.arrayContaining([

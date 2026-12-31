@@ -62,8 +62,11 @@ describe('ServiceStateCell', () => {
 
     flushSync();
 
-    expect(host.querySelector(`.badge-${state}`)).not.toBeNull();
-    expect(host.querySelector('.badge')?.textContent).toBe(label);
+    const badge = host.querySelector('.mndw-badge');
+
+    expect(badge?.textContent).toBe(label);
+    expect(badge?.classList.contains('mndw-badge--success')).toBe(state === 'running');
+    expect(badge?.classList.contains('mndw-badge--warning')).toBe(state === 'stopped');
     expect(host.textContent).toContain('42');
     await unmount(app);
   });
@@ -81,8 +84,7 @@ describe('ServiceStateCell', () => {
 
     flushSync();
 
-    expect(host.querySelector('.badge-unknown')).not.toBeNull();
-    expect(host.querySelector('.badge')?.textContent).toBe(label);
+    expect(host.querySelector('.mndw-badge')?.textContent).toBe(label);
     await unmount(app);
   });
 });

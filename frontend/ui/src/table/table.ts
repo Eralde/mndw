@@ -39,7 +39,6 @@ import {
   validateRows,
 } from './table-state.js';
 import {
-  type BadgeTone,
   type CellRenderer,
   type Column,
   DETAIL_COL_ID,
@@ -392,19 +391,47 @@ export class MndwTable<Row = unknown> extends LitElement {
 
     [part='badge'] {
       display: inline-flex;
-      align-items: center;
-      gap: var(--mndw-space-1);
-      padding: var(--mndw-space-1) var(--mndw-space-2);
-      border-radius: var(--mndw-radius-sm);
-      background: var(--mndw-surface-raised);
+      align-items: baseline;
       color: var(--mndw-text);
       font: var(--mndw-type-caption);
     }
 
     [part='badge-dot'] {
-      width: 0.5rem;
-      height: 0.5rem;
+      position: relative;
+      inset-block-start: -0.1em;
+      display: inline-block;
+      flex: none;
+      box-sizing: border-box;
+      width: var(--mndw-space-2);
+      height: var(--mndw-space-2);
+      margin-inline-end: var(--mndw-space-2);
       border-radius: 50%;
+      background: var(--mndw-text-muted);
+    }
+
+    [part='badge-dot'][tone='danger'] {
+      background: var(--mndw-danger);
+    }
+
+    [part='badge-dot'][tone='success'] {
+      background: var(--mndw-success);
+    }
+
+    [part='badge-dot'][tone='warning'] {
+      background: var(--mndw-warning);
+    }
+
+    [part='badge-dot'][tone='info'] {
+      background: var(--mndw-info);
+    }
+
+    @media (forced-colors: active) {
+      [part='badge-dot'],
+      [part='badge-dot'][tone] {
+        border: 1px solid CanvasText;
+        background: Canvas;
+        forced-color-adjust: none;
+      }
     }
 
     .align-end {
@@ -1104,7 +1131,7 @@ export class MndwTable<Row = unknown> extends LitElement {
       }
 
       return html`<span part="badge"
-        ><span part="badge-dot" style="background: ${this.toneColor(badge.tone)};"></span>${badge.text}</span>`;
+        ><span part="badge-dot" tone=${badge.tone}></span>${badge.text}</span>`;
     }
 
     if (column.kind === 'boolean') {
@@ -1918,10 +1945,6 @@ export class MndwTable<Row = unknown> extends LitElement {
     }
 
     return classes;
-  }
-
-  private toneColor(tone: BadgeTone): string {
-    return `var(--mndw-${tone === 'neutral' ? 'text-muted' : tone})`;
   }
 
   private resolveLabels(): MndwTableLabels {

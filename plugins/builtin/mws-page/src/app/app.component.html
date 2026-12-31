@@ -2,7 +2,7 @@
   @if (hasPageStatus()) {
     <div class="page-status">
       @if (mockOptions.mode === 'large') {
-        <span class="mock-badge">{{ t('summary.mock-data', {extenders: mockOptions.extenders, clients: mockOptions.clients}) }}</span>
+        <span class="mock-badge mndw-badge mndw-badge--plain">{{ t('summary.mock-data', {extenders: mockOptions.extenders, clients: mockOptions.clients}) }}</span>
       }
       @if (showExtraFeaturesSetup()) {
         <div class="extra-features-status-slot extra-features-setup" role="status">

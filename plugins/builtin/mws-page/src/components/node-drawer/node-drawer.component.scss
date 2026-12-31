@@ -81,18 +81,7 @@
     }
   }
 
-  .role-badge {
-    display: inline-block;
-    padding: 0.125rem 0.5rem;
-    border: 1px solid var(--mndw-accent);
-    border-radius: 62.4375rem;
-    color: var(--mndw-accent);
-    font: var(--mndw-type-caption);
-  }
-
   .internet-badge {
-    border-color: var(--mndw-border);
-    color: var(--mndw-text-subtle);
     white-space: nowrap;
   }
 
@@ -353,18 +342,6 @@
     }
   }
 
-  .link-badge {
-    display: inline-block;
-    padding: 0.125rem 0.375rem;
-    border: 1px solid var(--mndw-border);
-    border-radius: 62.4375rem;
-    color: var(--mndw-text-subtle);
-    font: var(--mndw-type-caption);
-
-    &.wired {
-      color: var(--mndw-accent);
-    }
-  }
 }
 
 .gone {

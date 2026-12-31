@@ -961,7 +961,7 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
         {/if}
         <span class="mndw-installed__version">v{item.version}</span>
         <span class="mndw-installed__tags">
-          <span class="mndw-installed__tag mndw-installed__type">
+          <span class="mndw-installed__tag mndw-installed__type mndw-badge mndw-badge--plain">
             <mndw-icon name={item.type === 'widget' ? 'layout-dashboard' : 'app-window'}></mndw-icon>
             {
               hostT(
@@ -973,16 +973,16 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
               )
             }
           </span>
-          <span class="mndw-installed__tag mndw-installed__source">
+          <span class="mndw-installed__tag mndw-installed__source mndw-badge mndw-badge--plain">
             {hostT(SOURCE_TAG_KEYS[item.source])}
           </span>
           {#if model.versionWarnings.length > 0}
-            <span class="mndw-installed__tag mndw-installed__version-badge">
+            <span class="mndw-installed__tag mndw-installed__version-badge mndw-badge mndw-badge--warning">
               {hostT('settings.plugin-manager.version-mismatch')}
             </span>
           {/if}
           {#if model.sdkMajorWarning !== undefined}
-            <span class="mndw-installed__tag mndw-installed__version-badge">
+            <span class="mndw-installed__tag mndw-installed__version-badge mndw-badge mndw-badge--warning">
               {hostT('settings.plugin-manager.sdk-major-badge')}
             </span>
           {/if}
@@ -1194,22 +1194,14 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   font-family: var(--mndw-font-mono);
 }
 
+/* The tags are plain words: a gap close to a space would join them into one phrase. */
 .mndw-installed__tags {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--mndw-space-1) var(--mndw-space-2);
+  gap: var(--mndw-space-1) var(--mndw-space-4);
 }
 
-.mndw-installed__tag {
-  padding: 0 var(--mndw-space-2);
-  border: 1px solid var(--mndw-border);
-  border-radius: var(--mndw-radius-sm);
-  color: var(--mndw-text-muted);
-  font: var(--mndw-type-caption);
-}
-
-/* Both type tags stay quiet, muted outlined tags; only the icon in front of the text tells them apart. The icon box
-   is sized so the glyph is about the caption's cap height. */
+/* The icon box is sized so the glyph is about the caption's cap height. */
 .mndw-installed__type {
   display: inline-flex;
   align-items: center;
@@ -1218,19 +1210,6 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 
 .mndw-installed__type mndw-icon {
   font-size: 0.875em; /* type-exception: icon */
-}
-
-.mndw-installed__source {
-  border-color: transparent;
-  background: var(--mndw-info-bg);
-  color: var(--mndw-info);
-  font-weight: var(--mndw-weight-semibold);
-}
-
-.mndw-installed__version-badge {
-  border-color: var(--mndw-warning);
-  color: var(--mndw-warning);
-  font-weight: var(--mndw-weight-semibold);
 }
 
 /* The slot's own wrapper in the accordion sets muted caption text; the notes read as body text, like the rest of the

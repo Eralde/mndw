@@ -69,8 +69,9 @@ table.scrollToRow('event-2500', {align: 'center'});
 
 Assign `columns`, `rows`, and `rowKey` as properties. Build columns with the curried `column<Row>()` helper. A
 column defines its `id`, `label`, `accessor`, and optional `sortable`, `kind`, alignment, `width`, `sticky`, and
-`nowrap`. Built-in kinds are `text`, `number`, `badge`, and non-interactive `boolean`. Replace `rows` with a new array
-reference when data changes. Complex values (`columns`, `rows`, `rowKey`, `selected`, `sort`, `hiddenColumns`,
+`nowrap`. Built-in kinds are `text`, `number`, `badge`, and non-interactive `boolean`. A `badge` cell uses caption text
+with a tone-colored dot and no box; `neutral` uses a gray dot. Replace `rows` with a new array reference when data
+changes. Complex values (`columns`, `rows`, `rowKey`, `selected`, `sort`, `hiddenColumns`,
 `rowLabel`, and `labels`) are property-only. Boolean attributes include `reorderable` and `reorder-buttons`.
 String and enum attributes are `row-key` (string form only), `sort-mode`, `empty-label`, `caption`,
 `column-menu-panel-class`, `layout`, `min-width`, `sticky-header`, and `activate-on` (`none` or `row`, default

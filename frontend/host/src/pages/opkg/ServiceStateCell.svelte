@@ -8,12 +8,12 @@ type Props = {row: ServiceRow};
 let {row}: Props = $props();
 
 const TONE: Record<ServiceState, string> = {
-  running: 'badge-running',
-  stopped: 'badge-stopped',
-  unknown: 'badge-unknown',
+  running: 'mndw-badge--success',
+  stopped: 'mndw-badge--warning',
+  unknown: '',
 };
 
-const toneClass = $derived.by(() => TONE[row.service.state] ?? 'badge-unknown');
+const toneClass = $derived.by(() => TONE[row.service.state] ?? '');
 const label = $derived.by(() =>
   row.rowError
     ? hostT('services.probe-failed')
@@ -21,15 +21,11 @@ const label = $derived.by(() =>
 );
 </script>
 
-<span class="badge {toneClass}">{label}</span>
+<span class="mndw-badge {toneClass}">{label}</span>
 {#if row.service.pid !== undefined}
   <small class="pid">{hostT('services.pid', {pid: row.service.pid})}</small>
 {/if}
 
 <style>
-.badge { display: inline-block; padding: 0.125rem 0.5rem; border-radius: 0.625rem; font: var(--mndw-type-caption); }
-.badge-running { color: var(--mndw-success); }
-.badge-stopped { color: var(--mndw-warning); }
-.badge-unknown { color: var(--mndw-text-subtle); }
 .pid { display: block; color: var(--mndw-text-subtle); }
 </style>

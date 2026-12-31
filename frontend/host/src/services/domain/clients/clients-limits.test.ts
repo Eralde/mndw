@@ -1,12 +1,7 @@
 import type {ClientSpeedLimit, ClientSpeedLimitChange} from '@mndw/sdk';
 import {describe, expect, it} from 'vitest';
 import {parseHostAccessRows} from './clients-access.js';
-import {
-  buildSpeedLimitQueries,
-  limitOfShapeRows,
-  parseShapeRows,
-  resolveSpeedLimit,
-} from './clients-limits.js';
+import {buildSpeedLimitQueries, limitOfShapeRows, parseShapeRows, resolveSpeedLimit} from './clients-limits.js';
 import limits from './fixtures/access/show-device-list-limits.json';
 import shapeRows from './fixtures/access/show-rc-ip-traffic-shape-host.json';
 import oldFirmware from './fixtures/show-ip-hotspot.KN-4310.sanitized.json';

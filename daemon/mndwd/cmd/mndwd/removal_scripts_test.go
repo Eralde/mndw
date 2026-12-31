@@ -114,12 +114,12 @@ func (d *cleanupDevice) save(t *testing.T) {
 	}
 }
 
-func (d *cleanupDevice) run(ctx context.Context, limits backend.RemoveCommandConfig) (stdout, stderr string, err error) {
+func (d *cleanupDevice) run(ctx context.Context, limits backend.RemoveCommandConfig) (stdout string, err error) {
 	var out, errOut bytes.Buffer
 
 	err = runRemovalScripts(ctx, d.cfg, limits, &out, &errOut)
 
-	return out.String(), errOut.String(), err
+	return out.String(), err
 }
 
 func (d *cleanupDevice) list(t *testing.T) string {
@@ -185,7 +185,7 @@ func TestRemovalScriptsRunTheApprovedUserPluginsWithAScriptInOrder(t *testing.T)
 		t.Fatalf("listed = %q, want %q", got, want)
 	}
 
-	stdout, _, err := device.run(context.Background(), fastLimits)
+	stdout, err := device.run(context.Background(), fastLimits)
 	if err != nil {
 		t.Fatalf("runRemovalScripts: %v", err)
 	}
@@ -207,7 +207,7 @@ func TestRemovalScriptOfAPluginWhoseDeleteStoppedEarlyStillRuns(t *testing.T) {
 		t.Fatalf("listed = %q, want %q", got, want)
 	}
 
-	if stdout, _, err := device.run(context.Background(), fastLimits); err != nil || stdout != "alpha done\n" {
+	if stdout, err := device.run(context.Background(), fastLimits); err != nil || stdout != "alpha done\n" {
 		t.Fatalf("run = %q, %v, want alpha done", stdout, err)
 	}
 }
@@ -231,7 +231,7 @@ func TestRemovalScriptComesFromTheInstalledVersionFolder(t *testing.T) {
 
 	device.save(t)
 
-	if _, _, err := device.run(context.Background(), fastLimits); err != nil {
+	if _, err := device.run(context.Background(), fastLimits); err != nil {
 		t.Fatal(err)
 	}
 
@@ -251,7 +251,7 @@ func TestRemovalScriptRunsOnceAndItsMarkIsOnDiskBeforeItStarts(t *testing.T) {
 	device.add(t, cleanupPlugin{name: "gamma", script: "/bin/sleep 30"})
 	device.save(t)
 
-	stdout, _, err := device.run(context.Background(), backend.RemoveCommandConfig{
+	stdout, err := device.run(context.Background(), backend.RemoveCommandConfig{
 		Timeout: 100 * time.Millisecond, KillGrace: 50 * time.Millisecond, ReapTimeout: time.Second, OutputWaitDelay: 50 * time.Millisecond,
 	})
 	if err != nil {
@@ -276,7 +276,7 @@ func TestRemovalScriptRunsOnceAndItsMarkIsOnDiskBeforeItStarts(t *testing.T) {
 		t.Fatalf("listed after the run = %q, want nothing", listed)
 	}
 
-	stdout, _, err = device.run(context.Background(), fastLimits)
+	stdout, err = device.run(context.Background(), fastLimits)
 	if err != nil || stdout != "" || device.ranNames(t) != "started-on-disk" {
 		t.Fatalf("second run: stdout %q, err %v, ran %q; want nothing to run", stdout, err, device.ranNames(t))
 	}
@@ -290,7 +290,7 @@ func TestRemovalScriptOfAPluginWithoutItsFolderFailsAndTheRunGoesOn(t *testing.T
 		t.Fatal(err)
 	}
 
-	stdout, _, err := device.run(context.Background(), fastLimits)
+	stdout, err := device.run(context.Background(), fastLimits)
 	if err != nil || stdout != "alpha failed\nbeta done\n" {
 		t.Fatalf("results = %q, err %v, want alpha failed then beta done", stdout, err)
 	}
@@ -323,7 +323,7 @@ func TestRemovalScriptRepairsAnUnfinishedUpdateFirst(t *testing.T) {
 
 	device.save(t)
 
-	stdout, _, err := device.run(context.Background(), fastLimits)
+	stdout, err := device.run(context.Background(), fastLimits)
 	if err != nil || stdout != "alpha done\n" {
 		t.Fatalf("results = %q, err %v, want alpha done", stdout, err)
 	}
@@ -343,7 +343,7 @@ func TestRemovalScriptsLeaveTheDataDirectoryAloneWhenThereIsNothingSafeToRun(t *
 			t.Fatal(err)
 		}
 
-		if stdout, _, err := device.run(context.Background(), fastLimits); err != nil || stdout != "" {
+		if stdout, err := device.run(context.Background(), fastLimits); err != nil || stdout != "" {
 			t.Fatalf("run = %q, %v; want nothing", stdout, err)
 		}
 
@@ -355,7 +355,7 @@ func TestRemovalScriptsLeaveTheDataDirectoryAloneWhenThereIsNothingSafeToRun(t *
 	t.Run("no plugin with a script", func(t *testing.T) {
 		device := newCleanupDevice(t, cleanupPlugin{name: "alpha", mark: "done"})
 
-		if _, _, err := device.run(context.Background(), fastLimits); err != nil {
+		if _, err := device.run(context.Background(), fastLimits); err != nil {
 			t.Fatal(err)
 		}
 
@@ -382,7 +382,7 @@ func TestRemovalScriptsLeaveTheDataDirectoryAloneWhenThereIsNothingSafeToRun(t *
 				t.Fatal(err)
 			}
 
-			_, _, err := device.run(context.Background(), fastLimits)
+			_, err := device.run(context.Background(), fastLimits)
 			if err == nil || device.ranNames(t) != "" {
 				t.Fatalf("run err = %v, ran %q; want a refusal and no script", err, device.ranNames(t))
 			}
@@ -408,7 +408,7 @@ func TestRemovalScriptsNeedTheDataDirectoryToThemselves(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, _, runErr := device.run(context.Background(), fastLimits)
+	_, runErr := device.run(context.Background(), fastLimits)
 
 	if runErr == nil || !strings.Contains(runErr.Error(), "another mndwd or mndw-cleanup is using the data directory") {
 		t.Fatalf("run while the lock is held: %v, want the plain refusal", runErr)
@@ -437,7 +437,7 @@ func TestRemovalScriptsNeedTheDataDirectoryToThemselves(t *testing.T) {
 
 	release()
 
-	if stdout, _, err := device.run(context.Background(), fastLimits); err != nil || stdout != "alpha done\n" {
+	if stdout, err := device.run(context.Background(), fastLimits); err != nil || stdout != "alpha done\n" {
 		t.Fatalf("run after the lock is released: %q, %v", stdout, err)
 	}
 }
@@ -460,7 +460,7 @@ func TestRemovalScriptsStoppedByASignalLeaveTheRestForTheNextRun(t *testing.T) {
 		cancel()
 	}()
 
-	stdout, _, err := device.run(ctx, backend.RemoveCommandConfig{
+	stdout, err := device.run(ctx, backend.RemoveCommandConfig{
 		Timeout: 20 * time.Second, KillGrace: 50 * time.Millisecond, ReapTimeout: time.Second, OutputWaitDelay: 50 * time.Millisecond,
 	})
 	if err == nil || !strings.Contains(err.Error(), "interrupted") {
@@ -471,7 +471,7 @@ func TestRemovalScriptsStoppedByASignalLeaveTheRestForTheNextRun(t *testing.T) {
 		t.Fatalf("results = %q, mark of gamma = %q; want alpha done, beta failed and gamma untouched", stdout, device.mark(t, "gamma"))
 	}
 
-	stdout, _, err = device.run(context.Background(), fastLimits)
+	stdout, err = device.run(context.Background(), fastLimits)
 	if err != nil || stdout != "gamma done\n" || device.ranNames(t) != "alpha gamma" {
 		t.Fatalf("second run: %q, %v, ran %q; want only gamma", stdout, err, device.ranNames(t))
 	}
@@ -608,7 +608,7 @@ func TestRemovalScriptGetsTheFoldersOfADelete(t *testing.T) {
 	device.add(t, cleanupPlugin{name: "alpha", script: `printf '%s\n' "$MNDW_PLUGIN_DIR" "$MNDW_PLUGIN_DATA_DIR" "$MNDW_PLUGIN_RUNTIME_DIR" > ` + seen})
 	device.save(t)
 
-	if _, _, err := device.run(context.Background(), fastLimits); err != nil {
+	if _, err := device.run(context.Background(), fastLimits); err != nil {
 		t.Fatal(err)
 	}
 
@@ -680,7 +680,7 @@ func TestRemovalScriptsAreRefusedWhileTheDaemonServes(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	if _, _, err := device.run(context.Background(), fastLimits); !errors.Is(err, errDataDirBusy) {
+	if _, err := device.run(context.Background(), fastLimits); !errors.Is(err, errDataDirBusy) {
 		t.Fatalf("run while the daemon serves: %v, want the data directory to be busy", err)
 	}
 
@@ -690,7 +690,7 @@ func TestRemovalScriptsAreRefusedWhileTheDaemonServes(t *testing.T) {
 
 	_ = command.Wait()
 
-	if stdout, _, err := device.run(context.Background(), fastLimits); err != nil || stdout != "alpha done\n" {
+	if stdout, err := device.run(context.Background(), fastLimits); err != nil || stdout != "alpha done\n" {
 		t.Fatalf("run after the daemon ended: %q, %v", stdout, err)
 	}
 }
@@ -707,7 +707,7 @@ func TestRemovalScriptsHoldTheLockWhileAScriptRuns(t *testing.T) {
 	done := make(chan error, 1)
 
 	go func() {
-		_, _, err := device.run(context.Background(), backend.RemoveCommandConfig{
+		_, err := device.run(context.Background(), backend.RemoveCommandConfig{
 			Timeout: 20 * time.Second, KillGrace: 50 * time.Millisecond, ReapTimeout: time.Second, OutputWaitDelay: 50 * time.Millisecond,
 		})
 		done <- err
@@ -721,12 +721,12 @@ func TestRemovalScriptsHoldTheLockWhileAScriptRuns(t *testing.T) {
 		t.Fatalf("lock while a script runs: %v, want the data directory to be busy", err)
 	}
 
-	if err := os.WriteFile(finish, nil, 0o600); err != nil {
-		t.Fatal(err)
+	if writeErr := os.WriteFile(finish, nil, 0o600); writeErr != nil {
+		t.Fatal(writeErr)
 	}
 
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	if runErr := <-done; runErr != nil {
+		t.Fatal(runErr)
 	}
 
 	release, err := lockDataDir(device.cfg.DataDir, lockForRun)
@@ -742,7 +742,7 @@ func TestRemovalScriptsHoldTheLockWhileAScriptRuns(t *testing.T) {
 func TestRemovalScriptsWithNothingToRunStillNoticeABusyDataDirectory(t *testing.T) {
 	device := newCleanupDevice(t, cleanupPlugin{name: "alpha", mark: "done"})
 
-	if _, _, err := device.run(context.Background(), fastLimits); err != nil {
+	if _, err := device.run(context.Background(), fastLimits); err != nil {
 		t.Fatalf("run with nothing to run and no lock file: %v", err)
 	}
 
@@ -757,7 +757,7 @@ func TestRemovalScriptsWithNothingToRunStillNoticeABusyDataDirectory(t *testing.
 
 	defer release()
 
-	_, _, err = device.run(context.Background(), fastLimits)
+	_, err = device.run(context.Background(), fastLimits)
 
 	if !errors.Is(err, errDataDirBusy) {
 		t.Fatalf("run with nothing to run while the directory is in use: %v, want it busy", err)

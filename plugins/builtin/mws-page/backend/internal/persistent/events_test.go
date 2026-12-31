@@ -3,6 +3,7 @@ package persistent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -629,7 +630,7 @@ func TestRunPauseLeavesRequestInFlightAndIgnoresItsAnswer(t *testing.T) {
 
 		result := <-telemetryDone
 
-		if result[0] != errPollTargetPaused || result[1] != errPollTargetPaused {
+		if !errors.Is(result[0], errPollTargetPaused) || !errors.Is(result[1], errPollTargetPaused) {
 			t.Fatalf("telemetry request errors after pause = %#v, want both paused", result)
 		}
 

@@ -57,7 +57,7 @@ var wanSeries = manifest.HistorySeries{
 	Fields: []manifest.HistoryField{{Name: "up", Unit: "ratio"}},
 }
 
-func newDeleteHarness(t *testing.T, failing ...string) (*Service, *recordingStore, string) {
+func newDeleteHarness(t *testing.T, failing ...string) (*Service, *recordingStore) {
 	t.Helper()
 
 	// A short path: the history socket lives below it and unix socket paths are limited.
@@ -84,7 +84,7 @@ func newDeleteHarness(t *testing.T, failing ...string) (*Service, *recordingStor
 		recording.failDelete[pluginID] = true
 	}
 
-	return service, recording, pendingPath
+	return service, recording
 }
 
 func TestAnUndeletableFolderDoesNotStopTheHistoryOfOtherPlugins(t *testing.T) {
@@ -202,7 +202,7 @@ func TestRemovePluginSaysWhetherThisPluginsHistoryIsKept(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			ctx := context.Background()
-			service, recording, _ := newDeleteHarness(t)
+			service, recording := newDeleteHarness(t)
 
 			if test.withSeries {
 				if err := service.ConfigurePlugin(ctx, test.plugin, []manifest.HistorySeries{wanSeries}, true); err != nil {
@@ -233,7 +233,7 @@ func TestRemovePluginSaysWhetherThisPluginsHistoryIsKept(t *testing.T) {
 
 func TestRemovePluginKeepingTheHistoryIsNotKept(t *testing.T) {
 	ctx := context.Background()
-	service, _, _ := newDeleteHarness(t)
+	service, _ := newDeleteHarness(t)
 
 	if err := service.ConfigurePlugin(ctx, "plug", []manifest.HistorySeries{wanSeries}, true); err != nil {
 		t.Fatal(err)

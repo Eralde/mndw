@@ -329,16 +329,16 @@ func historyServiceCode(status int, code string) Code {
 		return CodeInternal
 	}
 
-	switch {
-	case status == http.StatusBadRequest:
+	switch status {
+	case http.StatusBadRequest:
 		return CodeBadRequest
-	case status == http.StatusNotFound:
+	case http.StatusNotFound:
 		return CodeNotFound
-	case status == http.StatusTooManyRequests:
+	case http.StatusTooManyRequests:
 		return CodeBusy
-	case status == http.StatusRequestEntityTooLarge || status == http.StatusInsufficientStorage:
+	case http.StatusRequestEntityTooLarge, http.StatusInsufficientStorage:
 		return CodeLimit
-	case status == http.StatusServiceUnavailable:
+	case http.StatusServiceUnavailable:
 		return CodeBusy
 	default:
 		return CodeInternal

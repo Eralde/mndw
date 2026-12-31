@@ -42,8 +42,8 @@ func NewHistory(_ string, series []manifest.HistorySeries, now func() time.Time)
 	ctx := context.Background()
 
 	const socketPluginID = "p"
-	if err := service.ConfigurePlugin(ctx, socketPluginID, series, true); err != nil {
-		return cleanup(err)
+	if configureErr := service.ConfigurePlugin(ctx, socketPluginID, series, true); configureErr != nil {
+		return cleanup(configureErr)
 	}
 
 	dataStore, err := store.Open(store.Config{

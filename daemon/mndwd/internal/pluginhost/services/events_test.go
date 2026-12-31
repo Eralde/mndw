@@ -53,15 +53,15 @@ func TestEventsSubscribePreservesEventJSON(t *testing.T) {
 			Topics []string `json:"topics"`
 		}
 
-		if err := json.Unmarshal(message, &request); err != nil || request.Type != "subscribe" ||
+		if decodeErr := json.Unmarshal(message, &request); decodeErr != nil || request.Type != "subscribe" ||
 			!reflect.DeepEqual(request.Topics, []string{"wan", "mws"}) {
-			t.Errorf("subscribe = %s, %v; want wan,mws", message, err)
+			t.Errorf("subscribe = %s, %v; want wan,mws", message, decodeErr)
 
 			return
 		}
 
-		if err := connection.Write(ctx, websocket.MessageText, []byte(`{"type":"hello","ringSize":1024}`)); err != nil {
-			t.Errorf("write hello: %v", err)
+		if writeErr := connection.Write(ctx, websocket.MessageText, []byte(`{"type":"hello","ringSize":1024}`)); writeErr != nil {
+			t.Errorf("write hello: %v", writeErr)
 
 			return
 		}
@@ -134,8 +134,8 @@ func TestEventsSubscribeForwardsAfterCursor(t *testing.T) {
 			return
 		}
 
-		if err := connection.Write(ctx, websocket.MessageText, []byte(`{"type":"hello","ringSize":1024}`)); err != nil {
-			t.Errorf("write hello: %v", err)
+		if writeErr := connection.Write(ctx, websocket.MessageText, []byte(`{"type":"hello","ringSize":1024}`)); writeErr != nil {
+			t.Errorf("write hello: %v", writeErr)
 
 			return
 		}
@@ -190,12 +190,12 @@ func TestEventsAllowsOnlyOneActiveSubscription(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, _, _, err := service.Subscribe(context.Background(), []string{"wan"}, ""); CodeOf(err) != CodeLimit {
-		t.Fatalf("second subscription = %v, want limit", err)
+	if _, _, _, secondErr := service.Subscribe(context.Background(), []string{"wan"}, ""); CodeOf(secondErr) != CodeLimit {
+		t.Fatalf("second subscription = %v, want limit", secondErr)
 	}
 
-	if err := first.Close(); err != nil {
-		t.Fatal(err)
+	if closeErr := first.Close(); closeErr != nil {
+		t.Fatal(closeErr)
 	}
 
 	second, _, _, err := service.Subscribe(context.Background(), []string{"wan"}, "")
@@ -224,12 +224,12 @@ func TestEventsPermanentRefusalFreesSubscriptionSlot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := first.Next(context.Background()); err == nil {
+	if _, nextErr := first.Next(context.Background()); nextErr == nil {
 		t.Fatal("permanently refused subscription returned no error")
 	}
 
-	if err := first.Close(); err != nil {
-		t.Fatal(err)
+	if closeErr := first.Close(); closeErr != nil {
+		t.Fatal(closeErr)
 	}
 
 	second, _, _, err := service.Subscribe(context.Background(), []string{"wan"}, "")

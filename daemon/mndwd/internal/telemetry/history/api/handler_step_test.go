@@ -110,7 +110,7 @@ func TestFormatStepAutoMatchesSharedCases(t *testing.T) {
 				t.Fatalf("open history store: %v", openErr)
 			}
 
-			defer dataStore.Close(context.Background())
+			defer func() { _ = dataStore.Close(context.Background()) }()
 
 			result, queryErr := dataStore.Query(context.Background(), "plug", "series", options)
 
@@ -195,7 +195,7 @@ func TestStoreAndResponseSizeChecksMatchKeyedQueryCases(t *testing.T) {
 				t.Fatalf("open history store: %v", openErr)
 			}
 
-			defer dataStore.Close(context.Background())
+			defer func() { _ = dataStore.Close(context.Background()) }()
 
 			if err := dataStore.SetClockAnchor(context.Background(), true, 0); err != nil {
 				t.Fatalf("anchor history clock: %v", err)
@@ -279,7 +279,7 @@ func TestStoreAndResponseExcludeRowsAtOrAfterTo(t *testing.T) {
 		t.Fatalf("open history store: %v", openErr)
 	}
 
-	defer dataStore.Close(context.Background())
+	defer func() { _ = dataStore.Close(context.Background()) }()
 
 	if err := dataStore.SetClockAnchor(context.Background(), true, 0); err != nil {
 		t.Fatalf("anchor history clock: %v", err)

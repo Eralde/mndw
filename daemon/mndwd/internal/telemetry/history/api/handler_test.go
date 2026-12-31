@@ -625,8 +625,8 @@ func TestHistoryLayoutChangeHidesOldSeriesUntilLayoutReturns(t *testing.T) {
 		t.Fatalf("wan series directory after layout update: %v, want retained layouts", statErr)
 	}
 
-	if _, err := os.Stat(filepath.Join(dataRoot, "traffic")); err != nil {
-		t.Fatalf("traffic series directory after wan layout update: %v", err)
+	if _, statErr := os.Stat(filepath.Join(dataRoot, "traffic")); statErr != nil {
+		t.Fatalf("traffic series directory after wan layout update: %v", statErr)
 	}
 
 	if configureErr := service.ConfigurePlugin(ctx, "plug", testSeries(), true); configureErr != nil {

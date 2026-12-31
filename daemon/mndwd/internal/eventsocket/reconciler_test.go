@@ -591,8 +591,8 @@ func TestReconcilerRetriesAfterSocketStartFailure(t *testing.T) {
 		t.Fatalf("blocking socket was replaced after failed reconcile, error = %v", err)
 	}
 
-	if err := blocker.Close(); err != nil {
-		t.Fatalf("close blocking socket: %v", err)
+	if closeErr := blocker.Close(); closeErr != nil {
+		t.Fatalf("close blocking socket: %v", closeErr)
 	}
 
 	reconciler.Reconcile([]*registry.Plugin{plugin})
@@ -636,18 +636,18 @@ func TestReconcilerLeavesRegularFileAtSocketPath(t *testing.T) {
 		t.Fatalf("regular file after reconcile = %q, error = %v; want unchanged contents", data, err)
 	}
 
-	if err := os.Remove(path); err != nil {
-		t.Fatalf("remove blocked regular file: %v", err)
+	if removeErr := os.Remove(path); removeErr != nil {
+		t.Fatalf("remove blocked regular file: %v", removeErr)
 	}
 
 	reconciler.Reconcile([]*registry.Plugin{plugin})
 
-	if err := os.Remove(path); err != nil {
-		t.Fatalf("remove owned socket before replacement: %v", err)
+	if removeErr := os.Remove(path); removeErr != nil {
+		t.Fatalf("remove owned socket before replacement: %v", removeErr)
 	}
 
-	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
-		t.Fatalf("replace lost socket with a regular file: %v", err)
+	if writeErr := os.WriteFile(path, []byte(contents), 0o600); writeErr != nil {
+		t.Fatalf("replace lost socket with a regular file: %v", writeErr)
 	}
 
 	reconciler.Reconcile(nil)
@@ -657,14 +657,14 @@ func TestReconcilerLeavesRegularFileAtSocketPath(t *testing.T) {
 		t.Fatalf("regular file after server close = %q, error = %v; want unchanged contents", data, err)
 	}
 
-	if err := os.Remove(path); err != nil {
-		t.Fatalf("remove regular file before reopening: %v", err)
+	if removeErr := os.Remove(path); removeErr != nil {
+		t.Fatalf("remove regular file before reopening: %v", removeErr)
 	}
 
 	reconciler.Reconcile([]*registry.Plugin{plugin})
 
-	if err := os.Remove(path); err != nil {
-		t.Fatalf("remove owned socket before foreign socket: %v", err)
+	if removeErr := os.Remove(path); removeErr != nil {
+		t.Fatalf("remove owned socket before foreign socket: %v", removeErr)
 	}
 
 	foreign, err := net.Listen("unix", path)
@@ -672,7 +672,7 @@ func TestReconcilerLeavesRegularFileAtSocketPath(t *testing.T) {
 		t.Fatalf("bind foreign socket: %v", err)
 	}
 
-	defer foreign.Close()
+	defer func() { _ = foreign.Close() }()
 
 	reconciler.Reconcile(nil)
 

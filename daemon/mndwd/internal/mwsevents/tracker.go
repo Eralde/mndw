@@ -213,7 +213,7 @@ func (t *Tracker) ApplyLogRead(signal LogReadSignal) TrackerOutput {
 		node.failures++
 
 		if node.failures >= 2 {
-			node.unreachable(node.firstFailure, node.failureSeen, now)
+			node.unreachable(node.firstFailure, node.failureSeen)
 		}
 	})
 }
@@ -268,7 +268,7 @@ func (t *Tracker) applySession(node *trackedNode, signal SessionSignal, at, now 
 		// The member list that ended this session may also be the first one without the node.
 		node.sessionLoss.deadline = now.Add(trackerSessionDelay)
 
-		node.unreachable(at, now, now)
+		node.unreachable(at, now)
 	case "restart":
 		node.expire(now, output)
 		node.suspect(at, now, nil)
@@ -430,7 +430,7 @@ func (n *trackedNode) suspect(at, now time.Time, leave *BackhaulSignal) {
 	n.loss.lastLeave = at
 }
 
-func (n *trackedNode) unreachable(since, firstSeen, now time.Time) {
+func (n *trackedNode) unreachable(since, firstSeen time.Time) {
 	if n.loss == nil {
 		n.suspect(since, firstSeen, nil)
 	}

@@ -142,14 +142,14 @@ func TestPluginNoticeWorstCaseWithAllMndwTranslationsFitsPayloadLimit(t *testing
 
 	var event Event
 
-	if err := json.Unmarshal(raw, &event); err != nil {
-		t.Fatal(err)
+	if eventErr := json.Unmarshal(raw, &event); eventErr != nil {
+		t.Fatal(eventErr)
 	}
 
 	var payload PluginNoticePayload
 
-	if err := json.Unmarshal(event.Payload, &payload); err != nil {
-		t.Fatal(err)
+	if payloadErr := json.Unmarshal(event.Payload, &payload); payloadErr != nil {
+		t.Fatal(payloadErr)
 	}
 
 	encoded, err := json.Marshal(payload)

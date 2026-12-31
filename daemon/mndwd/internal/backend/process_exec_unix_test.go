@@ -365,7 +365,8 @@ func TestExecRunnerHeldOutput(t *testing.T) {
 					killExecOutputHolder(pidFile)
 
 					select {
-					case <-result:
+					case resultErr := <-result:
+						_ = resultErr
 					case <-time.After(time.Second):
 					}
 

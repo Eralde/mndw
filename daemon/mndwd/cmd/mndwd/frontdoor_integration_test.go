@@ -131,7 +131,7 @@ func TestFrontDoorAssembly(t *testing.T) {
 			t.Fatalf("GET %s: %v", target, getErr)
 		}
 
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		body, _ := io.ReadAll(response.Body)
 
@@ -213,7 +213,7 @@ func TestFrontDoorAssembly(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		body, _ := io.ReadAll(response.Body)
 
@@ -496,7 +496,7 @@ func assembleFrontDoor(t *testing.T, seed func(cfg Config, store *state.Store)) 
 			t.Fatalf("%s %s: %v", method, path, doErr)
 		}
 
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 
 		answer, _ := io.ReadAll(response.Body)
 

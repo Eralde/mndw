@@ -58,7 +58,7 @@ func ReadFile(dir, localePath string, maxBytes int) ([]byte, error) {
 		return nil, err
 	}
 
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 
 	name, err := relativeName(localePath)
 	if err != nil {
@@ -75,7 +75,7 @@ func HasRegularFile(dir, localePath string) bool {
 		return false
 	}
 
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 
 	name, err := relativeName(localePath)
 	if err != nil {
@@ -146,7 +146,7 @@ func readCatalog(root *os.Root, name string, maxBytes int) ([]byte, error) {
 		return nil, err
 	}
 
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	var reader io.Reader = file
 	var gzipReader *gzip.Reader
@@ -157,7 +157,7 @@ func readCatalog(root *os.Root, name string, maxBytes int) ([]byte, error) {
 			return nil, err
 		}
 
-		defer gzipReader.Close()
+		defer func() { _ = gzipReader.Close() }()
 
 		reader = gzipReader
 	}

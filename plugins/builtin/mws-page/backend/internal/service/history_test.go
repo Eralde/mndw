@@ -257,7 +257,7 @@ func TestParentHistoryIsOkThroughTheRealClientWhoseTargetListHasNoController(t *
 // serveHistorySocket answers like the daemon's session socket: the target list holds one extender, a request to the
 // controller gets the member list.
 func serveHistorySocket(connection net.Conn) {
-	defer connection.Close()
+	defer func() { _ = connection.Close() }()
 
 	reader := rcisock.NewReader[rcisock.RequestFrame](connection, 64<<10)
 

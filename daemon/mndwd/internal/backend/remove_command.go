@@ -218,7 +218,8 @@ func endRemoveCommand(process *execProcess, exited <-chan error, config RemoveCo
 	defer grace.Stop()
 
 	select {
-	case <-exited:
+	case waitErr := <-exited:
+		_ = waitErr // How the process ended does not matter here, only that it did.
 		// The leader is gone. Members of its group that ignored TERM are killed by the sweep of its session.
 		return
 	case <-grace.C:
@@ -231,7 +232,8 @@ func endRemoveCommand(process *execProcess, exited <-chan error, config RemoveCo
 	defer reap.Stop()
 
 	select {
-	case <-exited:
+	case waitErr := <-exited:
+		_ = waitErr // How the process ended does not matter here, only that it did.
 	case <-reap.C:
 	}
 }

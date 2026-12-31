@@ -310,8 +310,8 @@ func TestEmptyUnitRoundTripsAndUnwritableSeriesDoesNotTakeStoreDown(t *testing.T
 		t.Fatalf("status after unwritable series = %+v, want available with one dropped sample", status)
 	}
 
-	if err := store.Close(context.Background()); err != nil {
-		t.Fatalf("Close() error = %v", err)
+	if closeErr := store.Close(context.Background()); closeErr != nil {
+		t.Fatalf("Close() error = %v", closeErr)
 	}
 
 	store = openTestStore(t, config)
@@ -660,7 +660,7 @@ func TestLastUsesNewestSegmentTimeWithOutOfOrderRowsAndNull(t *testing.T) {
 		},
 	}
 
-	writeGaugeTestSegment(t, config.Dir, "probe", "health", declarationLayoutID(t, gaugeDeclaration("probe")), agg.Tier0, segmentStartMs,
+	writeGaugeTestSegment(t, config.Dir, "probe", declarationLayoutID(t, gaugeDeclaration("probe")), agg.Tier0, segmentStartMs,
 		[]segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}},
 		segment.Block{Rows: rows},
 	)
@@ -690,7 +690,7 @@ func TestLastSameBucketLaterSegmentAndPendingPartsWin(t *testing.T) {
 	config := testConfig(t, clock, &offset, gaugeDeclaration("probe"))
 	segmentStartMs := segmentStart(agg.Tier0, baseMs)
 
-	writeGaugeTestSegment(t, config.Dir, "probe", "health", declarationLayoutID(t, gaugeDeclaration("probe")), agg.Tier0, segmentStartMs,
+	writeGaugeTestSegment(t, config.Dir, "probe", declarationLayoutID(t, gaugeDeclaration("probe")), agg.Tier0, segmentStartMs,
 		[]segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}},
 		segment.Block{Rows: []segment.Row{{
 			Seconds: uint32((baseMs - segmentStartMs) / 1000),
@@ -2800,7 +2800,7 @@ func TestOpenRepairReadsOnlyLowerTierAfterNewestUpperRow(t *testing.T) {
 
 	upperStart := segmentStart(agg.Tier2, now-2*time.Hour.Milliseconds())
 
-	writeGaugeTestSegment(t, config.Dir, "probe", "health", declarationLayoutID(t, declaration), agg.Tier2, upperStart,
+	writeGaugeTestSegment(t, config.Dir, "probe", declarationLayoutID(t, declaration), agg.Tier2, upperStart,
 		[]segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}}, segment.Block{Rows: []segment.Row{{
 			Seconds: uint32((agg.BucketStart(now-2*time.Hour.Milliseconds(), agg.Tier2.StepMs()) - upperStart) / 1000),
 			Gauge:   []segment.GaugeValue{{Average: 1, Minimum: 1, Maximum: 1, Last: 1, Count: 1}, {Average: 2, Minimum: 2, Maximum: 2, Last: 2, Count: 1}},
@@ -3256,7 +3256,7 @@ func TestRollbackRetainsOldLayoutUnderSpacePressureBeforeGrace(t *testing.T) {
 	oldStart := segmentStart(agg.Tier0, oldTime)
 	oldRowTime := agg.BucketStart(oldTime, agg.Step1m)
 	fields := []segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}}
-	oldPath := writeGaugeTestSegment(t, config.Dir, "probe", "health", declarationLayoutID(t, oldProbe), agg.Tier0, oldStart,
+	oldPath := writeGaugeTestSegment(t, config.Dir, "probe", declarationLayoutID(t, oldProbe), agg.Tier0, oldStart,
 		fields, segment.Block{Rows: []segment.Row{{
 			Seconds: uint32((oldRowTime - oldStart) / 1000),
 			Gauge:   []segment.GaugeValue{{Average: 1, Minimum: 1, Maximum: 1, Last: 1, Count: 1}, {Average: 10, Minimum: 10, Maximum: 10, Last: 10, Count: 1}},
@@ -3264,7 +3264,7 @@ func TestRollbackRetainsOldLayoutUnderSpacePressureBeforeGrace(t *testing.T) {
 	ordinaryTime := baseMs - 16*time.Hour.Milliseconds()
 	ordinaryStart := segmentStart(agg.Tier0, ordinaryTime)
 	ordinaryRowTime := agg.BucketStart(ordinaryTime, agg.Step1m)
-	ordinaryPath := writeGaugeTestSegment(t, config.Dir, "other", "health", declarationLayoutID(t, other), agg.Tier0, ordinaryStart,
+	ordinaryPath := writeGaugeTestSegment(t, config.Dir, "other", declarationLayoutID(t, other), agg.Tier0, ordinaryStart,
 		fields, segment.Block{Rows: []segment.Row{{
 			Seconds: uint32((ordinaryRowTime - ordinaryStart) / 1000),
 			Gauge:   []segment.GaugeValue{{Average: 2, Minimum: 2, Maximum: 2, Last: 2, Count: 1}, {Average: 20, Minimum: 20, Maximum: 20, Last: 20, Count: 1}},
@@ -3331,9 +3331,9 @@ func TestLayoutChangeWriteFailureDoesNotAgeOldLayout(t *testing.T) {
 	}
 	dataStore := openTestStore(t, config)
 	fields := []segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}}
-	oldPath := writeGaugeTestSegment(t, config.Dir, "probe", "health", declarationLayoutID(t, old), agg.Tier0,
+	oldPath := writeGaugeTestSegment(t, config.Dir, "probe", declarationLayoutID(t, old), agg.Tier0,
 		segmentStart(agg.Tier0, baseMs-8*time.Hour.Milliseconds()), fields)
-	otherPath := writeGaugeTestSegment(t, config.Dir, "other", "health", declarationLayoutID(t, other), agg.Tier0,
+	otherPath := writeGaugeTestSegment(t, config.Dir, "other", declarationLayoutID(t, other), agg.Tier0,
 		segmentStart(agg.Tier0, baseMs-16*time.Hour.Milliseconds()), fields)
 	next := old
 	next.Series.Step = "5m"
@@ -3396,9 +3396,9 @@ func TestUndeclaredSeriesUsesOrdinaryEvictionRank(t *testing.T) {
 	}
 	fields := []segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}}
 	undeclared := gaugeDeclaration("probe")
-	undeclaredPath := writeGaugeTestSegment(t, config.Dir, "probe", "health", declarationLayoutID(t, undeclared), agg.Tier2,
+	undeclaredPath := writeGaugeTestSegment(t, config.Dir, "probe", declarationLayoutID(t, undeclared), agg.Tier2,
 		segmentStart(agg.Tier2, baseMs), fields)
-	ordinaryPath := writeGaugeTestSegment(t, config.Dir, "other", "health", declarationLayoutID(t, other), agg.Tier0,
+	ordinaryPath := writeGaugeTestSegment(t, config.Dir, "other", declarationLayoutID(t, other), agg.Tier0,
 		segmentStart(agg.Tier0, baseMs-20*time.Hour.Milliseconds()), fields)
 	dataStore := openTestStore(t, config)
 
@@ -3458,7 +3458,7 @@ func TestHiddenLayoutOnOpenEvictsBeforeDeclaredLayout(t *testing.T) {
 			tier agg.Tier
 			back time.Duration
 		}{{agg.Tier0, 0}, {agg.Tier0, 8 * time.Hour}, {agg.Tier1, 48 * time.Hour}, {agg.Tier2, 21 * 24 * time.Hour}, {agg.Tier2, 0}} {
-			path := writeGaugeTestSegment(t, config.Dir, "probe", "health", declarationLayoutID(t, declaration.value),
+			path := writeGaugeTestSegment(t, config.Dir, "probe", declarationLayoutID(t, declaration.value),
 				segmentCase.tier, segmentStart(segmentCase.tier, baseMs-segmentCase.back.Milliseconds()), fields)
 			files = append(files, layoutFile{path: path, hidden: declaration.hidden})
 		}
@@ -3505,9 +3505,9 @@ func TestExpiredHiddenLayoutFoldersAreRemoved(t *testing.T) {
 	oldID := declarationLayoutID(t, old)
 	fields := []segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}}
 
-	writeGaugeTestSegment(t, config.Dir, "probe", "health", oldID, agg.Tier0,
+	writeGaugeTestSegment(t, config.Dir, "probe", oldID, agg.Tier0,
 		segmentStart(agg.Tier0, baseMs-47*time.Hour.Milliseconds()), fields)
-	writeGaugeTestSegment(t, config.Dir, "probe", "health", oldID, agg.Tier1,
+	writeGaugeTestSegment(t, config.Dir, "probe", oldID, agg.Tier1,
 		segmentStart(agg.Tier1, baseMs-24*time.Hour.Milliseconds()), fields)
 
 	dataStore := openTestStore(t, config)
@@ -3607,7 +3607,7 @@ func TestWriterRefusesHeaderMismatchInsideLayoutFolder(t *testing.T) {
 	declaration := gaugeDeclaration("probe")
 	config := testConfig(t, clock, &offset, declaration)
 	dataStore := openTestStore(t, config)
-	path := writeGaugeTestSegment(t, config.Dir, "probe", "health", declarationLayoutID(t, declaration), agg.Tier0,
+	path := writeGaugeTestSegment(t, config.Dir, "probe", declarationLayoutID(t, declaration), agg.Tier0,
 		segmentStart(agg.Tier0, baseMs), []segment.Field{{Name: "up", Unit: "ratio"}})
 
 	_, err := dataStore.call(context.Background(), func(state *storeState) (any, error) {
@@ -3992,7 +3992,7 @@ func seedGaugeSegment(t testing.TB, root, pluginID, seriesID string, tier agg.Ti
 
 func writeGaugeTestSegment(
 	t testing.TB,
-	root, pluginID, seriesID string,
+	root, pluginID string,
 	layoutID string,
 	tier agg.Tier,
 	segmentStartMs int64,
@@ -4014,7 +4014,7 @@ func writeGaugeTestSegment(
 		name = fmt.Sprintf("%04d%02d.seg", year, week)
 	}
 
-	path := filepath.Join(root, "history", pluginID, seriesID, layoutID, tierName(tier), name)
+	path := filepath.Join(root, "history", pluginID, "health", layoutID, tierName(tier), name)
 
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -4025,7 +4025,7 @@ func writeGaugeTestSegment(
 		StepSeconds:    uint32(tier.StepMs() / 1000),
 		SegmentStartMS: segmentStartMs,
 		PluginID:       pluginID,
-		SeriesID:       seriesID,
+		SeriesID:       "health",
 		Fields:         fields,
 	})
 	if err != nil {

@@ -282,8 +282,8 @@ func TestRetiredSeriesRemainQueryableAfterRestartAndLayoutReturns(t *testing.T) 
 		Fields: []manifest.HistoryField{{Name: "rx", Unit: "bytes"}},
 	}
 
-	if err := second.ConfigurePlugin(ctx, "plug", []manifest.HistorySeries{series[1], newWan}, false); err != nil {
-		t.Fatalf("redeclare retired series with a new layout: %v", err)
+	if configureErr := second.ConfigurePlugin(ctx, "plug", []manifest.HistorySeries{series[1], newWan}, false); configureErr != nil {
+		t.Fatalf("redeclare retired series with a new layout: %v", configureErr)
 	}
 
 	wanDirectory := filepath.Join(dataDir, "history", "plug", "wan")

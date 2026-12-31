@@ -78,7 +78,7 @@ func TestPluginRemovedKeepsItsManifestLabelAfterRecordDrop(t *testing.T) {
 
 	response := postName(t, srv, "/api/mgmt/delete", "hello")
 
-	defer response.Body.Close()
+	defer closeTestBody(t, response.Body)
 
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("delete status = %d, want 200", response.StatusCode)

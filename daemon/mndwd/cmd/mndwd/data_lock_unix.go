@@ -20,8 +20,8 @@ func lockDataDir(dir string, kind lockKind) (release func(), err error) {
 	if kind != lockIfPresent {
 		flags |= os.O_CREATE
 
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return nil, fmt.Errorf("create data directory: %w", err)
+		if mkdirErr := os.MkdirAll(dir, 0o755); mkdirErr != nil {
+			return nil, fmt.Errorf("create data directory: %w", mkdirErr)
 		}
 	}
 

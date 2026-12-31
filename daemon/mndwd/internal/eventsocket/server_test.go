@@ -183,7 +183,9 @@ func TestServerCapsOpenConnectionsPerPluginAndFreesClosedSlot(t *testing.T) {
 		t.Fatalf("ninth connection close = %#v, error %v; want 4100 SUBSCRIBER_LIMIT", closeErr, err)
 	}
 
-	connections[0].CloseNow()
+	if err := connections[0].CloseNow(); err != nil {
+		t.Fatalf("close first event socket connection: %v", err)
+	}
 	waitForEventSocketConnectionCount(t, server, maxConnectionsPerPlugin-1)
 
 	reopened, reopenedTransport := dialEventSocket(t, path)

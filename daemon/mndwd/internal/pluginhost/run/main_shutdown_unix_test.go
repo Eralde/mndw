@@ -243,12 +243,15 @@ func startTestHostProcessWithOptions(t *testing.T, dir, testFlag string, nilStdi
 			return
 		}
 
+		// Cleanup only needs to know the process ended.
 		select {
-		case <-process.wait:
+		case waitErr := <-process.wait:
+			_ = waitErr
 		default:
 			_ = process.cmd.Process.Kill()
 
-			<-process.wait
+			waitErr := <-process.wait
+			_ = waitErr
 		}
 	})
 
@@ -579,12 +582,15 @@ func startRemovalMainEntry(t *testing.T, dir string, args []string) *testHostPro
 			return
 		}
 
+		// Cleanup only needs to know the process ended.
 		select {
-		case <-process.wait:
+		case waitErr := <-process.wait:
+			_ = waitErr
 		default:
 			_ = process.cmd.Process.Kill()
 
-			<-process.wait
+			waitErr := <-process.wait
+			_ = waitErr
 		}
 	})
 

@@ -256,7 +256,7 @@ func TestEventsControlRouteThroughRunningHost(t *testing.T) {
 		t.Fatalf("GET test events control: %v", err)
 	}
 
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 
 	var got struct {
 		Subscriptions []json.RawMessage `json:"subscriptions"`
@@ -733,8 +733,8 @@ func writeTestHostHistoryManifest(t *testing.T, dir string, series []map[string]
 
 	var value map[string]any
 
-	if err := json.Unmarshal(data, &value); err != nil {
-		t.Fatal(err)
+	if decodeErr := json.Unmarshal(data, &value); decodeErr != nil {
+		t.Fatal(decodeErr)
 	}
 
 	value["history"] = map[string]any{"series": series}

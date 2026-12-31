@@ -3,6 +3,7 @@ package testhost
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -66,7 +67,7 @@ func TestEventsUsesRingClockResyncAndRequestControl(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := subscription.Next(context.Background()); err != io.EOF {
+	if _, err := subscription.Next(context.Background()); !errors.Is(err, io.EOF) {
 		t.Fatalf("closed event stream = %v, want EOF", err)
 	}
 
@@ -119,16 +120,16 @@ func TestClosedScenarioSubscriptionCanSubscribeAgainAndReceiveLaterEvents(t *tes
 
 	assertTestEvent(t, first, `{"reason":"started","type":"resync"}`)
 
-	if err := service.clock.Step(10 * time.Millisecond); err != nil {
-		t.Fatal(err)
+	if stepErr := service.clock.Step(10 * time.Millisecond); stepErr != nil {
+		t.Fatal(stepErr)
 	}
 
-	if _, err := first.Next(context.Background()); err != io.EOF {
-		t.Fatalf("closed scenario stream = %v, want EOF", err)
+	if _, nextErr := first.Next(context.Background()); !errors.Is(nextErr, io.EOF) {
+		t.Fatalf("closed scenario stream = %v, want EOF", nextErr)
 	}
 
-	if err := first.Close(); err != nil {
-		t.Fatal(err)
+	if closeErr := first.Close(); closeErr != nil {
+		t.Fatal(closeErr)
 	}
 
 	second, _, _, err := service.Subscribe(context.Background(), []string{"wan"}, "missing")
@@ -239,8 +240,8 @@ func TestEventScenarioRequiresEveryEventField(t *testing.T) {
 
 			path := filepath.Join(t.TempDir(), "scenario.json")
 
-			if err := os.WriteFile(path, encoded, 0o600); err != nil {
-				t.Fatal(err)
+			if writeErr := os.WriteFile(path, encoded, 0o600); writeErr != nil {
+				t.Fatal(writeErr)
 			}
 
 			_, err = NewEvents("sample", []string{"events:wan"}, path, NewClock())

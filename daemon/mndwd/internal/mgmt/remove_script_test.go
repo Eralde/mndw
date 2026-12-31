@@ -44,7 +44,7 @@ func installScriptPlugin(t *testing.T, srv *httptest.Server, runtime *lifecycleT
 
 	resp := upload(t, srv, removeScriptArchive(t, "1.0.0", "#!/bin/sh\n"))
 
-	resp.Body.Close()
+	closeTestBody(t, resp.Body)
 
 	if resp.StatusCode != http.StatusAccepted {
 		t.Fatalf("a plugin with only a removal script must wait for approval: upload status = %d", resp.StatusCode)
@@ -52,7 +52,7 @@ func installScriptPlugin(t *testing.T, srv *httptest.Server, runtime *lifecycleT
 
 	resp = postName(t, srv, "/api/mgmt/approve", "svc")
 
-	resp.Body.Close()
+	closeTestBody(t, resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("approve status = %d", resp.StatusCode)
@@ -304,7 +304,7 @@ func TestRemovalScriptRunsOnlyWhatTheStoredManifestDeclares(t *testing.T) {
 		srv, store, _, _ := newLifecycleHarness(t, runtime, nil)
 		runtime.store = store
 
-		upload(t, srv, removeScriptArchive(t, "1.0.0", "#!/bin/sh\n")).Body.Close()
+		closeTestBody(t, upload(t, srv, removeScriptArchive(t, "1.0.0", "#!/bin/sh\n")).Body)
 
 		answer := decodeDeleteAnswer(t, postDelete(t, srv, "svc", false), http.StatusOK)
 
@@ -425,12 +425,12 @@ func TestNothingButADeleteWithDataRunsTheRemovalScript(t *testing.T) {
 
 		manifest := strings.Replace(serviceBackendManifest, `"command": "backend/run.sh",`, `"command": "backend/run.sh", "removeCommand": "backend/remove.sh",`, 1)
 
-		upload(t, srv, makeZip(t, map[string]string{
+		closeTestBody(t, upload(t, srv, makeZip(t, map[string]string{
 			"manifest.json":     manifest,
 			"index.js":          "x",
 			"backend/run.sh":    "#!/bin/sh\n",
 			"backend/remove.sh": "#!/bin/sh\n",
-		})).Body.Close()
+		})).Body)
 		post(t, postName(t, srv, "/api/mgmt/approve", "svc"), http.StatusOK)
 		post(t, postName(t, srv, "/api/mgmt/restart", "svc"), http.StatusOK)
 
@@ -444,7 +444,7 @@ func TestNothingButADeleteWithDataRunsTheRemovalScript(t *testing.T) {
 		srv, store, _, _ := newLifecycleHarness(t, runtime, nil)
 		runtime.store = store
 
-		upload(t, srv, removeScriptArchive(t, "1.0.0", "#!/bin/sh\n")).Body.Close()
+		closeTestBody(t, upload(t, srv, removeScriptArchive(t, "1.0.0", "#!/bin/sh\n")).Body)
 		post(t, postName(t, srv, "/api/mgmt/deny", "svc"), http.StatusOK)
 
 		if len(runtime.removeCalls) != 0 {
@@ -457,7 +457,7 @@ func TestNothingButADeleteWithDataRunsTheRemovalScript(t *testing.T) {
 		srv, store, _, _ := newLifecycleHarness(t, runtime, nil)
 		runtime.store = store
 
-		upload(t, srv, removeScriptArchive(t, "1.0.0", "#!/bin/sh\n")).Body.Close()
+		closeTestBody(t, upload(t, srv, removeScriptArchive(t, "1.0.0", "#!/bin/sh\n")).Body)
 		decodeDeleteAnswer(t, postDelete(t, srv, "svc", false), http.StatusOK)
 
 		if len(runtime.removeCalls) != 0 {
@@ -469,7 +469,7 @@ func TestNothingButADeleteWithDataRunsTheRemovalScript(t *testing.T) {
 func post(t *testing.T, resp *http.Response, want int) {
 	t.Helper()
 
-	defer resp.Body.Close()
+	defer closeTestBody(t, resp.Body)
 
 	if resp.StatusCode != want {
 		body, _ := io.ReadAll(resp.Body)
@@ -492,7 +492,7 @@ func TestRemovalScriptNeedsApprovalAndIsMadeExecutable(t *testing.T) {
 		srv, store, _, _ := newLifecycleHarness(t, runtime, nil)
 		runtime.store = store
 
-		upload(t, srv, makeZip(t, map[string]string{"manifest.json": removeScriptManifest("1.0.0"), "index.js": "x"})).Body.Close()
+		closeTestBody(t, upload(t, srv, makeZip(t, map[string]string{"manifest.json": removeScriptManifest("1.0.0"), "index.js": "x"})).Body)
 		post(t, postName(t, srv, "/api/mgmt/approve", "svc"), http.StatusBadRequest)
 
 		if record, _ := store.Get("svc"); record.Approval == state.ApprovalApproved {
@@ -511,7 +511,7 @@ func TestRemovalScriptNeedsApprovalAndIsMadeExecutable(t *testing.T) {
 			"backend/remove.sh": elfHeader(2, 1, 183),
 		}))
 
-		defer resp.Body.Close()
+		defer closeTestBody(t, resp.Body)
 
 		if resp.StatusCode != http.StatusBadRequest {
 			t.Fatalf("status = %d, want 400", resp.StatusCode)
@@ -578,7 +578,7 @@ func TestStagedUpdateWithAnUnrunnableRemovalScriptIsRefused(t *testing.T) {
 		"backend/remove.sh": "#!\necho no interpreter\n",
 	}))
 
-	defer resp.Body.Close()
+	defer closeTestBody(t, resp.Body)
 
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", resp.StatusCode)
@@ -599,7 +599,7 @@ func TestDeleteStoppedWhileTheScriptRunsKeepsThePluginAndFinishesAtTheNextDelete
 
 	resp := postDelete(t, h.srv, "svc", false)
 
-	_ = resp.Body.Close()
+	closeTestBody(t, resp.Body)
 
 	if resp.StatusCode < 400 {
 		t.Fatalf("a delete that was stopped answered %d, want an error", resp.StatusCode)
@@ -640,7 +640,7 @@ func TestDeleteStoppedBeforeTheScriptStartsLeavesItsRunForTheNextDelete(t *testi
 
 	resp := postDelete(t, h.srv, "svc", false)
 
-	_ = resp.Body.Close()
+	closeTestBody(t, resp.Body)
 
 	if resp.StatusCode < 400 {
 		t.Fatalf("a delete that was stopped answered %d, want an error", resp.StatusCode)
@@ -669,7 +669,7 @@ func TestDeleteStoppedBeforeTheScriptStartsLeavesItsRunForTheNextDelete(t *testi
 func refusedUpload(t *testing.T, resp *http.Response) (code, message, detail string) {
 	t.Helper()
 
-	defer func() { _ = resp.Body.Close() }()
+	defer closeTestBody(t, resp.Body)
 
 	body, _ := io.ReadAll(resp.Body)
 
@@ -747,7 +747,7 @@ func TestARefusedUploadKeepsTheFilesOfAnOlderPendingUpload(t *testing.T) {
 	srv, store, _, cfg := newLifecycleHarness(t, runtime, nil)
 	runtime.store = store
 
-	_ = upload(t, srv, removeScriptArchive(t, "1.0.0", "#!/bin/sh\n")).Body.Close()
+	closeTestBody(t, upload(t, srv, removeScriptArchive(t, "1.0.0", "#!/bin/sh\n")).Body)
 
 	refusedUpload(t, upload(t, srv, removeScriptArchive(t, "2.0.0", "echo text\n")))
 
@@ -777,7 +777,7 @@ func TestApprovalRefusesAScriptThatCannotRun(t *testing.T) {
 			srv, store, _, cfg := newLifecycleHarness(t, runtime, nil)
 			runtime.store = store
 
-			_ = upload(t, srv, removeScriptArchive(t, "1.0.0", "#!/bin/sh\n")).Body.Close()
+			closeTestBody(t, upload(t, srv, removeScriptArchive(t, "1.0.0", "#!/bin/sh\n")).Body)
 
 			record, _ := store.Get("svc")
 
@@ -871,7 +871,7 @@ func TestStagedUpdateWithoutItsDeclaredRemovalScriptIsRefused(t *testing.T) {
 		"index.js":      "x",
 	}))
 
-	defer resp.Body.Close()
+	defer closeTestBody(t, resp.Body)
 
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", resp.StatusCode)
@@ -1099,11 +1099,11 @@ func TestFirstApprovalRefusesAScriptThatCannotStartAndLeavesThePluginPending(t *
 	srv, store, _, cfg := newLifecycleHarness(t, runtime, nil)
 	runtime.store = store
 
-	upload(t, srv, removeScriptArchive(t, "1.0.0", "#!/no/such/interpreter\n")).Body.Close()
+	closeTestBody(t, upload(t, srv, removeScriptArchive(t, "1.0.0", "#!/no/such/interpreter\n")).Body)
 
 	resp := postName(t, srv, "/api/mgmt/approve", "svc")
 
-	defer resp.Body.Close()
+	defer closeTestBody(t, resp.Body)
 
 	body, _ := io.ReadAll(resp.Body)
 

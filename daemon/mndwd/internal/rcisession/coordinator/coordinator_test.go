@@ -132,8 +132,8 @@ func TestReconcileSocketsClosesWhenTokenlessDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := os.Stat(paths.RCISessionSocket); err != nil {
-		t.Fatalf("tokenless socket was not opened: %v", err)
+	if _, statErr := os.Stat(paths.RCISessionSocket); statErr != nil {
+		t.Fatalf("tokenless socket was not opened: %v", statErr)
 	}
 
 	_, err = assembly.service.SetTokenlessEnabled(context.Background(), nil, false)

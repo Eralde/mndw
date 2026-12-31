@@ -69,7 +69,7 @@ func TestBrowserWebSocketRejectsPublishMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	defer connection.CloseNow()
+	defer func() { _ = connection.CloseNow() }()
 
 	writeFrame(t, connection, `{"type":"publish","notice":{"key":"test","level":"info","text":"No browser publish"}}`)
 

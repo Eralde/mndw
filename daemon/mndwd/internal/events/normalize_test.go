@@ -236,8 +236,8 @@ func TestNormalizerMapsWANByLatestNetIPChangedPair(t *testing.T) {
 
 	var payload contractEvents.WanDisconnectedPayload
 
-	if err := json.Unmarshal(event.Payload, &payload); err != nil {
-		t.Fatal(err)
+	if payloadErr := json.Unmarshal(event.Payload, &payload); payloadErr != nil {
+		t.Fatal(payloadErr)
 	}
 
 	if payload.Label == nil || *payload.Label != "WAN connection" {
@@ -255,8 +255,8 @@ func TestNormalizerMapsWANByLatestNetIPChangedPair(t *testing.T) {
 
 	var connectedPayload contractEvents.WanConnectedPayload
 
-	if err := json.Unmarshal(connected.Payload, &connectedPayload); err != nil {
-		t.Fatal(err)
+	if payloadErr := json.Unmarshal(connected.Payload, &connectedPayload); payloadErr != nil {
+		t.Fatal(payloadErr)
 	}
 
 	if connectedPayload.Label == nil || *connectedPayload.Label != "Broadband connection" {

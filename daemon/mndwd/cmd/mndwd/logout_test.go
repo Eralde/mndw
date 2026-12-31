@@ -94,8 +94,8 @@ func TestDeviceLogoutClosesTheEventSocketsOfThatSession(t *testing.T) {
 		Payload: []byte(`{}`),
 	})
 
-	if _, message, err := connection.Read(ctx); err != nil || !strings.Contains(string(message), "net.ip_changed") {
-		t.Fatalf("socket before its own logout: message %s, error %v; want the event", message, err)
+	if _, message, readErr := connection.Read(ctx); readErr != nil || !strings.Contains(string(message), "net.ip_changed") {
+		t.Fatalf("socket before its own logout: message %s, error %v; want the event", message, readErr)
 	}
 
 	if got := deviceChecks.Load(); got != 1 {

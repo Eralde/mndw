@@ -197,7 +197,7 @@ func TestUploadAnswerIsReadFromTheFolderOfTheStagedFiles(t *testing.T) {
 		"mndw.lock.json": `{"lockVersion":1,"sdkVersion":"1.4.0","sharedDependencies":{"rxjs":"7.8.2"}}`,
 	}))
 
-	defer response.Body.Close()
+	defer closeTestBody(t, response.Body)
 
 	if response.StatusCode != http.StatusAccepted {
 		t.Fatalf("upload status = %d, want 202", response.StatusCode)
@@ -223,7 +223,7 @@ func TestUploadWithoutBackendWaitsForConfirmation(t *testing.T) {
 	archive := noBackendArchive(t, "1.0.0", "first")
 	response := upload(t, h.srv, archive)
 
-	defer response.Body.Close()
+	defer closeTestBody(t, response.Body)
 
 	if response.StatusCode != http.StatusAccepted {
 		t.Fatalf("upload status = %d, want 202", response.StatusCode)
@@ -289,7 +289,7 @@ func TestFirstInstallApprovalAndDenialRequireTheExactDigest(t *testing.T) {
 				uploadPending(t, h.srv, noBackendArchive(t, "1.0.0", "first"), "hello")
 
 				before, _ := h.store.Get("hello")
-				stagedPath := confirmStagePath(t, h, "hello")
+				stagedPath := confirmStagePath(t, h)
 				auditCount := len(h.store.Snapshot().Audit)
 				h.runtime.calls = nil
 
@@ -301,7 +301,7 @@ func TestFirstInstallApprovalAndDenialRequireTheExactDigest(t *testing.T) {
 
 				response := postRequestBody(t, h.srv, path, request)
 
-				defer response.Body.Close()
+				defer closeTestBody(t, response.Body)
 
 				if response.StatusCode != http.StatusConflict {
 					t.Fatalf("%s status = %d, want 409", decision, response.StatusCode)
@@ -336,7 +336,7 @@ func TestFirstInstallDecisionRejectsMixedAndUnrelatedDigests(t *testing.T) {
 				"name": "hello", "install": record.InstallDigest, "update": strings.Repeat("e", 64),
 			})
 
-			defer response.Body.Close()
+			defer closeTestBody(t, response.Body)
 
 			if response.StatusCode != http.StatusConflict {
 				t.Fatalf("combined install/update status = %d, want 409", response.StatusCode)
@@ -365,7 +365,7 @@ func TestFirstInstallDecisionRejectsMixedAndUnrelatedDigests(t *testing.T) {
 				"name": "hello", "install": archiveDigest(archive),
 			})
 
-			defer response.Body.Close()
+			defer closeTestBody(t, response.Body)
 
 			if response.StatusCode != http.StatusConflict {
 				t.Fatalf("decision with an approved plugin status = %d, want 409", response.StatusCode)
@@ -385,7 +385,7 @@ func TestFirstInstallDenyCanRetryAfterFileRemovalFails(t *testing.T) {
 
 	uploadPending(t, h.srv, noBackendArchive(t, "1.0.0", "first"), "hello")
 
-	stagedPath := confirmStagePath(t, h, "hello")
+	stagedPath := confirmStagePath(t, h)
 	removeAll := h.handler.plugins.removeAll
 	removeAttempts := 0
 	h.handler.plugins.removeAll = func(path string) error {
@@ -402,7 +402,7 @@ func TestFirstInstallDenyCanRetryAfterFileRemovalFails(t *testing.T) {
 
 	first := postName(t, h.srv, "/api/mgmt/deny", "hello")
 
-	first.Body.Close()
+	closeTestBody(t, first.Body)
 
 	if first.StatusCode != http.StatusInternalServerError {
 		t.Fatalf("first deny status = %d, want 500", first.StatusCode)
@@ -416,7 +416,7 @@ func TestFirstInstallDenyCanRetryAfterFileRemovalFails(t *testing.T) {
 
 	second := postName(t, h.srv, "/api/mgmt/deny", "hello")
 
-	second.Body.Close()
+	closeTestBody(t, second.Body)
 
 	if second.StatusCode != http.StatusOK {
 		t.Fatalf("retry deny status = %d, want 200", second.StatusCode)
@@ -478,7 +478,7 @@ func TestFirstInstallFailureClearsPartialStage(t *testing.T) {
 
 			response := upload(t, h.srv, archive)
 
-			response.Body.Close()
+			closeTestBody(t, response.Body)
 
 			if response.StatusCode != test.status {
 				t.Fatalf("upload status = %d, want %d", response.StatusCode, test.status)
@@ -533,7 +533,7 @@ func TestMalformedPendingInstallDigestCannotApproveButCanDeny(t *testing.T) {
 
 	uploadPending(t, h.srv, noBackendArchive(t, "1.0.0", "first"), "hello")
 
-	currentStage := confirmStagePath(t, h, "hello")
+	currentStage := confirmStagePath(t, h)
 	legacyStage := filepath.Join(h.cfg.StagingDir, "hello")
 
 	if err := h.store.Mutate(func(st *state.State) error {
@@ -556,7 +556,7 @@ func TestMalformedPendingInstallDigestCannotApproveButCanDeny(t *testing.T) {
 
 	approve := postName(t, h.srv, "/api/mgmt/approve", "hello")
 
-	approve.Body.Close()
+	closeTestBody(t, approve.Body)
 
 	if approve.StatusCode != http.StatusConflict {
 		t.Fatalf("approve malformed digest status = %d, want 409", approve.StatusCode)
@@ -564,7 +564,7 @@ func TestMalformedPendingInstallDigestCannotApproveButCanDeny(t *testing.T) {
 
 	deny := postName(t, h.srv, "/api/mgmt/deny", "hello")
 
-	deny.Body.Close()
+	closeTestBody(t, deny.Body)
 
 	if deny.StatusCode != http.StatusOK {
 		t.Fatalf("deny malformed digest status = %d, want 200", deny.StatusCode)
@@ -595,7 +595,7 @@ func TestUpdateDigestIsRejectedWithoutPendingUpdate(t *testing.T) {
 			}
 
 			assertCode(t, response, httpx.CodeConflict)
-			response.Body.Close()
+			closeTestBody(t, response.Body)
 
 			if after, _ := h.store.Get("hello"); !reflect.DeepEqual(before, after) {
 				t.Fatalf("record changed after an update without a pending update: before=%+v after=%+v", before, after)
@@ -620,7 +620,7 @@ func TestFirstInstallDigestLockRejectsASecondUploadDuringApproval(t *testing.T) 
 
 	response := upload(t, h.srv, noBackendArchive(t, "2.0.0", "second"))
 
-	defer response.Body.Close()
+	defer closeTestBody(t, response.Body)
 
 	if response.StatusCode != http.StatusConflict {
 		t.Fatalf("same-name upload status = %d, want 409", response.StatusCode)
@@ -654,7 +654,7 @@ func TestUploadCannotReplaceAFirstInstallMarkedForRemoval(t *testing.T) {
 	stagedPath := installStagePath(h.cfg.StagingDir, before)
 	response := upload(t, h.srv, noBackendArchive(t, "2.0.0", "second"))
 
-	defer response.Body.Close()
+	defer closeTestBody(t, response.Body)
 
 	if response.StatusCode != http.StatusConflict {
 		t.Fatalf("replacement upload status = %d, want 409", response.StatusCode)
@@ -692,7 +692,7 @@ func TestApproveRefusesFirstInstallMarkedForRemoval(t *testing.T) {
 	}
 
 	assertCode(t, response, httpx.CodeConflict)
-	response.Body.Close()
+	closeTestBody(t, response.Body)
 
 	if after, _ := h.store.Get("hello"); !reflect.DeepEqual(before, after) {
 		t.Fatalf("record changed after refused approval: before=%+v after=%+v", before, after)
@@ -716,7 +716,7 @@ func TestFailedReplacementRestoresTheRecordAndItsStagingFiles(t *testing.T) {
 	h.runtime.dropErr = errors.New("service record could not be dropped")
 	response := upload(t, h.srv, noBackendArchive(t, "2.0.0", "second"))
 
-	defer response.Body.Close()
+	defer closeTestBody(t, response.Body)
 
 	if response.StatusCode != http.StatusInternalServerError {
 		t.Fatalf("replacement upload status = %d, want 500", response.StatusCode)
@@ -775,7 +775,7 @@ func TestFailedRecordRestoreKeepsTheNewDigestStageAcrossRestart(t *testing.T) {
 	newStage := filepath.Join(h.cfg.StagingDir, installStageName("hello", archiveDigest(archive)))
 	response := upload(t, h.srv, archive)
 
-	response.Body.Close()
+	closeTestBody(t, response.Body)
 
 	if hookErr != nil {
 		t.Fatalf("inject failed state rollback: %v", hookErr)
@@ -811,7 +811,7 @@ func TestFailedRecordRestoreKeepsTheNewDigestStageAcrossRestart(t *testing.T) {
 
 	restarted := newConfirmHarness(t, h.root)
 
-	if got := readTestFile(t, filepath.Join(confirmStagePath(t, restarted, "hello"), "index.js")); got != "second" {
+	if got := readTestFile(t, filepath.Join(confirmStagePath(t, restarted), "index.js")); got != "second" {
 		t.Fatalf("stage after restart = %q, want second", got)
 	}
 
@@ -848,7 +848,7 @@ func TestLegacyPendingFirstInstallStillUsesItsNameStagingDirectory(t *testing.T)
 
 			response := postRequestBody(t, h.srv, path, map[string]string{"name": "hello"})
 
-			defer response.Body.Close()
+			defer closeTestBody(t, response.Body)
 
 			if response.StatusCode != http.StatusOK {
 				t.Fatalf("legacy decision status = %d, want 200", response.StatusCode)
@@ -862,11 +862,11 @@ func TestDeleteRemovesDigestStagedFirstInstall(t *testing.T) {
 
 	uploadPending(t, h.srv, noBackendArchive(t, "1.0.0", "first"), "hello")
 
-	stagedPath := confirmStagePath(t, h, "hello")
+	stagedPath := confirmStagePath(t, h)
 
 	response := postName(t, h.srv, "/api/mgmt/delete", "hello")
 
-	defer response.Body.Close()
+	defer closeTestBody(t, response.Body)
 
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("delete pending first install status = %d, want 200", response.StatusCode)
@@ -884,14 +884,14 @@ func TestApprovingAPluginWithoutBackendOnlyMovesItsFiles(t *testing.T) {
 
 	uploadPending(t, h.srv, noBackendArchive(t, "1.0.0", "first"), "hello")
 
-	stagedPath := confirmStagePath(t, h, "hello")
+	stagedPath := confirmStagePath(t, h)
 
 	h.runtime.calls = nil
 	h.runtime.events = nil
 
 	resp := postName(t, h.srv, "/api/mgmt/approve", "hello")
 
-	defer resp.Body.Close()
+	defer closeTestBody(t, resp.Body)
 
 	var entry ListEntry
 
@@ -937,7 +937,7 @@ func TestApprovingAPluginWithoutBackendOnlyMovesItsFiles(t *testing.T) {
 
 	again := postName(t, h.srv, "/api/mgmt/approve", "hello")
 
-	defer again.Body.Close()
+	defer closeTestBody(t, again.Body)
 
 	if again.StatusCode != http.StatusConflict {
 		t.Fatalf("second approve status = %d, want 409", again.StatusCode)
@@ -998,7 +998,7 @@ func TestFailedApprovalNamesWhatItWas(t *testing.T) {
 
 			resp := postName(t, h.srv, "/api/mgmt/approve", tc.plugin)
 
-			defer resp.Body.Close()
+			defer closeTestBody(t, resp.Body)
 
 			var body struct {
 				Error struct {
@@ -1028,13 +1028,13 @@ func TestApprovalThatCannotMoveTheFilesLeavesThePluginPending(t *testing.T) {
 
 	uploadPending(t, h.srv, noBackendArchive(t, "1.0.0", "first"), "hello")
 
-	if err := os.RemoveAll(confirmStagePath(t, h, "hello")); err != nil {
+	if err := os.RemoveAll(confirmStagePath(t, h)); err != nil {
 		t.Fatal(err)
 	}
 
 	resp := postName(t, h.srv, "/api/mgmt/approve", "hello")
 
-	defer resp.Body.Close()
+	defer closeTestBody(t, resp.Body)
 
 	if resp.StatusCode != http.StatusInternalServerError {
 		t.Fatalf("approve without files status = %d, want 500", resp.StatusCode)
@@ -1051,7 +1051,7 @@ func TestApprovalThatCannotMoveTheFilesLeavesThePluginPending(t *testing.T) {
 	// A plugin whose files are gone can still be turned down, and nothing stays behind.
 	deny := postName(t, h.srv, "/api/mgmt/deny", "hello")
 
-	deny.Body.Close()
+	closeTestBody(t, deny.Body)
 
 	if deny.StatusCode != http.StatusOK {
 		t.Fatalf("deny without files status = %d, want 200", deny.StatusCode)
@@ -1074,7 +1074,7 @@ func TestDenyingAPluginWithoutBackendLeavesNothingBehind(t *testing.T) {
 
 	resp := postName(t, h.srv, "/api/mgmt/deny", "hello")
 
-	resp.Body.Close()
+	closeTestBody(t, resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("deny status = %d, want 200", resp.StatusCode)
@@ -1124,7 +1124,7 @@ func TestPendingPluginWithoutBackendSurvivesARestart(t *testing.T) {
 		t.Fatalf("record after a restart = %+v, exists=%t; want still pending", record, exists)
 	}
 
-	if got := readTestFile(t, filepath.Join(confirmStagePath(t, second, "hello"), "index.js")); got != "first" {
+	if got := readTestFile(t, filepath.Join(confirmStagePath(t, second), "index.js")); got != "first" {
 		t.Fatalf("staged file after a restart = %q, want first", got)
 	}
 
@@ -1159,7 +1159,7 @@ func TestPendingPluginWithoutBackendCanBeDeniedAfterARestart(t *testing.T) {
 	second := newConfirmHarness(t, root)
 	resp := postName(t, second.srv, "/api/mgmt/deny", "hello")
 
-	resp.Body.Close()
+	closeTestBody(t, resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("deny after a restart status = %d, want 200", resp.StatusCode)
@@ -1268,7 +1268,7 @@ func TestSecondUploadOfAPendingNameIsRefusedAndKeepsTheFirst(t *testing.T) {
 	auditCount := len(h.store.Snapshot().Audit)
 	resp := upload(t, h.srv, noBackendArchive(t, "2.0.0", "second"))
 
-	defer resp.Body.Close()
+	defer closeTestBody(t, resp.Body)
 
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("second upload status = %d, want 409", resp.StatusCode)
@@ -1282,7 +1282,7 @@ func TestSecondUploadOfAPendingNameIsRefusedAndKeepsTheFirst(t *testing.T) {
 		t.Fatalf("record after the second upload = %+v, want the first, still pending", record)
 	}
 
-	if got := readTestFile(t, filepath.Join(confirmStagePath(t, h, "hello"), "index.js")); got != "first" {
+	if got := readTestFile(t, filepath.Join(confirmStagePath(t, h), "index.js")); got != "first" {
 		t.Fatalf("staged file = %q, want the first upload", got)
 	}
 
@@ -1300,7 +1300,7 @@ func TestInstallWhileThePluginIsRefusedChangesNothingAndDeleteMakesRoom(t *testi
 	before, _ := h.store.Get("hello")
 	resp := upload(t, h.srv, noBackendArchive(t, "2.0.0", "second"))
 
-	defer resp.Body.Close()
+	defer closeTestBody(t, resp.Body)
 
 	if resp.StatusCode != http.StatusInternalServerError {
 		t.Fatalf("install over a refused plugin status = %d, want 500", resp.StatusCode)
@@ -1326,7 +1326,7 @@ func TestInstallWhileThePluginIsRefusedChangesNothingAndDeleteMakesRoom(t *testi
 
 	deleteResp := postName(t, h.srv, "/api/mgmt/delete", "hello")
 
-	deleteResp.Body.Close()
+	closeTestBody(t, deleteResp.Body)
 
 	if deleteResp.StatusCode != http.StatusOK {
 		t.Fatalf("delete of the refused plugin status = %d, want 200", deleteResp.StatusCode)
@@ -1365,7 +1365,7 @@ func TestBuiltinPluginsAreNeverPending(t *testing.T) {
 		"index.js":      "x",
 	}))
 
-	resp.Body.Close()
+	closeTestBody(t, resp.Body)
 
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("upload over a builtin status = %d, want 409", resp.StatusCode)
@@ -1468,7 +1468,7 @@ func TestUpdateOfAPluginWithoutBackendIsOnlyStagedUntilItIsConfirmed(t *testing.
 
 	confirm := postNameWithUpdate(t, h.srv, "/api/mgmt/approve", "hello", staged.PendingUpdate.Digest)
 
-	confirm.Body.Close()
+	closeTestBody(t, confirm.Body)
 
 	if confirm.StatusCode != http.StatusOK {
 		t.Fatalf("confirm status = %d, want 200", confirm.StatusCode)

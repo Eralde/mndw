@@ -183,24 +183,24 @@ func TestBackendStartingWithDaemonReadsStartupFactsFromHistory(t *testing.T) {
 
 	manifest := `{"manifestVersion":1,"name":"event-history-check","version":"1.0.0","type":"page","label":"History check","entry":"index.js","route":"/history-check","capabilities":["events:*"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`
 
-	if err := store.Mutate(func(st *state.State) error {
+	if mutateErr := store.Mutate(func(st *state.State) error {
 		st.Plugins[pluginName] = &state.Plugin{
 			Name: pluginName, Source: state.SourceUpload, Approval: state.ApprovalApproved, Enabled: true,
 			Manifest: []byte(manifest),
 		}
 
 		return nil
-	}); err != nil {
-		t.Fatal(err)
+	}); mutateErr != nil {
+		t.Fatal(mutateErr)
 	}
 
-	if err := os.MkdirAll(cfg.SelfUpdateStateDir, 0o700); err != nil {
-		t.Fatal(err)
+	if mkdirErr := os.MkdirAll(cfg.SelfUpdateStateDir, 0o700); mkdirErr != nil {
+		t.Fatal(mkdirErr)
 	}
 
-	if err := os.WriteFile(filepath.Join(cfg.SelfUpdateStateDir, "self-update.completed"),
-		[]byte(`{"operation":"update","previousVersion":"1.0.0","targetVersion":"1.0.1"}`), 0o600); err != nil {
-		t.Fatal(err)
+	if writeErr := os.WriteFile(filepath.Join(cfg.SelfUpdateStateDir, "self-update.completed"),
+		[]byte(`{"operation":"update","previousVersion":"1.0.0","targetVersion":"1.0.1"}`), 0o600); writeErr != nil {
+		t.Fatal(writeErr)
 	}
 
 	paletteStore, err := palette.Open(cfg.PaletteFile())
@@ -262,8 +262,8 @@ func TestBackendStartingWithDaemonReadsStartupFactsFromHistory(t *testing.T) {
 		reconcileBackends(ctx)
 	}
 
-	if err := components.start(context.Background()); err != nil {
-		t.Fatal(err)
+	if startErr := components.start(context.Background()); startErr != nil {
+		t.Fatal(startErr)
 	}
 
 	if !startupReady {

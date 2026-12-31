@@ -28,12 +28,12 @@ func TestHistoryUsesDaemonValidationQueriesAndVirtualRateClock(t *testing.T) {
 
 	ctx := context.Background()
 
-	if err := history.WriteSamples(ctx, "wan", []byte(`[{"values":{"up":1,"rtt":null}}]`)); err != nil {
-		t.Fatal(err)
+	if writeErr := history.WriteSamples(ctx, "wan", []byte(`[{"values":{"up":1,"rtt":null}}]`)); writeErr != nil {
+		t.Fatal(writeErr)
 	}
 
-	if err := history.WriteSamples(ctx, "wan", []byte(`[{"values":{"up":1,"rtt":null,"extra":2}}]`)); services.CodeOf(err) != services.CodeBadRequest {
-		t.Fatalf("undeclared sample field error = %v, want bad_request from daemon validation", err)
+	if writeErr := history.WriteSamples(ctx, "wan", []byte(`[{"values":{"up":1,"rtt":null,"extra":2}}]`)); services.CodeOf(writeErr) != services.CodeBadRequest {
+		t.Fatalf("undeclared sample field error = %v, want bad_request from daemon validation", writeErr)
 	}
 
 	base := clock.Now().UnixMilli()
@@ -83,8 +83,8 @@ func TestHistoryUsesShortSocketIDForLongPluginAndTMPDIR(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(tempRoot) })
 
 	longTempDir := filepath.Join(tempRoot, strings.Repeat("t", 39))
-	if err := os.MkdirAll(longTempDir, 0o700); err != nil {
-		t.Fatal(err)
+	if mkdirErr := os.MkdirAll(longTempDir, 0o700); mkdirErr != nil {
+		t.Fatal(mkdirErr)
 	}
 	t.Setenv("TMPDIR", longTempDir)
 

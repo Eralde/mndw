@@ -1266,14 +1266,14 @@ func TestARebootAloneIsWrittenAndLoadedAgainInTheFileOfTheSameVersion(t *testing
 
 	observe(t, history, "show-mws-member-base.json", start)
 
-	if err := history.Flush(start); err != nil {
-		t.Fatal(err)
+	if flushErr := history.Flush(start); flushErr != nil {
+		t.Fatal(flushErr)
 	}
 
 	history.RecordReboot(nodeA, start.Add(10*time.Second))
 
-	if wrote, err := history.FlushIfDue(start.Add(5 * time.Minute)); err != nil || !wrote {
-		t.Fatalf("flush after a reboot alone = %v, %v; want a write", wrote, err)
+	if wrote, flushErr := history.FlushIfDue(start.Add(5 * time.Minute)); flushErr != nil || !wrote {
+		t.Fatalf("flush after a reboot alone = %v, %v; want a write", wrote, flushErr)
 	}
 
 	data, err := os.ReadFile(filepath.Join(dir, "parent-history.json"))
@@ -1284,8 +1284,8 @@ func TestARebootAloneIsWrittenAndLoadedAgainInTheFileOfTheSameVersion(t *testing
 
 	var file map[string]json.RawMessage
 
-	if err := json.Unmarshal(data, &file); err != nil || string(file["version"]) != "1" || file["events"] == nil || file["links"] == nil {
-		t.Fatalf("file = %s (%v); want version 1 with the same events and links keys", data, err)
+	if decodeErr := json.Unmarshal(data, &file); decodeErr != nil || string(file["version"]) != "1" || file["events"] == nil || file["links"] == nil {
+		t.Fatalf("file = %s (%v); want version 1 with the same events and links keys", data, decodeErr)
 	}
 
 	reloaded, err := Open(dir)
@@ -1438,20 +1438,20 @@ func TestARebootCostsOneWriteWithItsOfflineAndOnlineLines(t *testing.T) {
 
 	observe(t, history, "show-mws-member-base.json", start)
 
-	if err := history.Flush(start); err != nil {
-		t.Fatal(err)
+	if flushErr := history.Flush(start); flushErr != nil {
+		t.Fatal(flushErr)
 	}
 
 	history.RecordReboot(nodeA, start.Add(10*time.Second))
 	observe(t, history, "show-mws-member-offline.json", start.Add(30*time.Second))
 	observe(t, history, "show-mws-member-base.json", start.Add(90*time.Second))
 
-	if wrote, err := history.FlushIfDue(start.Add(2 * time.Minute)); err != nil || wrote {
-		t.Fatalf("flush two minutes after the last write = %v, %v; want none", wrote, err)
+	if wrote, flushErr := history.FlushIfDue(start.Add(2 * time.Minute)); flushErr != nil || wrote {
+		t.Fatalf("flush two minutes after the last write = %v, %v; want none", wrote, flushErr)
 	}
 
-	if wrote, err := history.FlushIfDue(start.Add(5 * time.Minute)); err != nil || !wrote {
-		t.Fatalf("flush five minutes after the last write = %v, %v; want one", wrote, err)
+	if wrote, flushErr := history.FlushIfDue(start.Add(5 * time.Minute)); flushErr != nil || !wrote {
+		t.Fatalf("flush five minutes after the last write = %v, %v; want one", wrote, flushErr)
 	}
 
 	reloaded, err := Open(dir)

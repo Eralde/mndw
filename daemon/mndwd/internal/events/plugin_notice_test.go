@@ -1,6 +1,7 @@
 package events
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -43,7 +44,7 @@ func TestPublishPluginNoticeRejectsOversizedPayload(t *testing.T) {
 	publisher := NewInternalPublisher(NewBus(), NewNormalizer(nil, nil))
 	payload := []byte(`{"text":"` + strings.Repeat("x", MaxEventPayloadBytes) + `"}`)
 
-	if err := publisher.PublishPluginNotice(payload); err != ErrPayloadTooLarge {
+	if err := publisher.PublishPluginNotice(payload); !errors.Is(err, ErrPayloadTooLarge) {
 		t.Fatalf("PublishPluginNotice() error = %v, want %v", err, ErrPayloadTooLarge)
 	}
 }

@@ -256,7 +256,9 @@ func TestHistoryMapsErrorsFromTheDaemonPluginHandler(t *testing.T) {
 
 	t.Run("telemetry off is not permitted", func(t *testing.T) {
 		history, service, _ := startDaemonHistory(t)
-		service.SetBackgroundEnabled(false)
+		if err := service.SetBackgroundEnabled(false); err != nil {
+			t.Fatalf("disable history: %v", err)
+		}
 
 		err := history.WriteSamples(context.Background(), "wan", []byte(`[{"values":{"up":1,"rtt":2}}]`))
 		if CodeOf(err) != CodeNotPermitted || !strings.Contains(err.Error(), "history is disabled") {

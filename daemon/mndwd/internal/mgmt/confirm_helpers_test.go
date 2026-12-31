@@ -13,7 +13,7 @@ func approveName(t *testing.T, srv *httptest.Server, name string) {
 
 	resp := postName(t, srv, "/api/mgmt/approve", name)
 
-	defer resp.Body.Close()
+	defer closeTestBody(t, resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("approve %s status = %d, want 200", name, resp.StatusCode)
@@ -27,7 +27,7 @@ func uploadPending(t *testing.T, srv *httptest.Server, archive []byte, name stri
 
 	resp := upload(t, srv, archive)
 
-	defer resp.Body.Close()
+	defer closeTestBody(t, resp.Body)
 
 	if resp.StatusCode != http.StatusAccepted {
 		t.Fatalf("upload of %s status = %d, want 202", name, resp.StatusCode)
@@ -43,13 +43,13 @@ func uploadAndApprove(t *testing.T, srv *httptest.Server, archive []byte, name s
 	approveName(t, srv, name)
 }
 
-func confirmStagePath(t *testing.T, h *confirmHarness, name string) string {
+func confirmStagePath(t *testing.T, h *confirmHarness) string {
 	t.Helper()
 
-	record, exists := h.store.Get(name)
+	record, exists := h.store.Get("hello")
 
 	if !exists {
-		t.Fatalf("plugin %s has no stored record", name)
+		t.Fatal("plugin hello has no stored record")
 	}
 
 	return installStagePath(h.cfg.StagingDir, record)

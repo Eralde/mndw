@@ -323,20 +323,20 @@ func publishFrameFromFixture(t *testing.T, name string) ([]byte, string, string)
 		Payload map[string]json.RawMessage `json:"payload"`
 	}
 
-	if err := json.Unmarshal(data, &fixture); err != nil {
-		t.Fatal(err)
+	if fixtureErr := json.Unmarshal(data, &fixture); fixtureErr != nil {
+		t.Fatal(fixtureErr)
 	}
 
 	var pluginID string
 
-	if err := json.Unmarshal(fixture.Payload["plugin"], &pluginID); err != nil {
-		t.Fatal(err)
+	if pluginErr := json.Unmarshal(fixture.Payload["plugin"], &pluginID); pluginErr != nil {
+		t.Fatal(pluginErr)
 	}
 
 	var label string
 
-	if err := json.Unmarshal(fixture.Payload["label"], &label); err != nil {
-		t.Fatal(err)
+	if labelErr := json.Unmarshal(fixture.Payload["label"], &label); labelErr != nil {
+		t.Fatal(labelErr)
 	}
 
 	delete(fixture.Payload, "plugin")

@@ -146,7 +146,7 @@ func deleteKeptHistory(t *testing.T, harness historyHarness, name string, csrf b
 	return response.StatusCode, answer
 }
 
-func historyRowFor(t *testing.T, harness historyHarness, name string) bool {
+func historyRowFor(t *testing.T, harness historyHarness) bool {
 	t.Helper()
 
 	status, err := harness.history.ManagementStatus(context.Background())
@@ -155,7 +155,7 @@ func historyRowFor(t *testing.T, harness historyHarness, name string) bool {
 	}
 
 	for _, usage := range status.Plugins {
-		if usage.PluginID == name {
+		if usage.PluginID == "svc" {
 			return true
 		}
 	}
@@ -168,7 +168,7 @@ func TestDeleteKeptHistoryOfARemovedPlugin(t *testing.T) {
 
 	keepHistoryRemoved(t, harness)
 
-	if !historyRowFor(t, harness, "svc") {
+	if !historyRowFor(t, harness) {
 		t.Fatal("test setup: the removed plugin's history has no row")
 	}
 
@@ -186,7 +186,7 @@ func TestDeleteKeptHistoryOfARemovedPlugin(t *testing.T) {
 		t.Fatalf("delete = %d %v, want 200 with historyKept false", status, answer)
 	}
 
-	if historyRowFor(t, harness, "svc") {
+	if historyRowFor(t, harness) {
 		t.Fatal("the history of the removed plugin is still listed after the delete")
 	}
 }
@@ -209,7 +209,7 @@ func TestDeleteKeptHistoryRefusesAnInstalledPlugin(t *testing.T) {
 		t.Fatalf("installed plugin status = %d, want 409", status)
 	}
 
-	if !historyRowFor(t, harness, "svc") {
+	if !historyRowFor(t, harness) {
 		t.Fatal("the history of an installed plugin was deleted")
 	}
 }
@@ -243,7 +243,7 @@ func TestDeleteKeptHistoryWaitsForALifecycleOperationOfTheSameName(t *testing.T)
 		t.Fatalf("status while an install of the name runs = %d, want 409", status)
 	}
 
-	if !historyRowFor(t, harness, "svc") {
+	if !historyRowFor(t, harness) {
 		t.Fatal("the history was deleted while another operation held the name")
 	}
 }

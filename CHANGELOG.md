@@ -35,6 +35,8 @@ A part with nothing in it is left out.
   "Static IP" is on.
 - Settings that act at once are switches everywhere now, also in lists and filters: in the settings of the Internet,
   Clients, Device and Temperature cards, over the Clients table, and in the Transition log of the MWS page.
+- The System Log page fits a phone: the log takes most of the screen, where it had a single line, and the filters stand in
+  rows. The log keeps following new lines when you open the filters or the connection is lost.
 - The settings of the Wi-Fi system's map fit on a phone; some fields ran past the edge of the screen.
 - On a phone the side menu is as wide as the screen, with larger text and icons and taller rows. The menu button
   turns into a cross while it is open, and the page behind it stays out of reach. The menu opens at the current page and

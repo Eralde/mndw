@@ -341,6 +341,70 @@ describe('SystemLogPage lifecycle', () => {
     await unmount(app);
   });
 
+  it('stays at the end when the log gets lower, but not when the reader has scrolled up', async () => {
+    const resized: (() => void)[] = [];
+
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private readonly callback: () => void;
+
+        constructor(callback: () => void) {
+          this.callback = callback;
+        }
+
+        public observe(element: Element): void {
+          if (element.hasAttribute('data-log-viewport')) {
+            resized.push(this.callback);
+          }
+        }
+
+        public unobserve(): void {}
+
+        public disconnect(): void {}
+      },
+    );
+
+    host = document.createElement('div');
+
+    document.body.append(host);
+
+    const {app} = mountLogPage(host, reconnectingApi().api);
+
+    flushSync();
+
+    const viewport = host.querySelector<HTMLElement>('[data-log-viewport]');
+    const scrollTo = vi.fn();
+    let scrollTop = 60;
+
+    Object.defineProperties(
+      viewport,
+      {
+        scrollTop: {configurable: true, get: () => scrollTop},
+        clientHeight: {configurable: true, value: 40},
+        scrollHeight: {configurable: true, value: 100},
+        scrollTo: {configurable: true, value: scrollTo},
+      },
+    );
+
+    resized.forEach((notify) => notify());
+
+    expect(scrollTo).toHaveBeenCalledWith({top: 100});
+
+    scrollTo.mockClear();
+
+    scrollTop = 0;
+
+    viewport?.dispatchEvent(new Event('scroll'));
+    resized.forEach((notify) => notify());
+
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    await unmount(app);
+
+    vi.unstubAllGlobals();
+  });
+
   it('clears local state only after confirmation and successful RCI response', async () => {
     host = document.createElement('div');
 

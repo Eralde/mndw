@@ -72,6 +72,25 @@ $effect(() => {
 
 onDestroy(() => page?.setActions([]));
 
+// Opening the filters or a lost connection takes height from the log without a scroll event. A log that was at its end
+// stays there; without this the next lines would find it too far from the end and stop following.
+$effect(() => {
+  if (!logViewport || typeof ResizeObserver === 'undefined') {
+    return;
+  }
+
+  const viewport = logViewport;
+  const observer = new ResizeObserver(() => {
+    if (shouldStickToBottom) {
+      viewport.scrollTo({top: viewport.scrollHeight});
+    }
+  });
+
+  observer.observe(viewport);
+
+  return () => observer.disconnect();
+});
+
 function updateStickiness(): void {
   if (logViewport) {
     shouldStickToBottom = isNearBottom(readScrollMetrics(logViewport));
@@ -407,8 +426,8 @@ p {
 
 .system-log-page__viewport {
   flex: 1 1 0%;
-  min-height: 0;
   overflow: auto;
+  min-height: 10rem;
   padding: var(--mndw-space-3) 0 var(--mndw-space-5);
   font-family: var(--mndw-font-mono);
 }

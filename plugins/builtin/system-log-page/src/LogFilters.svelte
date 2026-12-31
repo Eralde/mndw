@@ -45,7 +45,10 @@ function resetFilters(): void {
         aria-label={translate(expanded ? 'filter.hide' : 'filter.show')}
         onclick={() => expanded = !expanded}
       >
-        <span class:log-filters__toggle--active={isFilterActive(filterState)}>
+        <span
+          class="log-filters__toggle"
+          class:log-filters__toggle--active={isFilterActive(filterState)}
+        >
           {translate('filter.label')}
           <mndw-icon name={expanded ? 'arrow-up' : 'arrow-down'}></mndw-icon>
         </span>
@@ -102,9 +105,11 @@ function resetFilters(): void {
 
 <style>
 .log-filters {
-  min-width: 0;
-  container-type: inline-size;
   container-name: log-filters;
+  container-type: inline-size;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
 }
 
 .log-filters__header,
@@ -138,6 +143,10 @@ function resetFilters(): void {
   color: var(--mndw-accent);
 }
 
+.log-filters__toggle {
+  white-space: nowrap;
+}
+
 .log-filters__controls {
   --log-filter-focus-gutter: calc(var(--mndw-focus-w) + 0.0625rem);
 
@@ -156,6 +165,10 @@ mndw-input {
 
   .log-filters__count-compact {
     display: inline;
+  }
+
+  .log-filters__controls mndw-input {
+    flex-basis: 100%;
   }
 }
 </style>

@@ -1,5 +1,5 @@
 <script lang="ts">
-import {composedContains, deepActiveElement} from '@mndw/ui';
+import {deepActiveElement} from '@mndw/ui';
 import {onDestroy, tick} from 'svelte';
 
 import {MgmtError, type UploadResult, classifyMutationFailure, messageForError} from '../../../services/mgmt-client.js';
@@ -10,9 +10,10 @@ import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import InstallVersionWarnings from './InstallVersionWarnings.svelte';
 import {openApprovalModal} from './approval-modal.js';
 import {decisionArgs} from './decision-args.js';
+import UploadLine from './UploadLine.svelte';
 import {type UploadTargetMismatch, validateExampleUploadTarget} from './upload-target.js';
+import {UploadView} from './upload-view.svelte.js';
 
-type UploadStatus = 'idle' | 'uploading' | 'busy' | 'success';
 type ApprovalDecision = 'approve' | 'deny' | undefined;
 
 const PLUGIN_INSTALL_TOAST_KEY = 'settings.plugin-manager.install';
@@ -35,8 +36,11 @@ interface Props {
   /** Told when an upload or install starts and when it ends, so a neighbor that starts installs can wait. */
   onBusyChange?: (busy: boolean) => void;
   backendTarget?: string;
-  /** Runs when a file was chosen, before it is checked or sent: the page closes "Add plugin" there. */
-  onFileChosen?: () => Promise<void>;
+  /**
+   * Runs once the device has taken the file, right before its approval opens or the plugin is installed without one:
+   * the page closes "Add plugin" there, so its approval is the only layer on the screen.
+   */
+  onFileTaken?: () => Promise<void>;
   /** Told when a chosen file is on its way, from the first byte to the end of its approval. */
   onFileBusyChange?: (busy: boolean) => void;
   /** The connection broke while a file was sent: the file may have arrived, so the page reads its list again. */
@@ -45,6 +49,8 @@ interface Props {
   chooseDisabled?: boolean;
   /** Where focus goes when the line that held it goes away: the button that opens "Add plugin". */
   focusAnchor?: () => HTMLElement | undefined;
+  /** What the person sees of the file; the page shares it with the window "Add plugin", which draws the line too. */
+  view?: UploadView;
   openApproval?: (
     entry: PluginListEntry,
     signal?: AbortSignal,
@@ -60,11 +66,12 @@ let {
   onUploaded = () => {},
   onBusyChange = () => {},
   backendTarget,
-  onFileChosen = () => Promise.resolve(),
+  onFileTaken = () => Promise.resolve(),
   onFileBusyChange = () => {},
   onConnectionLost = () => {},
   chooseDisabled = false,
   focusAnchor = () => undefined,
+  view = new UploadView(),
   openApproval: providedOpenApproval,
 }: Props = $props();
 const services = getHostServices();
@@ -91,27 +98,19 @@ function pluginLabel(entry: PluginListEntry): string {
   return getPluginListPresentation(entry, services.locale.getLocale()).label;
 }
 
-let status = $state<UploadStatus>('idle');
-// An install started from outside shows its own progress and errors where the person clicked; this line stays quiet.
-let callerOwnsStatus = $state(false);
-// The file that is on its way or that was refused: its name leads the progress line and the error line.
-let fileName = $state('');
-// A chosen file is being taken: the page closes its dialog and the old line leaves before the file is checked.
+// A chosen file is being taken: the old line leaves before the file is checked.
 let taking = false;
-let error = $state('');
 let installedEntry = $state<PluginListEntry | null>(null);
 let approvalController: AbortController | undefined;
 let destroyed = false;
-let root: HTMLElement | undefined = $state();
 let input: HTMLInputElement | undefined = $state();
-let chooseAnother: HTMLElement | undefined = $state();
 
 $effect(() => {
-  onBusyChange(status === 'uploading' || status === 'busy');
+  onBusyChange(view.status === 'uploading' || view.status === 'busy');
 });
 
 $effect(() => {
-  onFileBusyChange(!callerOwnsStatus && (status === 'uploading' || status === 'busy'));
+  onFileBusyChange(!view.callerOwnsStatus && (view.status === 'uploading' || view.status === 'busy'));
 });
 
 onDestroy(() => {
@@ -166,23 +165,6 @@ function validationErrorFor(file: File): string | undefined {
   }
 }
 
-// The file name stands in its own isolated run: a direction character inside it must not turn the sentence around.
-const NAME_MARK = '\uE000';
-
-function aroundName(key: string, params: Record<string, string> = {}): {before: string; after: string} {
-  const [before = '', after = ''] = hostT(key, {...params, filename: NAME_MARK}).split(NAME_MARK);
-
-  return {before, after};
-}
-
-const progressLine = $derived(aroundName('settings.plugin-manager.upload-progress'));
-const errorLine = $derived(aroundName('settings.plugin-manager.upload-error', {error}));
-
-function showError(message: string): void {
-  error = message;
-  status = 'idle';
-}
-
 function markInstalled(entry: PluginListEntry): void {
   installedEntry = entry;
 
@@ -196,7 +178,7 @@ function markInstalled(entry: PluginListEntry): void {
     {key: PLUGIN_INSTALL_TOAST_KEY},
   );
 
-  status = 'success';
+  view.status = 'success';
 
   onInstalled();
   onUploaded(entry.name);
@@ -266,7 +248,7 @@ async function resolvePending(
     }
 
     if (!approved) {
-      status = 'idle';
+      view.status = 'idle';
 
       return;
     }
@@ -284,7 +266,7 @@ async function resolvePending(
       {key: PLUGIN_APPROVAL_TOAST_KEY},
     );
 
-    status = 'success';
+    view.status = 'success';
 
     onUploaded(entry.name);
   } else if (decision === 'deny') {
@@ -294,7 +276,7 @@ async function resolvePending(
       return;
     }
 
-    status = 'idle';
+    view.status = 'idle';
   } else {
     if (destroyed) {
       return;
@@ -302,7 +284,7 @@ async function resolvePending(
 
     onDismiss();
 
-    status = 'idle';
+    view.status = 'idle';
   }
 }
 
@@ -312,13 +294,13 @@ interface InstallOutcome {
 }
 
 function fail(message: string): InstallOutcome {
-  if (callerOwnsStatus) {
-    status = 'idle';
+  if (view.callerOwnsStatus) {
+    view.status = 'idle';
 
     return {error: message};
   }
 
-  showError(message);
+  view.refuse(message);
 
   return {};
 }
@@ -329,17 +311,18 @@ async function runInstall(
   fromCaller: boolean,
   describe: (caught: unknown) => string = formatError,
 ): Promise<InstallOutcome> {
-  if (status === 'uploading' || status === 'busy') {
+  if (view.status === 'uploading' || view.status === 'busy') {
     return {};
   }
 
   // An install from outside leaves a refused file's line alone: it stays until closed or another file is chosen.
   if (!fromCaller) {
-    error = '';
+    view.error = '';
+    view.fresh = true;
   }
 
-  callerOwnsStatus = fromCaller;
-  status = 'uploading';
+  view.callerOwnsStatus = fromCaller;
+  view.status = 'uploading';
 
   let result: UploadResult;
 
@@ -360,7 +343,7 @@ async function runInstall(
   }
 
   const installDigest = result.entry.installDigest;
-  status = 'busy';
+  view.status = 'busy';
 
   let approval: ApprovalOutcome;
 
@@ -395,32 +378,19 @@ function describeFileError(caught: unknown): string {
   return formatError(caught);
 }
 
-function lineHoldsFocus(): boolean {
-  const active = deepActiveElement();
-
-  return active !== null && root !== undefined && composedContains(root, active);
-}
-
 async function upload(file: File): Promise<void> {
   if (isBusy()) {
     return;
   }
 
-  // A file chosen while this one is still being taken (the dialog closing, an old line leaving) is ignored too.
+  // A file chosen while this one is still being taken (an old line leaving) is ignored too.
   taking = true;
 
   try {
-    await onFileChosen();
-
-    // The error line is about to give way to the progress line: its button must not take focus with it.
-    if (lineHoldsFocus()) {
-      focusAnchor()?.focus({preventScroll: true});
-    }
-
     // The old line goes first and is drawn without the file: a refusal that comes again is a new alert, and focus
     // reaches its button again.
-    if (error !== '') {
-      error = '';
+    if (view.error !== '') {
+      view.error = '';
 
       await tick();
     }
@@ -429,18 +399,28 @@ async function upload(file: File): Promise<void> {
       return;
     }
 
-    fileName = file.name;
+    view.fileName = file.name;
 
     const validationError = validationErrorFor(file);
 
     if (validationError) {
-      showError(validationError);
+      view.refuse(validationError);
 
       return;
     }
 
     // `runInstall` sets its status before it first waits, so the guard above takes over from `taking` at once.
-    const running = runInstall(() => uploadFile(file), false, describeFileError);
+    const running = runInstall(
+      async () => {
+        const result = await uploadFile(file);
+
+        await onFileTaken();
+
+        return result;
+      },
+      false,
+      describeFileError,
+    );
 
     taking = false;
 
@@ -477,37 +457,11 @@ export function chooseFile(): void {
 
 /** True while an upload or its approval is in flight; a further file would be ignored. */
 export function isBusy(): boolean {
-  return taking || status === 'uploading' || status === 'busy';
+  return taking || view.status === 'uploading' || view.status === 'busy';
 }
-
-function dismissError(): void {
-  focusAnchor()?.focus({preventScroll: true});
-
-  // Only the line goes: `status` may belong to an install from outside that is still running.
-  error = '';
-}
-
-// The error appears while the person may have moved on: focus goes to its action only from the places the flow itself
-// left it, so a person who is typing elsewhere is not interrupted.
-$effect(() => {
-  if (error === '' || chooseAnother === undefined) {
-    return;
-  }
-
-  const active = deepActiveElement();
-  const anchor = focusAnchor();
-
-  // A control inside a button's shadow root is the active one when the button holds focus.
-  if (active === null || active === document.body || (anchor !== undefined && composedContains(anchor, active))) {
-    void tick().then(() => (chooseAnother as HTMLElement | undefined)?.focus());
-  }
-});
 </script>
 
-<div
-  class="mndw-upload"
-  bind:this={root}
->
+<div class="mndw-upload">
   <input
     bind:this={input}
     class="mndw-upload__input"
@@ -518,38 +472,15 @@ $effect(() => {
     onchange={onChosen}
   />
 
-  {#if status === 'uploading' && !callerOwnsStatus}
-    <p
-      class="mndw-upload__status"
-      role="status"
-    >
-      <mndw-spinner
-        class="mndw-upload__spinner"
-        aria-hidden="true"
-      ></mndw-spinner>
-      {progressLine.before}<bdi>{fileName}</bdi>{progressLine.after}
-    </p>
-  {:else if error !== ''}
-    <div class="mndw-alert mndw-alert--danger mndw-upload__error">
-      <span role="alert">{errorLine.before}<bdi>{fileName}</bdi>{errorLine.after}</span>
-      <mndw-button
-        bind:this={chooseAnother}
-        variant="secondary"
-        disabled={chooseDisabled}
-        onclick={chooseFile}
-      >
-        {hostT('settings.plugin-manager.choose-another-file')}
-      </mndw-button>
-      <mndw-button
-        variant="ghost"
-        onclick={dismissError}
-      >
-        {hostT('settings.plugin-manager.dismiss')}
-      </mndw-button>
-    </div>
-  {/if}
+  <UploadLine
+    {view}
+    place="page"
+    onChoose={chooseFile}
+    {chooseDisabled}
+    {focusAnchor}
+  />
 
-  {#if status === 'success' && installedEntry}
+  {#if view.status === 'success' && installedEntry}
     <InstallVersionWarnings lock={installedEntry.lock} />
   {/if}
 </div>
@@ -565,34 +496,5 @@ $effect(() => {
 /* The browser's own control: the visible one is the button that calls `chooseFile`. */
 .mndw-upload__input {
   display: none;
-}
-
-/* The line says what the spinner would: its own word stays out of the picture and out of the speech. */
-.mndw-upload__spinner::part(label) {
-  display: none;
-}
-
-.mndw-upload__status {
-  display: flex;
-  align-items: center;
-  gap: var(--mndw-space-2);
-  margin: 0;
-  font: var(--mndw-type-body);
-  overflow-wrap: anywhere;
-}
-
-/* Layout only. `.mndw-alert--danger` owns the box and the severity colors. */
-.mndw-upload__error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--mndw-space-2);
-  font: var(--mndw-type-body);
-}
-
-/* A file name has no break opportunity. */
-.mndw-upload__error > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 </style>

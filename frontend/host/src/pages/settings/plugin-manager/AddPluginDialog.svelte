@@ -1,15 +1,20 @@
 <script lang="ts">
-import type {MndwInput} from '@mndw/ui';
+import {type MndwInput, deepActiveElement} from '@mndw/ui';
 import {scrollbar} from '@mndw/ui-svelte';
+import {onMount} from 'svelte';
 
 import {getHostServices} from '../../../host-services-context.js';
 import type {RepositoryCatalogPlugin} from '../../../services/repository-schema.js';
 import {type CatalogMessage, catalogRows} from './catalog-model.js';
 import type {CatalogState} from './catalog-state.svelte.js';
 import {repositoryStateView} from './repository-status-view.js';
+import UploadLine from './UploadLine.svelte';
+import type {UploadView} from './upload-view.svelte.js';
 
 interface Props {
   model: CatalogState;
+  /** The chosen file's progress and refusal: the line stands beside the file button while this window is open. */
+  upload: UploadView;
   /** Starts the install of one catalog plugin; the page runs it, so it goes on when this dialog is closed. */
   onInstall: (plugin: RepositoryCatalogPlugin) => void;
   /** Opens the browser's file dialog; the page takes the file, so the choice goes on when this dialog is closed. */
@@ -24,7 +29,7 @@ const SEARCH_FROM_COUNT = 8;
 
 // The host modal hands every dialog its `close`; this one is closed by the page and by the layer's own button.
 // eslint-disable-next-line svelte/no-unused-props
-let {model, onInstall, onChooseFile, onOpenRepository}: Props = $props();
+let {model, upload, onInstall, onChooseFile, onOpenRepository}: Props = $props();
 const services = getHostServices();
 const hostT = services.locale.hostT;
 const KEY = 'settings.plugin-manager.catalog';
@@ -34,6 +39,14 @@ const KEY = 'settings.plugin-manager.catalog';
 const touchOnly = globalThis.matchMedia?.('(hover: none)').matches === true;
 
 let query = $state('');
+let fileButton: HTMLElement | undefined = $state();
+
+// While this window is open the line of a chosen file stands here; when it closes the page takes the line over.
+onMount(() => {
+  upload.moveTo(true);
+
+  return () => upload.moveTo(false);
+});
 
 const catalog = $derived(model.catalog);
 const rows = $derived.by(() => {
@@ -81,6 +94,31 @@ function install(plugin: RepositoryCatalogPlugin): void {
 
   onInstall(plugin);
 }
+
+const fileBlocked = $derived(model.busy || model.installing !== null);
+
+function chooseFile(): void {
+  // The button stays focusable while its own file is on its way (it holds focus), so a press has to be ignored here.
+  if (!fileBlocked) {
+    onChooseFile();
+  }
+}
+
+// The first catalog button holds focus when the window opens, and it goes off when a file starts: focus stays in the
+// window, on the file button, instead of falling to the page body.
+$effect(() => {
+  if (!upload.sending) {
+    return;
+  }
+
+  requestAnimationFrame(() => {
+    const active = deepActiveElement();
+
+    if (upload.sending && (active === null || active === document.body)) {
+      fileButton?.focus({preventScroll: true});
+    }
+  });
+});
 
 function onSearch(event: Event): void {
   query = (event.currentTarget as MndwInput).value;
@@ -260,19 +298,30 @@ function onSearch(event: Event): void {
   </div>
 
   <div class="mndw-add__footer">
-    <!-- Always there, also with no repository: a file needs none. Off while another install or upload runs. -->
-    <mndw-button
-      class="mndw-add__file"
-      variant="secondary"
-      disabled={model.busy || model.installing !== null}
-      onclick={onChooseFile}
-    >
-      <mndw-icon
-        name="upload"
-        aria-hidden="true"
-      ></mndw-icon>
-      {hostT('settings.plugin-manager.install-from-file')}
-    </mndw-button>
+    <!-- Always there, also with no repository: a file needs none. Off while another install or upload runs. Its line
+         stands beside it, or on a row of its own when the screen is narrow. -->
+    <div class="mndw-add__file-row">
+      <mndw-button
+        bind:this={fileButton}
+        class="mndw-add__file"
+        variant="secondary"
+        disabled={fileBlocked && !upload.sending}
+        aria-disabled={upload.sending ? 'true' : undefined}
+        onclick={chooseFile}
+      >
+        <mndw-icon
+          name="upload"
+          aria-hidden="true"
+        ></mndw-icon>
+        {hostT('settings.plugin-manager.install-from-file')}
+      </mndw-button>
+
+      <UploadLine
+        view={upload}
+        place="dialog"
+        focusAnchor={() => fileButton}
+      />
+    </div>
 
     <!-- One small line: when it was checked, and the one thing to do about it. It wraps between the parts; the dot
          that separates the two stays at the end of the first and is not read aloud. -->
@@ -452,8 +501,19 @@ function onSearch(event: Event): void {
   padding-top: var(--mndw-space-2);
 }
 
-.mndw-add__file {
-  justify-self: start;
+/* The footer is pinned, so the button sits at the bottom of the row and a line that wraps goes above it: the button
+   stays under the pointer when a line appears, and the line takes its room from the list. */
+.mndw-add__file-row {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-items: flex-start;
+  gap: var(--mndw-space-2) var(--mndw-space-3);
+}
+
+/* Off while an install or a file is on its way, but still focusable: the person who chose the file stays on it. */
+.mndw-add__file[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .mndw-add__bar {
@@ -489,6 +549,12 @@ function onSearch(event: Event): void {
 
 /* A low screen: nothing is pinned, the whole dialog scrolls, or the list would shrink to a line or to nothing. */
 @media (max-height: 36rem) {
+  /* What appears below the button stays below it; the line scrolls into view. */
+  .mndw-add__file-row {
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
   .mndw-add {
     margin: calc(var(--mndw-space-1) * -1);
     padding: var(--mndw-space-1);

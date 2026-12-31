@@ -31,6 +31,7 @@ import {CatalogState} from './catalog-state.svelte.js';
 import {decisionArgs} from './decision-args.js';
 import InstalledPluginList from './InstalledPluginList.svelte';
 import PluginUpload from './PluginUpload.svelte';
+import {UploadView} from './upload-view.svelte.js';
 import RepositoryDialog from './RepositoryDialog.svelte';
 import UpdateAllDialog from './UpdateAllDialog.svelte';
 import {declaresHistory} from './plugin-row-model.js';
@@ -104,6 +105,8 @@ let uploader: {
   install: (start: () => Promise<UploadResult>) => Promise<{error?: string}>;
 } | undefined = $state();
 let uploadBusy = $state(false);
+// What the person sees of a chosen file: the page and the window "Add plugin" draw it, whichever is open.
+const uploadView = new UploadView();
 // A chosen file is on its way, from the first byte to the end of its approval: "Add plugin" is off meanwhile.
 let fileBusy = $state(false);
 // The "Update all" dialog is open, from its first look to its last: the install buttons and the catalog are off
@@ -952,6 +955,7 @@ function openAddPlugin(): void {
 
   const session = openHostModal<undefined, {
     model: CatalogState;
+    upload: UploadView;
     onInstall: (plugin: RepositoryCatalogPlugin) => void;
     onChooseFile: () => void;
     onOpenRepository: () => void;
@@ -963,6 +967,7 @@ function openAddPlugin(): void {
       title: hostT('settings.plugin-manager.add-plugin'),
       props: {
         model: catalogState,
+        upload: uploadView,
         onInstall: (plugin) => void installFromDialog(plugin),
         onChooseFile: () => uploader?.chooseFile(),
         onOpenRepository: () => void openRepository(),
@@ -1306,6 +1311,7 @@ onMount(() => {
 
     <PluginUpload
       bind:this={uploader}
+      view={uploadView}
       {onUploaded}
       backendTarget={runtimeLimits?.backendTarget}
       uploadFile={(file) => client.uploadPlugin(file)}
@@ -1315,7 +1321,7 @@ onMount(() => {
       onDismiss={dismissed}
       onBusyChange={(busy) => (uploadBusy = busy)}
       onFileBusyChange={(busy) => (fileBusy = busy)}
-      onFileChosen={closeAddDialog}
+      onFileTaken={closeAddDialog}
       onConnectionLost={() => void refreshAfterMutation({quiet: true})}
       chooseDisabled={uploadBusy || updateAllOpen}
       focusAnchor={() => addButton}

@@ -10,6 +10,7 @@ import {createTestLocaleController} from '../../../testing/test-locale.js';
 import AddPluginDialog from './AddPluginDialog.svelte';
 import dialogSource from './AddPluginDialog.svelte?raw';
 import {CatalogState} from './catalog-state.svelte.js';
+import {UploadView} from './upload-view.svelte.js';
 
 const {context} = createTestLocaleController();
 const golden = decodeRepositoryCatalog(
@@ -20,6 +21,7 @@ interface Mounted {
   component: ReturnType<typeof mount>;
   target: HTMLElement;
   state: CatalogState;
+  upload: UploadView;
   getRepositoryCatalog: Mock<() => Promise<RepositoryCatalog>>;
   refreshRepository: Mock<() => Promise<unknown>>;
   onInstall: Mock<(plugin: {name: string; version: string}) => void>;
@@ -45,6 +47,7 @@ async function mountDialog(
   const onChooseFile = vi.fn();
   const onOpenRepository = vi.fn();
   const onChecked = vi.fn();
+  const upload = new UploadView();
   const target = document.createElement('div');
 
   document.body.appendChild(target);
@@ -65,15 +68,15 @@ async function mountDialog(
     {
       target,
       context,
-      props: {model: state, onInstall, onChooseFile, onOpenRepository, close: () => undefined},
+      props: {model: state, upload, onInstall, onChooseFile, onOpenRepository, close: () => undefined},
     },
   );
 
   await vi.waitFor(() => expect(target.querySelector('.mndw-add__row, .mndw-add__empty, [data-state]')).not.toBeNull());
   await vi.waitFor(() => expect(target.querySelector('.mndw-add__check-now')?.hasAttribute('disabled')).toBe(false));
 
-  return {component, target, state, getRepositoryCatalog, refreshRepository, onInstall, onChooseFile, onOpenRepository,
-    onChecked};
+  return {component, target, state, upload, getRepositoryCatalog, refreshRepository, onInstall, onChooseFile,
+    onOpenRepository, onChecked};
 }
 
 const settle = (): Promise<void> => new Promise((resolveSettle) => setTimeout(resolveSettle, 50));
@@ -162,6 +165,78 @@ describe('AddPluginDialog', () => {
       const {component, target} = await mountDialog(['sample-widget'], {busy: true});
 
       expect(fileButton(target)?.disabled).toBe(true);
+
+      void unmount(component);
+    });
+
+    it('takes the line of a chosen file over from the page while it is open, and gives it back when it closes', async () => {
+      const {component, target, upload} = await mountDialog(['sample-widget']);
+
+      expect(upload.inDialog).toBe(true);
+
+      upload.fileName = 'my-widget.zip';
+
+      upload.status = 'uploading';
+
+      flushSync();
+
+      const footer = target.querySelector('.mndw-add__file-row');
+
+      expect(footer?.querySelector('.mndw-upload__status')?.textContent).toContain('my-widget.zip');
+      expect(footer?.firstElementChild).toBe(fileButton(target));
+
+      await unmount(component);
+
+      expect(upload.inDialog).toBe(false);
+    });
+
+    it('stays focusable and presses nothing while its own file is on its way', async () => {
+      const {component, target, upload, onChooseFile} = await mountDialog(['sample-widget'], {busy: true});
+
+      upload.status = 'uploading';
+
+      flushSync();
+
+      const file = fileButton(target);
+
+      expect(file?.disabled).toBe(false);
+      expect(file?.getAttribute('aria-disabled')).toBe('true');
+
+      file?.click();
+
+      expect(onChooseFile).not.toHaveBeenCalled();
+
+      void unmount(component);
+    });
+
+    it('takes focus when a file starts and focus fell to the page body, and leaves a focus that is elsewhere', async () => {
+      const {component, target, upload} = await mountDialog(['sample-widget']);
+      const frame = (): Promise<void> => new Promise((done) => requestAnimationFrame(() => done()));
+
+      (document.activeElement as HTMLElement | null)?.blur();
+
+      upload.status = 'uploading';
+
+      flushSync();
+      await frame();
+
+      expect(document.activeElement).toBe(fileButton(target));
+
+      upload.status = 'idle';
+
+      flushSync();
+
+      const other = document.createElement('button');
+
+      document.body.appendChild(other);
+      other.focus();
+
+      upload.status = 'uploading';
+
+      flushSync();
+      await frame();
+
+      expect(document.activeElement).toBe(other);
 
       void unmount(component);
     });

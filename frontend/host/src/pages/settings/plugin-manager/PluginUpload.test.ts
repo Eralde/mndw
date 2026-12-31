@@ -7,6 +7,7 @@ import {forgetDaemonLimits, rememberDaemonLimits} from '../../../services/daemon
 import {MgmtError, type UploadResult} from '../../../services/mgmt-client.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import PluginUpload from './PluginUpload.svelte';
+import uploadLineSource from './UploadLine.svelte?raw';
 import uploadSource from './PluginUpload.svelte?raw';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
 import {UPDATE_DIGEST, withPendingUpdate} from '../../../testing/plugin-update.js';
@@ -77,6 +78,8 @@ async function choose(target: HTMLElement, file: File): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
   flushSync();
 }
+
+const zipFile = (name = 'plugin.zip'): File => new File(['plugin'], name, {type: 'application/zip'});
 
 function deferred<T>(): {promise: Promise<T>; resolve: (value: T) => void} {
   let resolve: ((value: T) => void) | undefined;
@@ -160,8 +163,8 @@ describe('PluginUpload', () => {
 
   it('changes nothing when the file dialog is cancelled', async () => {
     const uploadFile = vi.fn();
-    const onFileChosen = vi.fn().mockResolvedValue(undefined);
-    const {component, target} = mountUpload({uploadFile, onFileChosen});
+    const onFileTaken = vi.fn().mockResolvedValue(undefined);
+    const {component, target} = mountUpload({uploadFile, onFileTaken});
     const input = inputOf(target);
 
     Object.defineProperty(input, 'files', {configurable: true, value: []});
@@ -170,7 +173,7 @@ describe('PluginUpload', () => {
     flushSync();
 
     expect(uploadFile).not.toHaveBeenCalled();
-    expect(onFileChosen).not.toHaveBeenCalled();
+    expect(onFileTaken).not.toHaveBeenCalled();
     expect(target.querySelector('.mndw-upload__status')).toBeNull();
     expect(target.querySelector('.mndw-alert')).toBeNull();
 
@@ -192,24 +195,57 @@ describe('PluginUpload', () => {
     void unmount(component);
   });
 
-  it('closes the dialog that offered the file before it checks or sends it', async () => {
+  it('tells the page the device has the file only after the device answered, and before the approval opens', async () => {
     const order: string[] = [];
-    const onFileChosen = vi.fn(() => {
-      order.push('closed');
+    const onFileTaken = vi.fn(() => {
+      order.push('taken');
 
       return Promise.resolve();
     });
+    const answer = deferred<UploadResult>();
     const uploadFile = vi.fn(() => {
       order.push('sent');
 
-      return new Promise<UploadResult>(() => undefined);
+      return answer.promise;
     });
-    const {component, target} = mountUpload({uploadFile, onFileChosen});
+    const openApproval = vi.fn(() => {
+      order.push('approval');
+
+      return Promise.resolve<'approve' | 'deny' | undefined>('deny');
+    });
+    const {component, target} = mountUpload({uploadFile, onFileTaken, openApproval,
+      onDeny: vi.fn().mockResolvedValue(true)});
 
     await choose(target, new File(['plugin'], 'plugin.zip', {type: 'application/zip'}));
     await vi.waitFor(() => expect(uploadFile).toHaveBeenCalledOnce());
 
-    expect(order).toEqual(['closed', 'sent']);
+    expect(onFileTaken).not.toHaveBeenCalled();
+    expect(target.querySelector('.mndw-upload__status')).not.toBeNull();
+
+    answer.resolve({status: 'pending', entry});
+    await vi.waitFor(() => expect(openApproval).toHaveBeenCalledOnce());
+
+    expect(order).toEqual(['sent', 'taken', 'approval']);
+
+    void unmount(component);
+  });
+
+  it.each([
+    ['a file that is not a ZIP', () => new File(['x'], 'notes.txt'), vi.fn()],
+    [
+      'an answer of the daemon',
+      () => zipFile(),
+      vi.fn().mockRejectedValue(new MgmtError('bad', 'INVALID_ZIP', undefined, 400)),
+    ],
+    ['a lost connection', () => zipFile(), vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))],
+  ])('does not tell the page the device has the file after %s', async (_name, file, uploadFile) => {
+    const onFileTaken = vi.fn().mockResolvedValue(undefined);
+    const {component, target} = mountUpload({uploadFile, onFileTaken});
+
+    await choose(target, file());
+    await vi.waitFor(() => expect(target.querySelector('[role="alert"]')).not.toBeNull());
+
+    expect(onFileTaken).not.toHaveBeenCalled();
 
     void unmount(component);
   });
@@ -249,34 +285,40 @@ describe('PluginUpload', () => {
 
   it('ignores a second file while the first one is on its way', async () => {
     const uploadFile = vi.fn(() => new Promise<UploadResult>(() => undefined));
-    const onFileChosen = vi.fn().mockResolvedValue(undefined);
-    const {component, target} = mountUpload({uploadFile, onFileChosen});
+    const {component, target} = mountUpload({uploadFile});
 
     await choose(target, new File(['first'], 'first.zip', {type: 'application/zip'}));
     await choose(target, new File(['second'], 'second.zip', {type: 'application/zip'}));
     flushSync();
 
     expect(uploadFile).toHaveBeenCalledOnce();
-    expect(onFileChosen).toHaveBeenCalledOnce();
     expect(target.querySelector('.mndw-upload__status')?.textContent).toContain('first.zip');
 
     void unmount(component);
   });
 
   it('ignores a second file while the first is still being taken, before its upload has started', async () => {
-    const closing = deferred<void>();
-    const uploadFile = vi.fn().mockReturnValue(new Promise<UploadResult>(() => undefined));
-    const {component, target} = mountUpload({uploadFile, onFileChosen: () => closing.promise});
+    const uploadFile = vi.fn()
+      .mockRejectedValueOnce(new MgmtError('bad archive', 'INVALID_ZIP', undefined, 400))
+      .mockReturnValue(new Promise<UploadResult>(() => undefined));
+    const {component, target} = mountUpload({uploadFile});
 
-    await choose(target, new File(['one'], 'one.zip'));
+    await choose(target, new File(['bad'], 'bad.zip'));
+    await vi.waitFor(() => expect(target.querySelector('[role="alert"]')).not.toBeNull());
+
+    // Two files in one go: the old line leaves first, and the second one arrives while that happens.
+    const input = inputOf(target);
+
+    Object.defineProperty(input, 'files', {configurable: true, value: [new File(['one'], 'one.zip')]});
+    input.dispatchEvent(new Event('change', {bubbles: true}));
 
     expect((component as unknown as {isBusy: () => boolean}).isBusy()).toBe(true);
 
-    await choose(target, new File(['two'], 'two.zip'));
-    closing.resolve();
-    await vi.waitFor(() => expect(uploadFile).toHaveBeenCalledOnce());
+    Object.defineProperty(input, 'files', {configurable: true, value: [new File(['two'], 'two.zip')]});
+    input.dispatchEvent(new Event('change', {bubbles: true}));
+    await vi.waitFor(() => expect(uploadFile).toHaveBeenCalledTimes(2));
 
-    expect((uploadFile.mock.calls[0]?.[0] as File).name).toBe('one.zip');
+    expect((uploadFile.mock.calls[1]?.[0] as File).name).toBe('one.zip');
 
     void unmount(component);
   });
@@ -1108,8 +1150,8 @@ describe('PluginUpload layout', () => {
   it('leaves its lines to the page grid, so an empty one adds no gap, and wraps a long file name in the line and the error', () => {
     expect(uploadSource).toMatch(/\.mndw-upload\s*\{[^}]*display:\s*contents;/u);
     expect(uploadSource).not.toMatch(/\.mndw-upload\s*\{[^}]*(?:display:\s*grid|\bgap:)/u);
-    expect(uploadSource).toMatch(/\.mndw-upload__status\s*\{[^}]*overflow-wrap:\s*anywhere;/u);
-    expect(uploadSource).toMatch(/\.mndw-upload__spinner::part\(label\)\s*\{\s*display:\s*none;\s*\}/u);
-    expect(uploadSource).toMatch(/\.mndw-upload__error > span\s*\{[^}]*overflow-wrap:\s*anywhere;/u);
+    expect(uploadLineSource).toMatch(/\.mndw-upload__status\s*\{[^}]*overflow-wrap:\s*anywhere;/u);
+    expect(uploadLineSource).toMatch(/\.mndw-upload__spinner::part\(label\)\s*\{\s*display:\s*none;\s*\}/u);
+    expect(uploadLineSource).toMatch(/\.mndw-upload__error > span\s*\{[^}]*overflow-wrap:\s*anywhere;/u);
   });
 });

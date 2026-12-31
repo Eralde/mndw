@@ -120,13 +120,16 @@ a **Repository** button that opens the [repository setting](#repository-setting)
 ### Install from a file
 
 Make the ZIP with `npx mndw zip <plugin-dir>` (see [Validation and packaging](/guides/validation-and-packaging)),
-press **Install from file** in the dialog and choose it. The dialog closes, **Uploading {filename}…** shows above the
-list, and the approval dialog opens.
+press **Install from file** in the dialog and choose it. The dialog stays open and shows **Uploading {filename}…**
+beside the button while the device checks and takes the file. When the device has the file, the dialog closes and the
+approval dialog opens. If you close the dialog earlier, the upload goes on and the line shows on the page under
+**Add plugin**.
 
-A file the device does not accept shows **{filename}: {reason}** above the list, with **Choose another file**. The
-reasons include a file that is not a ZIP, an empty or too large ZIP, a backend built for another architecture, and a
-plugin name that is built into mndw or still waits for approval. A ZIP of a plugin that is installed already is an
-update: you review it as described under [Update plugins](#update-plugins).
+A file the device does not accept shows **{filename}: {reason}** beside the button, with **Dismiss**, and you can
+choose another file at once. The reasons include a file that is not a ZIP, an empty or too large ZIP, a backend built
+for another architecture, and a plugin name that is built into mndw or still waits for approval. If you close the
+dialog, the line moves to the page under **Add plugin** and gets **Choose another file**. A ZIP of a plugin that is
+installed already is an update: you review it as described under [Update plugins](#update-plugins).
 
 ### Approve a plugin
 

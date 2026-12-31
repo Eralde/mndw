@@ -81,8 +81,10 @@ A part with nothing in it is left out.
 - Settings → Plugins has a button **Add plugin** at the top. It opens the plugin catalog in a dialog, with a search
   when there are many plugins. A failed download is explained under the plugin.
 - A plugin is installed from a file in the same dialog, with the button **Install from file**. The upload block on the
-  page is gone, and a file dropped on the settings does nothing. If a file is refused, a line on the page names the
-  file, says why and lets you choose another one.
+  page is gone, and a file dropped on the settings does nothing. The dialog stays open while the device takes the file:
+  the progress, or the reason a file is refused, shows beside the button, and you can choose another file at once. The
+  dialog closes when the device has the file. If you close it earlier, the upload goes on and the line shows on the
+  page under **Add plugin**.
 - The status of the plugins' background processes is now on the tab Settings → Diagnostics.
 - Safari on an iPhone no longer zooms the page in when you tap a text field.
 - When mndw cannot check the plugin repository for updates, Settings → Plugins says so instead of showing nothing.

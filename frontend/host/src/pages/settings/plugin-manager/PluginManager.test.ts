@@ -1391,7 +1391,36 @@ describe('PluginManager', () => {
       }
     });
 
-    it('closes the dialog when a file is chosen, then shows the progress line under the page button', async () => {
+    it('keeps the dialog open with the progress beside its file button, and closes it when the device has the file', async () => {
+      const client = clientWith([plugin()]);
+      const upload = deferred<UploadResult>();
+
+      client.uploadPlugin.mockReturnValue(upload.promise);
+
+      const {component, target} = await mountManager(client);
+      const dialog = await openAddDialog(target);
+
+      chooseZip(target, new File(['plugin'], 'my-widget.zip', {type: 'application/zip'}));
+
+      await vi.waitFor(() =>
+        expect(dialog.querySelector('.mndw-upload__status')?.textContent?.trim()).toBe('Uploading my-widget.zip…')
+      );
+
+      expect(addDialog()).not.toBeNull();
+      expect(dialog.querySelector('.mndw-add__file-row')?.contains(dialog.querySelector('.mndw-upload__status'))).toBe(
+        true,
+      );
+      expect(uploadLine(target)).toBeNull();
+
+      upload.resolve({status: 'installed', entry: plugin()});
+      await vi.waitFor(() => expect(addDialog()).toBeNull());
+
+      expect(uploadLine(target)).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('carries the progress to the page when the dialog is closed while the file is on its way, and ends it there', async () => {
       const client = clientWith([plugin()]);
       const upload = deferred<UploadResult>();
 
@@ -1401,6 +1430,9 @@ describe('PluginManager', () => {
 
       await openAddDialog(target);
       chooseZip(target, new File(['plugin'], 'my-widget.zip', {type: 'application/zip'}));
+      await vi.waitFor(() => expect(document.querySelector('.mndw-add .mndw-upload__status')).not.toBeNull());
+
+      services.hostOverlay.closeAll();
 
       await vi.waitFor(() => expect(addDialog()).toBeNull());
       await vi.waitFor(() => expect(uploadLine(target)?.textContent?.trim()).toBe('Uploading my-widget.zip…'));
@@ -1413,6 +1445,158 @@ describe('PluginManager', () => {
       upload.resolve({status: 'installed', entry: plugin()});
       await vi.waitFor(() => expect(button.getAttribute('aria-disabled')).toBeNull());
 
+      expect(uploadLine(target)).toBeNull();
+
+      void unmount(component);
+    });
+
+    it.each([
+      ['a file that is not a ZIP', () => new File(['x'], 'notes.txt'), 'notes.txt: Choose a ZIP file.'],
+      ['an empty file', () => new File([], 'empty.zip'), 'empty.zip: The ZIP file is empty.'],
+    ])('keeps the dialog open and says why %s is refused beside its file button', async (_name, file, text) => {
+      const client = clientWith([plugin()]);
+      const {component, target} = await mountManager(client);
+      const dialog = await openAddDialog(target);
+
+      chooseZip(target, file());
+      await vi.waitFor(() => expect(dialog.querySelector('.mndw-upload__error [role="alert"]')).not.toBeNull());
+
+      expect(dialog.querySelector('.mndw-upload__error [role="alert"]')?.textContent).toBe(text);
+      expect(addDialog()).not.toBeNull();
+      expect(uploadLine(target)).toBeNull();
+      expect(client.uploadPlugin.mock.calls).toHaveLength(0);
+
+      services.hostOverlay.closeAll();
+      void unmount(component);
+    });
+
+    it.each([
+      ['a name that is taken', new MgmtError('exists', 'CONFLICT', undefined, 409), 'a plugin with this name'],
+      ['a lost connection', new TypeError('Failed to fetch'), 'The connection to the device broke during the upload.'],
+      [
+        'a ZIP without a plugin',
+        new MgmtError('no manifest', 'INVALID_ZIP', undefined, 400),
+        'my-widget.zip: The file is not a valid ZIP archive.',
+      ],
+    ])('keeps the dialog open and says why the device refused the file for %s', async (_name, failure, text) => {
+      const client = clientWith([plugin()]);
+
+      client.uploadPlugin.mockRejectedValue(failure);
+
+      const {component, target} = await mountManager(client);
+      const dialog = await openAddDialog(target);
+
+      chooseZip(target, new File(['plugin'], 'my-widget.zip', {type: 'application/zip'}));
+      await vi.waitFor(() => expect(dialog.querySelector('.mndw-upload__error [role="alert"]')).not.toBeNull());
+
+      expect(dialog.querySelector('.mndw-upload__error')?.textContent).toContain(text);
+      expect(addDialog()).not.toBeNull();
+      expect(uploadLine(target)).toBeNull();
+
+      const file = dialog.querySelector('.mndw-add__file') as HTMLElement & {disabled: boolean};
+
+      expect(file.disabled).toBe(false);
+      expect(file.getAttribute('aria-disabled')).toBeNull();
+
+      services.hostOverlay.closeAll();
+      void unmount(component);
+    });
+
+    it('tells the same refusal again when the same file is chosen twice in a row, and goes on with a good file', async () => {
+      const client = clientWith([plugin()]);
+      const {component, target} = await mountManager(client);
+      const dialog = await openAddDialog(target);
+
+      chooseZip(target, new File(['x'], 'notes.txt'));
+      await vi.waitFor(() => expect(dialog.querySelector('[role="alert"]')).not.toBeNull());
+
+      const first = dialog.querySelector('[role="alert"]');
+
+      chooseZip(target, new File(['x'], 'notes.txt'));
+      await vi.waitFor(() => expect(dialog.querySelector('[role="alert"]')).not.toBe(first));
+
+      expect(dialog.querySelector('[role="alert"]')).not.toBeNull();
+
+      client.uploadPlugin.mockReturnValue(new Promise(() => undefined));
+      chooseZip(target);
+      await vi.waitFor(() => expect(dialog.querySelector('.mndw-upload__status')).not.toBeNull());
+
+      expect(dialog.querySelector('[role="alert"]')).toBeNull();
+      expect(addDialog()).not.toBeNull();
+
+      services.hostOverlay.closeAll();
+      void unmount(component);
+    });
+
+    it('moves a refusal to the page without telling it again when the dialog is closed, and back into a dialog opened again', async () => {
+      const client = clientWith([plugin()]);
+      const {component, target} = await mountManager(client);
+      const dialog = await openAddDialog(target);
+
+      chooseZip(target, new File(['x'], 'notes.txt'));
+      await vi.waitFor(() => expect(dialog.querySelector('[role="alert"]')).not.toBeNull());
+
+      document.querySelector('.mndw-add')?.dispatchEvent(
+        new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, composed: true}),
+      );
+      await vi.waitFor(() => expect(addDialog()).toBeNull());
+      await vi.waitFor(() => expect(uploadLine(target)).not.toBeNull());
+
+      expect(uploadLine(target)?.textContent).toContain('notes.txt: Choose a ZIP file.');
+      expect(target.querySelector('.mndw-upload [role="alert"]')).toBeNull();
+
+      const again = await openAddDialog(target);
+
+      expect(again.querySelector('.mndw-upload__error')?.textContent).toContain('notes.txt: Choose a ZIP file.');
+      expect(uploadLine(target)).toBeNull();
+
+      services.hostOverlay.closeAll();
+      void unmount(component);
+    });
+
+    it('keeps the catalog installs off while a file is on its way, and the file button off while one installs', async () => {
+      const client = clientWith([plugin()]);
+      const upload = deferred<UploadResult>();
+      const download = deferred<UploadResult>();
+
+      client.uploadPlugin.mockReturnValue(upload.promise);
+      client.installFromRepository.mockReturnValue(download.promise);
+      client.getRepositoryCatalog.mockResolvedValue({
+        ...catalogFixture,
+        plugins: catalogFixture.plugins.filter((row) => row.name === 'sample-widget'),
+      });
+
+      const {component, target} = await mountManager(client);
+      const dialog = await openAddDialog(target);
+
+      await vi.waitFor(() => expect(dialog.querySelector('.mndw-add__install')).not.toBeNull());
+
+      const install = (): HTMLElement & {disabled: boolean} => dialog.querySelector('.mndw-add__install') as never;
+
+      chooseZip(target);
+      await vi.waitFor(() => expect(client.uploadPlugin.mock.calls).toHaveLength(1));
+      await vi.waitFor(() => expect(install().disabled).toBe(true));
+
+      install().click();
+
+      expect(client.installFromRepository.mock.calls).toHaveLength(0);
+
+      upload.resolve({status: 'installed', entry: plugin()});
+      await vi.waitFor(() => expect(addDialog()).toBeNull());
+
+      const second = await openAddDialog(target);
+
+      await vi.waitFor(() => expect(second.querySelector('.mndw-add__install')).not.toBeNull());
+
+      (second.querySelector('.mndw-add__install') as HTMLElement).click();
+      await vi.waitFor(() =>
+        expect((second.querySelector('.mndw-add__file') as unknown as {disabled: boolean}).disabled).toBe(true)
+      );
+
+      expect(client.installFromRepository.mock.calls).toHaveLength(1);
+
+      download.resolve({status: 'installed', entry: plugin()});
+      services.hostOverlay.closeAll();
       void unmount(component);
     });
 
@@ -1550,7 +1734,14 @@ describe('PluginManager', () => {
 
       expect(again()?.disabled).toBe(false);
 
+      // The refusal stands in the dialog while it is open; the page has it again once the install has closed it.
       await installFromAddDialog(target, 'sample-widget');
+      await vi.waitFor(() => expect(client.installFromRepository.mock.calls).toHaveLength(1));
+
+      expect(addDialog()?.querySelector('.mndw-upload__error')).not.toBeNull();
+      expect(again()).toBeNull();
+
+      services.hostOverlay.closeAll();
       await vi.waitFor(() => expect(again()?.disabled).toBe(true));
 
       download.resolve({status: 'installed', entry: plugin()});
@@ -3646,7 +3837,7 @@ describe('PluginManager', () => {
       void unmount(component);
     });
 
-    it('closes the dialog when a file is chosen, so only the approval of that file is on the screen', async () => {
+    it('keeps the dialog while the file is sent and closes it when the device has the file, so only its approval is on the screen', async () => {
       const client = clientWith([plugin()]);
       const fresh = plugin({name: 'sample-backend', label: 'Sample backend', approval: 'pending', enabled: false});
       const uploading = deferred<UploadResult>();
@@ -3660,7 +3851,8 @@ describe('PluginManager', () => {
       chooseZip(target);
       flushSync();
       await vi.waitFor(() => expect(client.uploadPlugin.mock.calls).toHaveLength(1));
-      await vi.waitFor(() => expect(addDialog()).toBeNull());
+
+      expect(addDialog()).not.toBeNull();
 
       uploading.resolve({status: 'pending', entry: fresh});
       await vi.waitFor(() => expect(document.querySelector('.mndw-approval')).not.toBeNull());

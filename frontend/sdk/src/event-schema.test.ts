@@ -393,7 +393,7 @@ describe('event contract', () => {
     )) as Record<string, unknown>;
 
     expect(limit).toEqual({type: 'error', code: 'LIMIT', message: 'plugin notice rate limit exceeded'});
-    expect(invalidMessage).toEqual({type: 'error', code: 'INVALID_MESSAGE', message: 'invalid publish message'});
+    expect(invalidMessage).toEqual({type: 'error', code: 'INVALID_MESSAGE', message: 'plugin is supplied by mndwd'});
   });
 
   it('generates a JSON Schema document from the runtime schema', () => {

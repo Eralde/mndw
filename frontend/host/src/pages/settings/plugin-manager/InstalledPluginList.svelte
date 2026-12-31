@@ -802,6 +802,18 @@ $effect(() => {
   margin: 0;
 }
 
+/* Air above and below the row head: on touch the chevron and the switch each keep their 44px tap area and at least
+   8px stand between those of neighboring rows. A mouse gets a little less. */
+.mndw-installed :global(.mndw-installed__item)::part(header) {
+  padding-block: 0.125rem;
+}
+
+@media (pointer: coarse) {
+  .mndw-installed :global(.mndw-installed__item)::part(header) {
+    padding-block: var(--mndw-space-1);
+  }
+}
+
 /* The strip is only there when one confirmation updates two plugins or more. One line at every width: the count and
    the button do not wrap. */
 .mndw-installed__updates-bar {

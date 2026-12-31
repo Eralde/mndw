@@ -44,6 +44,7 @@ A part with nothing in it is left out.
   strongest dot on the page.
 - On a phone, each service on the Entware page has three buttons that keep their places: start, stop and restart. Those
   that make no sense now are pale. Below them is a row "Autostart" with a switch, which had no label before.
+- In the list of Entware packages, the check box and the arrow of a row stand beside the name of the package.
 - Switches are larger on a touch screen, and so are the chevrons that open a row.
 - On a phone, the switches in the settings of mndw and of its cards stand at the end of the row, after the text, as in
   iOS and Android. On the settings tab of the Wi-Fi system page they stand before the title on a wide screen.

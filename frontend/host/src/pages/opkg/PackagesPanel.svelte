@@ -846,6 +846,18 @@ mndw-table { display: block; min-width: 0; }
 .packages-panel.compact mndw-table::part(select-cell) { width: 1.75rem; }
 .packages-panel.compact mndw-table::part(expand-cell) { width: 2rem; }
 
+/* The centre of the first line of a package name, from the top of a row; PackageNameCell puts the name there. The
+   check box and the chevron of a row stand level with it instead of in the middle of the row's height. */
+.packages-panel { --package-first-line: max(calc(var(--mndw-space-2) + 0.5lh), calc(var(--mndw-target-min) / 2)); }
+mndw-table::part(select-cell cell), mndw-table::part(expand-cell cell) { vertical-align: top; }
+mndw-table::part(select-cell cell) {
+  padding-block-start: max(0px, calc(var(--package-first-line) - max(1.25rem, var(--mndw-target-min)) / 2));
+}
+/* Half the height of the expand button: its icon (1rem) and its padding (space-1) on both sides. */
+mndw-table::part(expand-cell cell) {
+  padding-block-start: calc(var(--package-first-line) - (1rem + 2 * var(--mndw-space-1)) / 2);
+}
+
 mndw-table::part(viewport) {
   overflow: auto;
   max-height: calc(100vh - 218px);

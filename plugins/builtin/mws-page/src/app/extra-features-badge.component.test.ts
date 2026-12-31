@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import {
   DestroyRef,
   type WritableSignal,
@@ -103,8 +104,20 @@ describe('ExtraFeaturesBadgeComponent', () => {
     const badge = fixture.nativeElement.querySelector<HTMLButtonElement>('.extra-features-badge');
 
     expect(badge?.textContent).toContain(text);
+    expect(badge?.querySelector('.extra-features-text')?.textContent).toBe(text);
+    expect(badge?.getAttribute('aria-label')).toBe(text);
     expect(badge?.classList.contains(tone)).toBe(true);
     expect(badge?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('hides the text on a phone and keeps a touch area around the icon', () => {
+    // The test runner drops component styles, so the file itself is read.
+    const source = readFileSync('src/app/extra-features-badge.component.scss', 'utf8');
+    const phoneRules = /@media \(max-width: 40rem\) \{([\s\S]*)\}\s*$/.exec(source)?.[1] ?? '';
+
+    expect(phoneRules).toMatch(/\.extra-features-text \{\s*display: none;/);
+    expect(phoneRules).toMatch(/&::after \{[^}]*width: max\(var\(--mndw-target-min\), 100%\);/);
+    expect(phoneRules).toMatch(/&::after \{[^}]*height: max\(var\(--mndw-target-min\), 100%\);/);
   });
 
   it('opens against the badge, updates from immediate truth, and closes on dismissal or destroy', async () => {

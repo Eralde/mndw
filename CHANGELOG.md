@@ -39,6 +39,8 @@ A part with nothing in it is left out.
 - On a phone the side menu is as wide as the screen, with larger text and icons and taller rows. The menu button
   turns into a cross while it is open, and the page behind it stays out of reach. The menu opens at the current page and
   closes with the Back button.
+- On a phone, the "Extra features active" badge beside the title of the MWS page is only a round icon, so the page starts
+  higher. A screen reader still reads the full text.
 - The Ports card no longer lists a device cabled to an extender under the device's own port with the same number. Two
   devices with the same name on one port are now both listed.
 - The event log uses plain words: "Internet connection is up" instead of "WAN connected", the names of plugins instead

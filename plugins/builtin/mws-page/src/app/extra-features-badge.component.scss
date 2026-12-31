@@ -4,6 +4,7 @@
 }
 
 .extra-features-badge {
+  position: relative;
   display: inline-flex;
   gap: var(--mndw-space-2);
   align-items: center;
@@ -46,4 +47,29 @@
 
 .extra-features-icon {
   font-weight: var(--mndw-weight-semibold);
+}
+
+// On a phone the badge is its icon: the text stays the accessible name (aria-label), and the touch area grows to the
+// minimum around the smaller circle.
+@media (max-width: 40rem) {
+  .extra-features-badge {
+    justify-content: center;
+    width: 1.875rem;
+    height: 1.875rem;
+    padding: 0;
+
+    &::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(var(--mndw-target-min), 100%);
+      height: max(var(--mndw-target-min), 100%);
+      transform: translate(-50%, -50%);
+    }
+  }
+
+  .extra-features-text {
+    display: none;
+  }
 }

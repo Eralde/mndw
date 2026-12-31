@@ -8,4 +8,4 @@
   [attr.aria-expanded]="popoverOpen()"
   [attr.aria-label]="extraFeaturesBadgeText()"
   (click)="openExtraFeatures($event)"
-><span class="extra-features-icon" aria-hidden="true">{{ extraFeaturesIcon() }}</span>{{ extraFeaturesBadgeText() }}</button>
+><span class="extra-features-icon" aria-hidden="true">{{ extraFeaturesIcon() }}</span><span class="extra-features-text">{{ extraFeaturesBadgeText() }}</span></button>

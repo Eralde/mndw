@@ -176,16 +176,18 @@ function toggleDetails(): void {
         ></mndw-spinner>
       {/if}
     </span>
-    <div class="connection-card__identity">
-      <h3 class="connection-card__name mndw-type-heading-3">{name}</h3>
-      <p class="connection-card__type mndw-type-caption">{type}</p>
+    <div class="connection-card__main">
+      <div class="connection-card__identity">
+        <h3 class="connection-card__name mndw-type-heading-3">{name}</h3>
+        <p class="connection-card__type mndw-type-caption">{type}</p>
+      </div>
+      <span class="connection-card__status mndw-badge {badgeClass}">
+        <span>{statusText}</span>
+        {#if uptimeText !== null}
+          <span class="connection-card__uptime">{uptimeText}</span>
+        {/if}
+      </span>
     </div>
-    <span class="connection-card__status mndw-badge {badgeClass}">
-      <span>{statusText}</span>
-      {#if uptimeText !== null}
-        <span class="connection-card__uptime">{uptimeText}</span>
-      {/if}
-    </span>
     <span class="connection-card__actions">
       <mndw-button
         class="connection-card__chart-toggle"
@@ -248,8 +250,8 @@ function toggleDetails(): void {
 
 :global(.internet-widget) .connection-card__heading {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  /* The first track matches the name line; controls stay there as the identity grows into a second track. */
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  /* The first track matches the name line; controls stay there as the name and the status grow into a second track. */
   grid-template-rows: var(--mndw-type-heading-3-line-height) auto;
   align-items: center;
   column-gap: var(--mndw-space-2);
@@ -278,13 +280,22 @@ function toggleDetails(): void {
   margin-block-start: var(--mndw-space-1);
 }
 
-:global(.internet-widget) .connection-card__identity {
-  min-width: 0;
+:global(.internet-widget) .connection-card__main {
+  display: flex;
+  flex-wrap: wrap;
   grid-column: 2;
   grid-row: 1 / span 2;
+  gap: var(--mndw-space-2);
 
   /* The status stands on the baseline of the name, not on the middle of its line. */
-  align-self: baseline;
+  align-items: baseline;
+  min-width: 0;
+}
+
+/* The name keeps at least this much room; the status goes under it when it would take more. */
+:global(.internet-widget) .connection-card__identity {
+  flex: 1 1 6rem;
+  min-width: 0;
 }
 
 :global(.internet-widget) .connection-card__name {
@@ -298,13 +309,13 @@ function toggleDetails(): void {
 }
 
 :global(.internet-widget) .connection-card__status {
-  justify-self: end;
-  align-self: baseline;
   white-space: normal;
 }
 
 :global(.internet-widget) .connection-card__actions {
   display: inline-flex;
+  grid-column: 3;
+  grid-row: 1;
   align-items: center;
   gap: var(--mndw-space-1);
 }
@@ -326,21 +337,10 @@ function toggleDetails(): void {
   font-variant-numeric: tabular-nums;
 }
 
+/* A narrow tile: the name takes the line and the status goes under it, whatever its text. */
 @container mndw-tile (max-width: 22.5rem) {
-  :global(.internet-widget) .connection-card__heading {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-rows: var(--mndw-type-heading-3-line-height) auto auto;
-  }
-
   :global(.internet-widget) .connection-card__identity {
-    grid-row: 1 / span 2;
-  }
-
-  :global(.internet-widget) .connection-card__status {
-    grid-column: 2 / -1;
-    grid-row: 3;
-    justify-self: start;
-    margin-block-start: var(--mndw-space-2);
+    flex-basis: 100%;
   }
 }
 </style>

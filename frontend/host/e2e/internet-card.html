@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Internet connection card browser fixture</title>
+    <style>
+      body {
+        margin: 0;
+        background: var(--mndw-bg);
+        color: var(--mndw-text);
+        font: var(--mndw-type-body);
+      }
+
+      /* The dashboard tile: the body pads by the tile inset, the mount is the `mndw-tile` container, and the widget
+         pads its content by `--mndw-space-2`. The tile is as wide as the query says. */
+      .fixture-tile {
+        box-sizing: border-box;
+        border: 1px solid var(--mndw-border);
+        background: var(--mndw-surface);
+      }
+
+      .fixture-tile .internet-widget__content {
+        padding: var(--mndw-space-2);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/internet-card-fixture.ts"></script>
+  </body>
+</html>

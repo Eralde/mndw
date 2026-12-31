@@ -49,6 +49,8 @@ A part with nothing in it is left out.
 - In the list of Entware packages, the check box and the arrow of a row stand beside the name of the package.
 - On a phone, the state of a page or of a client stands on a line of its own under the title. Before, a short one stood
   beside the title and a long one under it, so the page moved when the state changed.
+- In the Internet card, a long state such as "Internet access check failed" no longer squeezes the name of the
+  connection to one letter per line. It goes under the name.
 - Switches are larger on a touch screen, and so are the chevrons that open a row.
 - On a phone, the switches in the settings of mndw and of its cards stand at the end of the row, after the text, as in
   iOS and Android. On the settings tab of the Wi-Fi system page they stand before the title on a wide screen.

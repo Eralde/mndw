@@ -314,10 +314,6 @@ describe('InternetWidget', () => {
     expect(connectionCardSource).toMatch(
       /grid-template-rows:\s*var\(--mndw-type-heading-3-line-height\)\s+auto;/u,
     );
-    expect(connectionCardSource).toMatch(/\.connection-card__identity\s*\{[^}]*grid-row:\s*1\s*\/\s*span 2;/su);
-    expect(connectionCardSource.slice(connectionCardSource.indexOf('@container'))).toMatch(
-      /grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)\s+auto;/u,
-    );
     expect(connectionCardSource).toMatch(
       /\.connection-card__actions\s*\{[^}]*gap:\s*var\(--mndw-space-1\);/su,
     );

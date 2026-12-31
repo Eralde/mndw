@@ -96,6 +96,10 @@ and the header row grows to `--mndw-target-min`. Data rows grow to 44 px only wh
 handle is present; plain tables keep their density. Set `data-mndw-density="touch"` to force larger table controls
 on fine pointers, or `"compact"` to opt out on coarse pointers.
 
+A column's `align` places its heading and its values at the same edge. In an `end` column the sort arrow stands before
+the label, so the label ends where the values end; in a `center` column the label, not label and arrow together, stays
+over the middle of the values.
+
 Set `activate-on="row"` to make body rows activatable: a primary-button click on a row outside its controls emits
 `mndwrowactivate` with `{key}`, and rows show a pointer cursor. The click is ignored when text is selected after it
 or when the pointer moved 4 px or more since the press. Buttons, links, inputs, `mndw-checkbox` elements, drag

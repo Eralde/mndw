@@ -242,6 +242,30 @@ export class MndwTable<Row = unknown> extends LitElement {
       padding: var(--mndw-space-2);
     }
 
+    /*
+     * The button spans the cell, so the label and arrow follow the column's alignment like the values do. A cell
+     * too narrow for both lets the arrow spill out at the start, so the label itself stays where the values are.
+     */
+    .align-end > .sort-button {
+      justify-content: flex-end;
+    }
+
+    .align-center > .sort-button {
+      justify-content: center;
+    }
+
+    /* The arrow goes before the label, so the label's own end is the column's end, in line with the values. */
+    .align-end > .sort-button > [part='sort-indicator'] {
+      order: -1;
+      margin-inline: 0 var(--mndw-space-1);
+    }
+
+    /* An empty box as wide as the arrow keeps the label itself, not label and arrow, over the middle of the values. */
+    .align-center > .sort-button::before {
+      content: '';
+      flex: 0 0 calc(1rem + var(--mndw-space-1));
+    }
+
     [part='row'][data-row-controls='true'] {
       height: var(--mndw-target-min);
     }

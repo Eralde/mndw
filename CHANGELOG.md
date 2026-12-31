@@ -41,6 +41,8 @@ A part with nothing in it is left out.
 - On a phone the side menu is as wide as the screen, with larger text and icons and taller rows. The menu button
   turns into a cross while it is open, and the page behind it stays out of reach. The menu opens at the current page and
   closes with the Back button.
+- In tables, the heading of a column of numbers stands over the numbers. It stood at the other side of the column when the
+  table could be sorted by it.
 - On a phone, the "Extra features active" badge beside the title of the MWS page is only a round icon, so the page starts
   higher. A screen reader still reads the full text.
 - The Transition log of the MWS page fits a phone: each event takes two lines, and nothing scrolls sideways. On every
@@ -224,6 +226,8 @@ A part with nothing in it is left out.
 - **Breaking:** a script that approves or denies a new plugin through mndwd must send the digest of its file: `POST
   /api/mgmt/approve` and `/api/mgmt/deny` take `{"name", "install"}`, where `install` is the `installDigest` from the
   answer of the upload or from the plugin list. Without it the answer is 409.
+- `align: 'end'` and `align: 'center'` on a column of `mndw-table` move the heading of a sortable column too; it stayed at
+  the start before. In an `end` column the sort arrow stands before the label.
 - `mndw zip` ends with a line that says where the archive goes: "To install: in mndw, open Settings → Plugins → Add
   plugin → Install from file." It prints once, also with `--target all`.
 - Plugins can record history: declare `history.series` in the manifest (a gauge, a counter or an event series), write

@@ -92,6 +92,8 @@ describe('MapSettingsDialogComponent', () => {
     expect(element.querySelector<HTMLElement & {value: string}>('[data-field="load-threshold"]')?.value).toBe('70');
     expect(element.querySelector<HTMLElement & {value: string}>('[data-field="load-interval"]')?.value).toBe('3');
     expect(element.querySelector<HTMLElement & {value: string}>('[data-field="band-mode"]')?.value).toBe('higher');
+    // A row of two long Russian labels is wider than a phone; the grid layout wraps them inside the dialog.
+    expect(element.querySelector('[data-field="band-mode"]')?.getAttribute('layout')).toBe('grid');
 
     element.querySelector<HTMLElement>('mndw-segment[value="each"]')?.dispatchEvent(
       new MouseEvent('click', {bubbles: true}),

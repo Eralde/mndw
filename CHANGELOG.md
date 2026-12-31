@@ -30,6 +30,7 @@ A part with nothing in it is left out.
 - Fields that depend on a switch, a checkbox or a choice above them have a line beside them: in the settings of a client,
   of an extender and of the Wi-Fi system's map. The IP address of an extender is always shown, and can be changed while
   "Static IP" is on.
+- The settings of the Wi-Fi system's map fit on a phone; some fields ran past the edge of the screen.
 - The Ports card no longer lists a device cabled to an extender under the device's own port with the same number. Two
   devices with the same name on one port are now both listed.
 - The event log uses plain words: "Internet connection is up" instead of "WAN connected", the names of plugins instead

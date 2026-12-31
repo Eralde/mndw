@@ -187,8 +187,6 @@ jobs:
           retention-days: 7
 
   native:
-    # Not a gate for a tag push until the core's ASan suite passes on the runner; the weekly and manual runs keep it.
-    if: github.event_name != 'push'
     uses: ./.github/workflows/ci-native.yml
     permissions:
       contents: read

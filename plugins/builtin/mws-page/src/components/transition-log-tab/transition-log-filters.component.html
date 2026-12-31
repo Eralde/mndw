@@ -1,0 +1,71 @@
+<div
+  class="form"
+  [class.windowed]="windowed()"
+  data-role="filters"
+  [attr.data-overlay-initial-focus]="windowed() ? '' : null"
+  [attr.tabindex]="windowed() ? -1 : null"
+>
+  <div class="filters">
+    <mndw-field [label]="t('transition-log.client')">
+      <mndw-input
+        data-filter="client"
+        type="search"
+        [value]="state().client()"
+        (input)="onText('client', $event)"
+      ></mndw-input>
+    </mndw-field>
+    <mndw-field [label]="t('transition-log.source')">
+      <mndw-input
+        data-filter="source"
+        type="search"
+        [value]="state().source()"
+        (input)="onText('source', $event)"
+      ></mndw-input>
+    </mndw-field>
+    <mndw-field [label]="t('transition-log.target')">
+      <mndw-input
+        data-filter="target"
+        type="search"
+        [value]="state().target()"
+        (input)="onText('target', $event)"
+      ></mndw-input>
+    </mndw-field>
+    <mndw-field [label]="t('transition-log.time')">
+      <mndw-select
+        data-filter="time"
+        [value]="state().currentSince() === null ? 'all' : 'current'"
+        (change)="onTime($event)"
+      >
+        <mndw-option value="all">{{ t('transition-log.all') }}</mndw-option>
+        <mndw-option value="current">{{ t('transition-log.current') }}</mndw-option>
+      </mndw-select>
+    </mndw-field>
+  </div>
+  <fieldset class="event-types">
+    <legend>{{ t('transition-log.event-types') }}</legend>
+    <div class="event-options">
+      @for (type of eventTypes; track type) {
+        <mndw-button
+          variant="secondary"
+          [attr.data-event-type]="type"
+          [attr.aria-pressed]="state().isEventTypeSelected(type)"
+          (click)="state().toggleEventType(type)"
+        >
+          @if (state().isEventTypeSelected(type)) {
+            <mndw-icon name="check"></mndw-icon>
+          }
+          {{ eventLabel(type) }}
+        </mndw-button>
+      }
+    </div>
+  </fieldset>
+  @if (windowed()) {
+    <div class="announcement" role="status">{{ announcement()() }}</div>
+    <div class="window-end">
+      <span class="count" data-role="window-count">{{ count()() }}</span>
+      <mndw-button variant="ghost" data-action="reset-filters" (click)="state().reset()">
+        {{ t('transition-log.reset') }}
+      </mndw-button>
+    </div>
+  }
+</div>

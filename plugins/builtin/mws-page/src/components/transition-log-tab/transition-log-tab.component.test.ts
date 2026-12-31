@@ -5,13 +5,13 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {TransitionLogStream} from '../../api/transition-log-api';
 import {MwsApiService} from '../../api/mws-api.service';
 import type {TransitionLogEntry} from '../../domain/transition-log/transition-log.types';
-import {TRANSLATOR} from '../../tokens';
+import {OVERLAY, TRANSLATOR} from '../../tokens';
 import enCatalog from '../../../i18n/en.json';
 import ruCatalog from '../../../i18n/ru.json';
 import tabTemplate from './transition-log-tab.component.html?raw';
 import tabStyles from './transition-log-tab.component.scss?raw';
 import {PHONE_ENTRY_STEP, TransitionLogTabComponent} from './transition-log-tab.component';
-import {ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
+import {ApplicationRef, ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
 
 type Fixture = ReturnType<typeof TestBed.createComponent<TransitionLogTabComponent>>;
 
@@ -38,17 +38,40 @@ function entry(overrides: Partial<TransitionLogEntry> = {}): TransitionLogEntry 
   };
 }
 
+/** The host overlay: `open` mounts the content at once, as the host does, into `target`, and answers a new window. */
+function fakeOverlay() {
+  const target = document.createElement('div');
+  const windows: {closed: Promise<{reason: string}>; close: ReturnType<typeof vi.fn>; end: (reason: string) => void}[] =
+    [];
+  const open = vi.fn((options: {mount: (target: HTMLElement, layer: unknown) => void}) => {
+    let end: (reason: string) => void = () => undefined;
+    const closed = new Promise<{reason: string}>((resolve) => {
+      end = (reason) => resolve({reason});
+    });
+    const session = {closed, close: vi.fn(() => end('api')), end};
+
+    windows.push(session);
+    options.mount(target, {setCleanup: vi.fn()});
+
+    return session;
+  });
+
+  return {open, windows, target, closeByPerson: () => windows.at(-1)?.end('escape')};
+}
+
 describe('TransitionLogTabComponent', () => {
   let data$: Subject<unknown>;
   let abort: ReturnType<typeof vi.fn>;
   let startTransitionLogStream: ReturnType<typeof vi.fn>;
   let catalog: typeof enCatalog = enCatalog;
+  let overlay: ReturnType<typeof fakeOverlay>;
 
   async function configure(): Promise<void> {
     TestBed.resetTestingModule();
 
     data$ = new Subject<unknown>();
     abort = vi.fn(() => true);
+    overlay = fakeOverlay();
     startTransitionLogStream = vi.fn(
       () => ({process: {abort}, data$: data$.asObservable()} as unknown as TransitionLogStream),
     );
@@ -69,6 +92,7 @@ describe('TransitionLogTabComponent', () => {
       providers: [
         {provide: MwsApiService, useValue: {startTransitionLogStream}},
         {provide: TRANSLATOR, useValue: createTestI18n(catalog)},
+        {provide: OVERLAY, useValue: overlay},
       ],
     }).compileComponents();
   }
@@ -407,7 +431,7 @@ describe('TransitionLogTabComponent', () => {
     fixture.componentInstance.compact.set(true);
     fixture.detectChanges();
     expect(order()).toEqual(['Abe', 'Mid', 'Zed']);
-    expect((table as unknown as {sort: unknown}).sort).toBeNull();
+    expect((query(fixture, 'mndw-table') as unknown as {sort: unknown}).sort).toBeNull();
 
     fixture.componentInstance.compact.set(false);
     fixture.detectChanges();
@@ -532,5 +556,190 @@ describe('TransitionLogTabComponent', () => {
     createObjectURL.mockRestore();
     click.mockRestore();
     vi.restoreAllMocks();
+  });
+
+  describe('on a phone, the filters in a window', () => {
+    function drawWindow(): void {
+      TestBed.inject(ApplicationRef).tick();
+    }
+
+    function typeInWindow(filter: string, value: string): void {
+      const input = overlay.target.querySelector<ValueElement>(`[data-filter="${filter}"]`);
+
+      if (input === null) {
+        throw new Error(`The window has no ${filter} field`);
+      }
+
+      input.value = value;
+
+      input.dispatchEvent(new Event('input', {bubbles: true}));
+      drawWindow();
+    }
+
+    it('opens the host window from the button, with the fields in it and none in the page', () => {
+      const fixture = renderWith([entry(), entry({id: '2', client: 'Phone'})], {compact: true});
+      const toggle = query(fixture, '[data-action="toggle-filters"]');
+
+      toggle.click();
+      fixture.detectChanges();
+      drawWindow();
+
+      expect(overlay.open).toHaveBeenCalledOnce();
+      expect(overlay.open.mock.calls[0]?.[0]).toMatchObject({
+        kind: 'modal',
+        title: 'Filters',
+        closeOnEscape: true,
+        restoreFocus: true,
+        showCloseButton: true,
+      });
+      expect(toggle.getAttribute('aria-haspopup')).toBe('dialog');
+      expect(toggle.hasAttribute('aria-expanded')).toBe(false);
+      expect(fixture.nativeElement.querySelector('[data-filter]')).toBeNull();
+      expect(overlay.target.querySelectorAll('[data-filter]')).toHaveLength(4);
+      expect(overlay.target.querySelectorAll('[data-event-type]')).toHaveLength(5);
+
+      toggle.click();
+      expect(overlay.open).toHaveBeenCalledOnce();
+    });
+
+    it('applies a filter at once, counts the matches in the window, and resets from there', () => {
+      const fixture = renderWith([entry(), entry({id: '2', client: 'Phone'})], {compact: true});
+
+      query(fixture, '[data-action="toggle-filters"]').click();
+      fixture.detectChanges();
+      drawWindow();
+      typeInWindow('client', 'Phone');
+      fixture.detectChanges();
+
+      const status = overlay.target.querySelector('[data-role="window-count"]');
+
+      expect(fixture.componentInstance.visibleEntries()).toHaveLength(1);
+      expect(query(fixture, '[data-action="toggle-filters"]').textContent?.trim()).toBe('Filters: 1');
+      expect(status?.textContent?.trim()).toBe('1 of 2');
+      expect(fixture.nativeElement.querySelector('[data-action="reset-filters"]')).toBeNull();
+
+      overlay.target.querySelector<HTMLElement>('[data-action="reset-filters"]')?.click();
+      fixture.detectChanges();
+      drawWindow();
+
+      expect(fixture.componentInstance.visibleEntries()).toHaveLength(2);
+      expect(status?.textContent?.trim()).toBe('2 of 2');
+    });
+
+    it('closes when the tab is left, without taking the focus, and opens again from the button', async () => {
+      const fixture = renderWith([entry(), entry({id: '2', client: 'Phone'})], {compact: true});
+
+      query(fixture, '[data-action="toggle-filters"]').click();
+      fixture.detectChanges();
+      drawWindow();
+
+      fixture.componentRef.setInput('active', false);
+      fixture.detectChanges();
+      expect(overlay.windows[0]?.close).toHaveBeenCalledOnce();
+
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(document.activeElement).toBe(document.body);
+
+      fixture.componentRef.setInput('active', true);
+      fixture.detectChanges();
+      query(fixture, '[data-action="toggle-filters"]').click();
+      fixture.detectChanges();
+      expect(overlay.open).toHaveBeenCalledTimes(2);
+    });
+
+    it('speaks the announcement of the tab from a hidden region, and not the count that new entries change', () => {
+      const fixture = renderWith([entry(), entry({id: '2', client: 'Phone'})], {compact: true});
+
+      query(fixture, '[data-action="toggle-filters"]').click();
+      fixture.detectChanges();
+      drawWindow();
+      typeInWindow('client', 'Phone');
+      fixture.detectChanges();
+
+      const count = overlay.target.querySelector('[data-role="window-count"]');
+      const spoken = overlay.target.querySelector('[role="status"]');
+
+      expect(count?.hasAttribute('role')).toBe(false);
+      expect(spoken?.contains(count ?? null)).toBe(false);
+      expect(spoken?.textContent?.trim()).toBe('Showing 1 of 2');
+
+      data$.next([entry({id: '3', client: 'Phone'})]);
+      fixture.detectChanges();
+      drawWindow();
+      expect(count?.textContent?.trim()).toBe('2 of 3');
+      expect(spoken?.textContent?.trim()).toBe('Showing 1 of 2');
+    });
+
+    it('gives the focus back to the button when the window closes and nothing holds it', async () => {
+      const fixture = renderWith([entry()], {compact: true});
+      const toggle = query(fixture, '[data-action="toggle-filters"]');
+
+      toggle.click();
+      fixture.detectChanges();
+      overlay.closeByPerson();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(document.activeElement).toBe(toggle);
+    });
+  });
+
+  it('ends the hold on the list when the person changes the filters or the sort, whatever became of the lift', () => {
+    const fixture = renderWith([entry({id: '1', timestamp: 100})], {compact: true});
+    const list = query(fixture, '.entries');
+    const rows = (): number => (query(fixture, 'mndw-table') as unknown as {rows: unknown[]}).rows.length;
+
+    list.dispatchEvent(new Event('touchstart'));
+    data$.next([entry({id: '2', timestamp: 200})]);
+    fixture.detectChanges();
+    expect(rows()).toBe(1);
+
+    query(fixture, '[data-action="toggle-filters"]').click();
+    fixture.detectChanges();
+    TestBed.inject(ApplicationRef).tick();
+    overlay.target.querySelector<HTMLElement>('[data-event-type="left"]')?.click();
+    fixture.detectChanges();
+    expect(rows()).toBe(2);
+
+    list.dispatchEvent(new Event('touchstart'));
+    data$.next([entry({id: '3', timestamp: 400})]);
+    fixture.detectChanges();
+    expect(rows()).toBe(2);
+
+    query(fixture, 'mndw-table').dispatchEvent(
+      new CustomEvent('mndwsortchange', {detail: {sort: {columnId: 'client', direction: 'asc'}}}),
+    );
+    fixture.detectChanges();
+    expect(rows()).toBe(3);
+  });
+
+  it('starts at the newest entry again when the filters or the sort change', () => {
+    const fixture = renderWith([entry({id: '1', client: 'Phone'}), entry({id: '2'})], {compact: true});
+    const list = query(fixture, '.entries');
+
+    list.scrollTop = 120;
+
+    query(fixture, '[data-action="toggle-filters"]').click();
+    fixture.detectChanges();
+    TestBed.inject(ApplicationRef).tick();
+
+    const input = overlay.target.querySelector<ValueElement>('[data-filter="client"]');
+
+    if (input === null) {
+      throw new Error('The window has no client field');
+    }
+
+    input.value = 'Phone';
+
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+    expect(list.scrollTop).toBe(0);
+
+    list.scrollTop = 120;
+
+    query(fixture, 'mndw-table').dispatchEvent(
+      new CustomEvent('mndwsortchange', {detail: {sort: {columnId: 'client', direction: 'asc'}}}),
+    );
+    expect(list.scrollTop).toBe(0);
   });
 });

@@ -1,0 +1,82 @@
+:host {
+  display: block;
+}
+
+// The window is mounted by the host outside the page root, so the form brings the page's own text settings.
+.form {
+  display: grid;
+  gap: var(--mndw-space-3);
+  color: var(--mndw-text);
+  font-family: var(--mndw-font-sans);
+
+  &:focus {
+    outline: none;
+  }
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mndw-space-3);
+  align-items: end;
+
+  mndw-field {
+    flex: 0 1 13rem;
+    min-width: 0;
+  }
+}
+
+.event-types {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  legend {
+    display: block;
+    margin-bottom: var(--mndw-space-1);
+    padding: 0;
+    color: var(--mndw-text);
+    font-weight: var(--mndw-weight-semibold);
+  }
+}
+
+// A gap of at least 0.5rem keeps the touch areas of neighbours apart.
+.event-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mndw-space-2);
+}
+
+.windowed .filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--mndw-space-2) var(--mndw-space-3);
+
+  mndw-field {
+    flex: none;
+  }
+}
+
+// The count is already on the window as text; this region only speaks it after a filter changes.
+.announcement {
+  position: absolute;
+  overflow: hidden;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  white-space: nowrap;
+}
+
+.window-end {
+  display: flex;
+  gap: var(--mndw-space-2);
+  justify-content: space-between;
+  align-items: center;
+}
+
+.count {
+  color: var(--mndw-text-subtle);
+  font: var(--mndw-type-caption);
+}

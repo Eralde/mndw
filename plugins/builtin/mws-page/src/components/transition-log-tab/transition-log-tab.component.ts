@@ -1,4 +1,6 @@
+import {NgTemplateOutlet} from '@angular/common';
 import {
+  ApplicationRef,
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
   ElementRef,
@@ -6,41 +8,30 @@ import {
   type OnDestroy,
   type SimpleChanges,
   computed,
+  effect,
   inject,
   input,
+  linkedSignal,
   signal,
+  untracked,
+  viewChild,
 } from '@angular/core';
-import {
-  type Column,
-  type MndwInput,
-  type MndwSelect,
-  type MndwSortChangeDetail,
-  type SortState,
-  column,
-} from '@mndw/ui';
+import type {OverlaySession} from '@mndw/sdk';
+import {type Column, type MndwSortChangeDetail, type SortState, column} from '@mndw/ui';
 import type {Subscription} from 'rxjs';
 import {MwsApiService} from '../../api/mws-api.service';
 import {transitionLogCsv} from '../../domain/transition-log/transition-log-csv';
-import {
-  ALL_TRANSITION_EVENT_TYPES,
-  type TransitionLogFilters,
-  countActiveTransitionLogFilters,
-  filterTransitionLog,
-} from '../../domain/transition-log/transition-log-filters';
+import {filterTransitionLog} from '../../domain/transition-log/transition-log-filters';
 import {newestTransitionLogFirst, sortTransitionLog} from '../../domain/transition-log/transition-log-order';
 import type {TransitionEventType, TransitionLogEntry} from '../../domain/transition-log/transition-log.types';
 import {MwsDataService} from '../../services/mws-data.service';
-import {TRANSLATOR} from '../../tokens';
+import {openTransitionLogFilters} from '../../open-transition-log-filters';
+import {OVERLAY, TRANSLATOR} from '../../tokens';
 import {narrowView} from '../narrow-view';
 import {type TransitionLogCellText, twoLineCell} from './transition-log-cells';
-
-const EVENT_TYPE_LABELS: Record<TransitionEventType, string> = {
-  'connected': 'transition-log.connected',
-  'left': 'transition-log.left',
-  'transition': 'transition-log.transition',
-  'pmk-cache': 'transition-log.pmk-cache',
-  'fast-transition': 'transition-log.fast-transition',
-};
+import {TransitionLogFilterState} from './transition-log-filter-state';
+import {EVENT_TYPE_LABELS, TransitionLogFiltersComponent} from './transition-log-filters.component';
+import {captureEntryAnchor, restoreEntryAnchor} from './transition-log-scroll';
 
 /** The two-line entries of the phone layout are slow to redraw in Safari, so a phone shows the log in steps. */
 export const PHONE_ENTRY_STEP = 200;
@@ -52,25 +43,29 @@ const DASH = '—';
   standalone: true,
   templateUrl: './transition-log-tab.component.html',
   styleUrls: ['./transition-log-tab.component.scss'],
+  imports: [NgTemplateOutlet, TransitionLogFiltersComponent],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  host: {'[class.compact]': 'compact()'},
 })
 export class TransitionLogTabComponent implements OnChanges, OnDestroy {
   private readonly api = inject(MwsApiService);
   private readonly data = inject(MwsDataService, {optional: true});
   private readonly translator = inject(TRANSLATOR);
+  private readonly overlay = inject(OVERLAY, {optional: true});
+  private readonly appRef = inject(ApplicationRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly scroller = viewChild<ElementRef<HTMLElement>>('entries');
 
   public readonly active = input(false);
   /** True while the log is narrow enough for the phone layout: the width the tables of this page switch at. */
   public readonly compact = narrowView();
 
-  protected readonly eventTypes = ALL_TRANSITION_EVENT_TYPES;
   protected readonly filtersOpen = signal(false);
-  protected readonly selectedEventTypes = signal<readonly TransitionEventType[]>(ALL_TRANSITION_EVENT_TYPES);
-  protected readonly clientFilter = signal('');
-  protected readonly sourceFilter = signal('');
-  protected readonly targetFilter = signal('');
-  protected readonly currentSince = signal<number | null>(null);
+  /** The values of the filters; the panel in the page and the window of a phone edit this one object. */
+  protected readonly filterState = new TransitionLogFilterState(() => this.onFiltersChanged());
+  /** True while a finger is on the list: its rows then stay as they are, so nothing moves under the finger. */
+  private readonly touching = signal(false);
+  private filtersWindow: OverlaySession | null = null;
   protected readonly sort = signal<SortState | null>(null);
   protected readonly phoneEntryLimit = signal(PHONE_ENTRY_STEP);
   /** Said by the status region after the person changes a filter; new entries never change it. */
@@ -78,17 +73,10 @@ export class TransitionLogTabComponent implements OnChanges, OnDestroy {
   protected streamError = '';
   protected readonly entries = signal(new Map<string, TransitionLogEntry>());
 
-  protected readonly filters = computed<TransitionLogFilters>(() => ({
-    eventTypes: this.selectedEventTypes(),
-    client: this.clientFilter(),
-    source: this.sourceFilter(),
-    target: this.targetFilter(),
-    currentSince: this.currentSince(),
-  }));
-  protected readonly activeFilterCount = computed(() => countActiveTransitionLogFilters(this.filters()));
+  protected readonly activeFilterCount = this.filterState.activeCount;
   /** Every entry that matches the filters, newest first. The count and the CSV file cover all of them. */
   private readonly matchingEntries = computed(() =>
-    newestTransitionLogFirst(filterTransitionLog([...this.entries().values()], this.filters()))
+    newestTransitionLogFirst(filterTransitionLog([...this.entries().values()], this.filterState.filters()))
   );
   /** The sort the person chose, unless the layout in use has no such column: then nothing shows it or clears it. */
   protected readonly activeSort = computed(() => {
@@ -100,13 +88,19 @@ export class TransitionLogTabComponent implements OnChanges, OnDestroy {
   /** Every matching entry in the order the person chose. */
   public readonly visibleEntries = computed(() => sortTransitionLog(this.matchingEntries(), this.activeSort()));
   /** What the table shows: all of them, or on a phone the first ones of that order, up to the limit. */
-  protected readonly shownEntries = computed(() =>
+  private readonly entriesInView = computed(() =>
     this.compact() ? this.visibleEntries().slice(0, this.phoneEntryLimit()) : this.visibleEntries()
+  );
+  protected readonly shownEntries = linkedSignal<{rows: TransitionLogEntry[]; touching: boolean}, TransitionLogEntry[]>(
+    {
+      source: () => ({rows: this.entriesInView(), touching: this.touching()}),
+      computation: (source, previous) => (source.touching && previous !== undefined ? previous.value : source.rows),
+    },
   );
   protected readonly hasMoreEntries = computed(
     () => this.compact() && this.visibleEntries().length > this.phoneEntryLimit(),
   );
-  protected readonly allTypesOff = computed(() => this.selectedEventTypes().length === 0);
+  protected readonly allTypesOff = computed(() => this.filterState.selectedEventTypes().length === 0);
   protected readonly emptyLabel = computed(() => {
     if (this.entries().size === 0) {
       return this.t('transition-log.empty');
@@ -173,6 +167,57 @@ export class TransitionLogTabComponent implements OnChanges, OnDestroy {
   private streamSubscription: Subscription | null = null;
   private streamProcess: {abort: () => boolean} | null = null;
 
+  constructor() {
+    // The window is for a phone only and belongs to the tab: leaving the tab or widening the screen closes it. On a
+    // wide screen the same filters are in the panel, so the panel opens in its place.
+    effect(() => {
+      const compact = this.compact();
+      const active = this.active();
+
+      untracked(() => {
+        if (this.filtersWindow === null || (compact && active)) {
+          return;
+        }
+
+        if (!compact) {
+          this.filtersOpen.set(true);
+        }
+
+        this.closeFiltersWindow();
+      });
+    });
+
+    effect((onCleanup) => {
+      const list = this.scroller()?.nativeElement;
+
+      if (list === undefined) {
+        return;
+      }
+
+      const down = (): void => this.touching.set(true);
+      const up = (): void => this.touching.set(false);
+
+      list.addEventListener('touchstart', down, {passive: true});
+      list.addEventListener('touchend', up, {passive: true});
+      list.addEventListener('touchcancel', up, {passive: true});
+
+      onCleanup(() => {
+        list.removeEventListener('touchstart', down);
+        list.removeEventListener('touchend', up);
+        list.removeEventListener('touchcancel', up);
+
+        this.touching.set(false);
+      });
+    });
+
+    // Runs before the table draws the new rows, while it still shows the old ones.
+    effect(() => {
+      this.shownEntries();
+
+      untracked(() => this.keepReaderPlace());
+    });
+  }
+
   public ngOnChanges(changes: SimpleChanges): void {
     if (!changes.active) {
       return;
@@ -186,6 +231,7 @@ export class TransitionLogTabComponent implements OnChanges, OnDestroy {
   }
 
   public ngOnDestroy(): void {
+    this.closeFiltersWindow();
     this.stopStream();
   }
 
@@ -213,60 +259,26 @@ export class TransitionLogTabComponent implements OnChanges, OnDestroy {
     return this.t(this.compact() ? 'transition-log.showing-short' : 'transition-log.showing', values);
   }
 
-  protected isEventTypeSelected(type: TransitionEventType): boolean {
-    return this.selectedEventTypes().includes(type);
-  }
-
   protected toggleFilters(): void {
-    this.filtersOpen.update((open) => !open);
-  }
+    if (!this.compact()) {
+      this.filtersOpen.update((open) => !open);
 
-  protected toggleEventType(type: TransitionEventType): void {
-    this.selectedEventTypes.update((types) =>
-      types.includes(type) ? types.filter((entry) => entry !== type) : [...types, type]
-    );
+      return;
+    }
 
-    this.announceCount();
-  }
-
-  protected onClientFilter(event: Event): void {
-    this.clientFilter.set((event.currentTarget as MndwInput).value);
-
-    this.announceCount();
-  }
-
-  protected onSourceFilter(event: Event): void {
-    this.sourceFilter.set((event.currentTarget as MndwInput).value);
-
-    this.announceCount();
-  }
-
-  protected onTargetFilter(event: Event): void {
-    this.targetFilter.set((event.currentTarget as MndwInput).value);
-
-    this.announceCount();
-  }
-
-  protected onTimeFilter(event: Event): void {
-    this.currentSince.set((event.currentTarget as MndwSelect).value === 'current' ? Date.now() : null);
-
-    this.announceCount();
+    this.openFiltersWindow();
   }
 
   /** Clears every filter. The reset button leaves the page, so the focus goes to the button that is always there. */
   protected resetFilters(): void {
-    this.host.querySelector<HTMLElement>('[data-action="toggle-filters"]')?.focus();
+    this.focusFiltersButton();
 
-    this.clientFilter.set('');
-    this.sourceFilter.set('');
-    this.targetFilter.set('');
-    this.currentSince.set(null);
-    this.selectedEventTypes.set(ALL_TRANSITION_EVENT_TYPES);
-
-    this.announceCount();
+    this.filterState.reset();
   }
 
   protected onSortChange(event: Event): void {
+    this.scrollListToTop();
+
     this.sort.set((event as CustomEvent<MndwSortChangeDetail>).detail.sort);
   }
 
@@ -289,6 +301,94 @@ export class TransitionLogTabComponent implements OnChanges, OnDestroy {
 
     anchor.click();
     URL.revokeObjectURL(url);
+  }
+
+  private openFiltersWindow(): void {
+    if (this.overlay === null || this.filtersWindow !== null) {
+      return;
+    }
+
+    const session = openTransitionLogFilters(
+      this.overlay,
+      this.appRef,
+      this.t('transition-log.filters'),
+      this.filterState,
+      () => this.countLabel(),
+      () => this.announcement(),
+    );
+
+    this.filtersWindow = session;
+
+    void session.closed.then(() => {
+      // The tab closed it itself, and the focus stays where the person went.
+      if (this.filtersWindow !== session) {
+        return;
+      }
+
+      this.filtersWindow = null;
+
+      // Safari does not focus a button that was tapped, so the host has nothing to hand the focus back to.
+      if (document.activeElement === document.body) {
+        this.focusFiltersButton();
+      }
+    });
+  }
+
+  private closeFiltersWindow(): void {
+    const session = this.filtersWindow;
+
+    if (session === null) {
+      return;
+    }
+
+    this.filtersWindow = null;
+
+    session.close();
+  }
+
+  private focusFiltersButton(): void {
+    this.host.querySelector<HTMLElement>('[data-action="toggle-filters"]')?.focus();
+  }
+
+  /**
+   * The new order or the new filters start at the newest entry, not at the place the old list was left. The person's
+   * own change also ends a hold whose `touchend` never came.
+   */
+  private scrollListToTop(): void {
+    this.touching.set(false);
+
+    const list = this.scroller()?.nativeElement;
+
+    if (list !== undefined) {
+      list.scrollTop = 0;
+    }
+  }
+
+  /** Entries that arrive or leave above the reader must not move what the reader is looking at. */
+  private keepReaderPlace(): void {
+    const list = this.scroller()?.nativeElement;
+    const table = list?.querySelector<HTMLElement & {updateComplete?: Promise<unknown>}>('mndw-table') ?? null;
+
+    if (list === undefined || table === null) {
+      return;
+    }
+
+    const anchor = captureEntryAnchor(list, table);
+
+    if (anchor === null) {
+      return;
+    }
+
+    // The table draws on a microtask of its own, queued after this one, so waiting for it comes first.
+    void Promise.resolve()
+      .then(() => table.updateComplete)
+      .then(() => restoreEntryAnchor(list, table, anchor));
+  }
+
+  private onFiltersChanged(): void {
+    this.scrollListToTop();
+
+    this.announceCount();
   }
 
   private announceCount(): void {
@@ -332,6 +432,8 @@ export class TransitionLogTabComponent implements OnChanges, OnDestroy {
 
     this.streamSubscription = stream.data$.subscribe({
       next: (entries) => {
+        const before = this.visibleEntries().length;
+
         this.entries.update((current) => {
           const next = new Map(current);
 
@@ -341,6 +443,12 @@ export class TransitionLogTabComponent implements OnChanges, OnDestroy {
 
           return next;
         });
+
+        // Away from the top, the entries that arrive push the last ones out of a full list, and the place of the
+        // reader could not be put back. So the list grows by as many as arrived.
+        if ((this.scroller()?.nativeElement.scrollTop ?? 0) > 1) {
+          this.phoneEntryLimit.update((limit) => limit + this.visibleEntries().length - before);
+        }
       },
       error: (error: unknown) => {
         this.streamError = error instanceof Error ? error.message : this.t('transition-log.stream-failed');

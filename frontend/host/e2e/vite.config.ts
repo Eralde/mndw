@@ -12,6 +12,7 @@ export default defineConfig({
     vue(),
     sandboxPlugin(null),
     angularSandboxPlugin(fileURLToPath(new URL('../../../plugins/builtin/tx-rx-chart-widget', import.meta.url))),
+    angularSandboxPlugin(fileURLToPath(new URL('../../../plugins/builtin/mws-page', import.meta.url))),
     {
       name: 'leave-guard-fixture-history-fallback',
       configureServer(server) {

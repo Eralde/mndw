@@ -4,13 +4,16 @@
       <mndw-button
         variant="secondary"
         data-action="toggle-filters"
-        [attr.aria-expanded]="filtersOpen()"
+        [attr.aria-expanded]="compact() ? null : filtersOpen()"
+        [attr.aria-haspopup]="compact() ? 'dialog' : null"
         (click)="toggleFilters()"
       >
         {{ filtersLabel() }}
-        <mndw-icon [attr.name]="filtersOpen() ? 'arrow-up' : 'arrow-down'"></mndw-icon>
+        @if (!compact()) {
+          <mndw-icon [attr.name]="filtersOpen() ? 'arrow-up' : 'arrow-down'"></mndw-icon>
+        }
       </mndw-button>
-      @if (activeFilterCount() > 0) {
+      @if (!compact() && activeFilterCount() > 0) {
         <mndw-button variant="ghost" data-action="reset-filters" (click)="resetFilters()">
           {{ t('transition-log.reset') }}
         </mndw-button>
@@ -30,86 +33,41 @@
     </div>
   </div>
   <div class="announcement" role="status">{{ announcement() }}</div>
-  @if (filtersOpen()) {
-    <div class="panel" data-role="filters">
-      <div class="filters">
-        <mndw-field [label]="t('transition-log.client')">
-          <mndw-input
-            data-filter="client"
-            type="search"
-            [value]="clientFilter()"
-            (input)="onClientFilter($event)"
-          ></mndw-input>
-        </mndw-field>
-        <mndw-field [label]="t('transition-log.source')">
-          <mndw-input
-            data-filter="source"
-            type="search"
-            [value]="sourceFilter()"
-            (input)="onSourceFilter($event)"
-          ></mndw-input>
-        </mndw-field>
-        <mndw-field [label]="t('transition-log.target')">
-          <mndw-input
-            data-filter="target"
-            type="search"
-            [value]="targetFilter()"
-            (input)="onTargetFilter($event)"
-          ></mndw-input>
-        </mndw-field>
-        <mndw-field [label]="t('transition-log.time')">
-          <mndw-select
-            data-filter="time"
-            [value]="currentSince() === null ? 'all' : 'current'"
-            (change)="onTimeFilter($event)"
-          >
-            <mndw-option value="all">{{ t('transition-log.all') }}</mndw-option>
-            <mndw-option value="current">{{ t('transition-log.current') }}</mndw-option>
-          </mndw-select>
-        </mndw-field>
-      </div>
-      <fieldset class="event-types">
-        <legend>{{ t('transition-log.event-types') }}</legend>
-        <div class="event-options">
-          @for (type of eventTypes; track type) {
-            <mndw-button
-              variant="secondary"
-              [attr.data-event-type]="type"
-              [attr.aria-pressed]="isEventTypeSelected(type)"
-              (click)="toggleEventType(type)"
-            >
-              @if (isEventTypeSelected(type)) {
-                <mndw-icon name="check"></mndw-icon>
-              }
-              {{ eventLabel(type) }}
-            </mndw-button>
-          }
-        </div>
-      </fieldset>
+  @if (!compact() && filtersOpen()) {
+    <div class="panel">
+      <mws-transition-log-filters [state]="filterState"></mws-transition-log-filters>
     </div>
   }
   @if (streamError) {
     <p class="error" role="alert">{{ streamError }}</p>
   }
-  <mndw-table
-    sort-mode="manual"
-    [layout]="compact() ? 'fixed' : 'auto'"
-    [columns]="compact() ? compactColumns : columns"
-    [rows]="shownEntries()"
-    rowKey="id"
-    [columnMenu]="false"
-    [sort]="activeSort()"
-    [label]="t('transition-log.title')"
-    [emptyLabel]="emptyLabel()"
-    (mndwsortchange)="onSortChange($event)"
-  ></mndw-table>
+  <ng-template #entriesTable>
+    <mndw-table
+      sort-mode="manual"
+      [layout]="compact() ? 'fixed' : 'auto'"
+      [columns]="compact() ? compactColumns : columns"
+      [rows]="shownEntries()"
+      rowKey="id"
+      [columnMenu]="false"
+      [stickyHeader]="compact()"
+      [sort]="activeSort()"
+      [label]="t('transition-log.title')"
+      [emptyLabel]="emptyLabel()"
+      (mndwsortchange)="onSortChange($event)"
+    ></mndw-table>
+  </ng-template>
   @if (compact()) {
-    <div class="more" tabindex="-1">
-      @if (hasMoreEntries()) {
-        <mndw-button variant="secondary" data-action="show-more" (click)="showMore()">
-          {{ t('transition-log.show-more') }}
-        </mndw-button>
-      }
-    </div>
+    <mndw-scroll-area #entries class="entries">
+      <ng-container [ngTemplateOutlet]="entriesTable"></ng-container>
+      <div class="more" tabindex="-1">
+        @if (hasMoreEntries()) {
+          <mndw-button variant="secondary" data-action="show-more" (click)="showMore()">
+            {{ t('transition-log.show-more') }}
+          </mndw-button>
+        }
+      </div>
+    </mndw-scroll-area>
+  } @else {
+    <ng-container [ngTemplateOutlet]="entriesTable"></ng-container>
   }
 </section>

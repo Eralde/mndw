@@ -50,40 +50,6 @@
   border-bottom: 1px solid var(--mndw-border);
 }
 
-.filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--mndw-space-3);
-  align-items: end;
-
-  mndw-field {
-    flex: 0 1 13rem;
-    min-width: 0;
-  }
-}
-
-.event-types {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-
-  legend {
-    display: block;
-    margin-bottom: var(--mndw-space-1);
-    padding: 0;
-    color: var(--mndw-text);
-    font-weight: var(--mndw-weight-semibold);
-  }
-}
-
-// A gap of at least 0.5rem keeps the touch areas of neighbours apart.
-.event-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--mndw-space-2);
-}
-
 mndw-table {
   width: 100%;
   min-width: 0;
@@ -100,6 +66,7 @@ mndw-table {
 .more {
   display: flex;
   justify-content: center;
+  padding-block: var(--mndw-space-3);
 
   &:focus {
     outline: none;
@@ -113,12 +80,29 @@ mndw-table {
   color: var(--mndw-color-danger, #b42318);
 }
 
-.compact .filters {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--mndw-space-2) var(--mndw-space-3);
-
-  mndw-field {
-    flex: none;
+// On a phone with room enough, only the entries scroll: the page header, the tabs and the bar stay, and the list fills
+// the rest of the window. Lower than 30rem (a phone on its side) the whole page scrolls, as it does on a wide screen.
+// Where the page above takes so much that the list would get less than 10rem, the page scrolls under it as well.
+@media (min-height: 30rem) {
+  :host(.compact),
+  .compact {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
   }
+
+  // A pull at the end of the list stays in the list. A list that cannot scroll (a short one) then does not hand the
+  // pull to the page either, which is why this belongs to the tall layout only.
+  .entries {
+    flex: 1 1 0;
+    overscroll-behavior: contain;
+    min-height: 10rem;
+  }
+}
+
+// The scroll area is the one that scrolls; the table's own viewport grows with its rows, so the heading can stay on
+// top of the area (the table marks it sticky).
+.compact mndw-table::part(viewport) {
+  overflow: visible;
 }

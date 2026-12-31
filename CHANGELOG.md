@@ -457,6 +457,8 @@ A part with nothing in it is left out.
   older than the one before it. Port and Wi-Fi client events keep `source: log`.
 - The event `daemon.started` has a new optional field `device_uptime_ms`: how long the device itself has been running, in
   milliseconds. It is absent when mndw cannot read it.
+- New CSS class `.mndw-subfields` for fields that belong to the switch, checkbox or choice above them: a line and a step
+  in. See [CSS classes](https://eralde.github.io/mndw/ui/css-classes#fields-under-a-control).
 
 ## 0.8.3 — 2026-12-29
 

@@ -113,6 +113,11 @@ const contracts = [
     markup: 'internal: error <mndw-field> creates with role=alert and control aria wiring',
   },
   {
+    selector: '.mndw-subfields',
+    markup:
+      'fieldset or role=group right after the control its fields belong to; consumer-owned aria-label and disabled state',
+  },
+  {
     selector: '.mndw-link',
     markup: 'native <a> text link with hover and :focus-visible states; consumer-owned href and navigation',
   },
@@ -286,6 +291,20 @@ describe('mndw-badge contract', () => {
     for (const tone of ['danger', 'success', 'warning', 'info']) {
       expect(ruleBody(css, `.mndw-badge--${tone}`)).not.toMatch(/border|padding|font/u);
     }
+  });
+});
+
+describe('mndw-subfields contract', () => {
+  it('marks the group with an inline-start border, keeps no fill and resets what a fieldset adds', async () => {
+    const css = await readFile(resolve(process.cwd(), 'src/styles/kit.css'), 'utf8');
+    const body = ruleBody(css, '.mndw-subfields');
+
+    expect(body).toMatch(/border-inline-start:\s*calc\(2 \* var\(--mndw-border-w\)\) solid var\(--mndw-border\);/u);
+    expect(body).not.toMatch(/background/u);
+    expect(body).toMatch(/min-inline-size:\s*0;/u);
+    expect(body).toMatch(/margin:\s*0;/u);
+    expect(body.indexOf('border: 0;')).toBeGreaterThan(-1);
+    expect(body.indexOf('border: 0;')).toBeLessThan(body.indexOf('border-inline-start'));
   });
 });
 

@@ -91,6 +91,39 @@ the host uses a responsive viewport, so there is no legacy tap delay to remove a
 </table>
 ```
 
+### Fields under a control
+
+Some fields make sense only while a switch, checkbox or radio above them is on. mndw puts them in a `<fieldset>` with
+`.mndw-subfields` right after that control: a line at the start edge and a step in. The fieldset gets the control's
+label as its `aria-label`, so a screen reader names the group.
+
+```html demo
+<mndw-switch checked>Messages from plugins</mndw-switch>
+<fieldset class="mndw-subfields" aria-label="Messages from plugins">
+  <mndw-field label="Which messages">
+    <mndw-select value="warning">
+      <mndw-option value="all">All</mndw-option>
+      <mndw-option value="warning">Warnings and errors</mndw-option>
+      <mndw-option value="error">Only errors</mndw-option>
+    </mndw-select>
+  </mndw-field>
+</fieldset>
+```
+
+This is how mndw itself does it, not a rule for plugins. The class sets no state: each field keeps its own `disabled`.
+Which fields are shown depends on how many there are:
+
+- One or two fields, sometimes three: always shown, each `disabled` while the control is off, with no error under a
+  disabled field. The person sees what the control governs, and the page does not move.
+- A middle-sized group, about three to six fields: may appear only while the control is on, when turning it on changes
+  nothing on the device yet, as in a form with a Save button or in a setting of the page's own look.
+- A long group: folded into a row of `<mndw-accordion>` with the switch in its `actions`. The row opens without turning
+  the switch on.
+- A choice of one out of several, such as a select or radio group: only the fields of the chosen value.
+- No line when the whole card belongs to the control: the card is the group already.
+
+A switch acts at once; a checkbox is part of a form with a Save button. Use one level only: no group inside a group.
+
 ## Reference
 
 - `.mndw-type-heading-1`, `-heading-2`, `-heading-3`, `-body`, `-caption`, `-micro` and `-metric` set one typography role as a `font` shorthand and nothing else. `.mndw-type-mono` and `.mndw-type-numeric` change the family or the figures. Pick the element for the outline, such as `<h3>`, and the class for the look. See [Typography](/ui/typography).
@@ -103,6 +136,7 @@ the host uses a responsive viewport, so there is no legacy tap delay to remove a
 - `.mndw-touch-target` adds an invisible hit area to one existing activation target. The target-size token is zero for fine pointers, so the helper adds no extra area with a mouse. Do not use it for tightly stacked controls.
 - `<mndw-field>` groups a label, control, hint, and error through its `label`, `hint`, and `error` properties. It wires `for`, `aria-describedby`, and `aria-invalid`. Use a UI control such as `<mndw-input>`; the field does not paint a native input's border or background.
 - `.mndw-simple-table` styles native table markup. `.mndw-simple-table--sticky-head` opts into a sticky header, and native `aria-sort` communicates sort state. For sorting, selection, and virtual rows, use [`<mndw-table>`](/ui/table).
+- `.mndw-subfields` marks the fields that belong to the control right above them: a line at the start edge and a step in. mndw puts it on a `<fieldset>` (or an element with `role="group"`) and names it with the control's label through `aria-label`. The class sets no state: `disabled` stays on each field. Use one level only.
 - Native `[hidden]` controls visibility; no state classes are provided.
 
 Host pages import `@mndw/sdk/tokens.css` and `@mndw/ui/styles.css` once.

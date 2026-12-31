@@ -296,3 +296,8 @@ subscription. See the [C, C++ and Nim reference](/reference/host-api#notices).
 Every backend that is a service gets an event socket in `MNDW_EVENTS_SOCKET`. A Go service reads events there with an
 `events:` capability, and sends notices without one. Nothing changes for a service that does not use the socket. See
 [Events](/guides/service-backend#events) in the Go service guide.
+
+## A class for fields under a control
+
+Version 0.9 also adds the CSS class `.mndw-subfields`, which mndw uses for fields that belong to the switch or checkbox
+above them. Nothing changes for a plugin that does not use it; see [CSS classes](/ui/css-classes#fields-under-a-control).

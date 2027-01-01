@@ -252,7 +252,7 @@ describe('MwsClientsTableComponent on a narrow screen', () => {
       );
       expect(fixture.nativeElement.querySelector('h2.entries-heading').textContent.trim()).toBe('Offline');
       expect(cards(fixture)[3]?.getAttribute('aria-label')).toBe(
-        'Echo, Offline, Last time: Wi-Fi, node "Kitchen", 2 hours ago',
+        'Echo, Offline, Last time: Wi-Fi, node “Kitchen”, 2 hours ago',
       );
       expect(cards(fixture)[4]?.getAttribute('aria-label')).toBe('Zulu, Offline');
       expect(cards(fixture)[3]?.querySelector('.status-dot.active')).toBeNull();

@@ -29,11 +29,11 @@ function cable(ageSeconds: number, cid: string | null = 'cid-1'): RememberedConn
 
 describe('the sentence for a remembered connection', () => {
   it.each([
-    ['Wi-Fi at a named node', wifi(3 * DAY), kitchen, en, 'Last time: Wi-Fi, node "Kitchen", 3 days ago'],
-    ['cable at a named node', cable(3 * DAY), kitchen, en, 'Last time: cable, node "Kitchen", 3 days ago'],
+    ['Wi-Fi at a named node', wifi(3 * DAY), kitchen, en, 'Last time: Wi-Fi, node “Kitchen”, 3 days ago'],
+    ['cable at a named node', cable(3 * DAY), kitchen, en, 'Last time: cable, node “Kitchen”, 3 days ago'],
     ['Wi-Fi at a node without a name', wifi(3 * DAY, 'cid-9'), kitchen, en, 'Last time: Wi-Fi, 3 days ago'],
     ['cable at a node without a name', cable(3 * DAY, 'cid-9'), kitchen, en, 'Last time: cable, 3 days ago'],
-    ['Wi-Fi at the controller', wifi(3 * DAY, null), kitchen, en, 'Last time: Wi-Fi, node "Router", 3 days ago'],
+    ['Wi-Fi at the controller', wifi(3 * DAY, null), kitchen, en, 'Last time: Wi-Fi, node “Router”, 3 days ago'],
     [
       'cable at the controller, which has no name',
       cable(3 * DAY, null),

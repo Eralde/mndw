@@ -115,8 +115,8 @@ describe('card of a client that is not online', () => {
       nodeName,
     );
 
-    expect(wifi.line).toEqual(['Last time: Wi-Fi, node "Kitchen", 2 hours ago']);
-    expect(wifi.label).toBe('Phone, Offline, Last time: Wi-Fi, node "Kitchen", 2 hours ago');
+    expect(wifi.line).toEqual(['Last time: Wi-Fi, node “Kitchen”, 2 hours ago']);
+    expect(wifi.label).toBe('Phone, Offline, Last time: Wi-Fi, node “Kitchen”, 2 hours ago');
   });
 
   it('shows the MAC only when the search matched nothing else', () => {

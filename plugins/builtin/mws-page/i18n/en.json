@@ -206,9 +206,9 @@
     "order-link": "By link",
     "order-ip": "By IP address",
     "last-wired": "Last time: cable, {ago}",
-    "last-wired-node": "Last time: cable, node \"{node}\", {ago}",
+    "last-wired-node": "Last time: cable, node “{node}”, {ago}",
     "last-wifi": "Last time: Wi-Fi, {ago}",
-    "last-wifi-node": "Last time: Wi-Fi, node \"{node}\", {ago}",
+    "last-wifi-node": "Last time: Wi-Fi, node “{node}”, {ago}",
     "count-online": "Online: {count}",
     "count-both": "Online: {online} · Offline: {offline}",
     "showing": "Showing {shown} of {total}"

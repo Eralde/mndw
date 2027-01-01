@@ -25,7 +25,7 @@ const translator = createTestI18n({
   'port': 'Port',
   'elapsed.ago': '{duration} ago',
   'connection.last.wifi': 'Last time: Wi-Fi, {ago}',
-  'connection.last.wifi-node': 'Last time: Wi-Fi, node "{node}", {ago}',
+  'connection.last.wifi-node': 'Last time: Wi-Fi, node “{node}”, {ago}',
   'client-dialog.open': 'Client settings: {name}',
 });
 
@@ -207,7 +207,7 @@ describe('buildColumns', () => {
       .find((candidate) => candidate.id === 'connection')?.accessor as (row: ClientRecord) => unknown;
 
     expect(named(client({...offline, remembered}))).toEqual(
-      {kind: 'remembered', icon: 'wifi', text: 'Last time: Wi-Fi, node "Router", 3 days ago'} satisfies ConnectionView,
+      {kind: 'remembered', icon: 'wifi', text: 'Last time: Wi-Fi, node “Router”, 3 days ago'} satisfies ConnectionView,
     );
     expect(accessorOf('connection')(client({...offline, remembered: null}))).toEqual({kind: 'none'});
   });

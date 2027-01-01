@@ -1541,7 +1541,7 @@ describe('remembered connections of offline clients', () => {
     const [icon, ...others] = rememberedIcons();
 
     expect(others).toEqual([]);
-    expect(icon?.getAttribute('aria-label')).toBe('Last time: Wi-Fi, node "Kitchen", 3 days ago');
+    expect(icon?.getAttribute('aria-label')).toBe('Last time: Wi-Fi, node “Kitchen”, 3 days ago');
     expect(icon?.getAttribute('role')).toBe('img');
     expect(icon?.querySelector('mndw-icon')?.getAttribute('name')).toBe('wifi');
     expect(host.querySelector<HTMLElement & {text: string}>('mndw-tooltip')?.text).toBe(
@@ -1588,7 +1588,7 @@ describe('remembered connections of offline clients', () => {
     pluginContextFixtures.at(-1)?.mws?.setSnapshot(kitchenMesh);
     await flush();
 
-    expect(rememberedIcons()[0]?.getAttribute('aria-label')).toBe('Last time: Wi-Fi, node "Kitchen", 3 days ago');
+    expect(rememberedIcons()[0]?.getAttribute('aria-label')).toBe('Last time: Wi-Fi, node “Kitchen”, 3 days ago');
     expect(currentClients?.refreshCalls).toEqual([]);
   });
 
@@ -1611,7 +1611,7 @@ describe('remembered connections of offline clients', () => {
     await flush();
 
     expect(openClientDialog()?.contentElement.querySelector('.client-settings__last-link')?.textContent)
-      .toBe('Last time: Wi-Fi, node "Kitchen", 3 days ago');
+      .toBe('Last time: Wi-Fi, node “Kitchen”, 3 days ago');
   });
 
   it('is in Russian with the accepted sentence', async () => {

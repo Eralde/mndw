@@ -82,9 +82,9 @@
   "connection": {
     "last": {
       "wired": "Last time: cable, {ago}",
-      "wired-node": "Last time: cable, node \"{node}\", {ago}",
+      "wired-node": "Last time: cable, node “{node}”, {ago}",
       "wifi": "Last time: Wi-Fi, {ago}",
-      "wifi-node": "Last time: Wi-Fi, node \"{node}\", {ago}"
+      "wifi-node": "Last time: Wi-Fi, node “{node}”, {ago}"
     }
   },
   "elapsed": {"ago": "{duration} ago"},

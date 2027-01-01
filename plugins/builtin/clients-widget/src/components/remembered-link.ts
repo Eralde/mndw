@@ -77,7 +77,7 @@ function agoText(locale: string, seconds: number): string {
   return format.format(-Math.floor(seconds / MIN_AGE_SECONDS), 'minute');
 }
 
-/** "Last time: Wi-Fi, node "Kitchen", 3 days ago". The node is left out when it has no name. */
+/** "Last time: Wi-Fi, node “Kitchen”, 3 days ago". The node is left out when it has no name. */
 export function rememberedText(
   translator: Translator,
   remembered: RememberedConnection,

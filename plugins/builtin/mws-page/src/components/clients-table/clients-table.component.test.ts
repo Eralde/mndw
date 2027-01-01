@@ -346,7 +346,7 @@ describe('MwsClientsTableComponent', () => {
         (tip as unknown as {text: string}).text
       );
 
-      expect(tips).toEqual(['Last time: cable, node "Node A", 3 days ago']);
+      expect(tips).toEqual(['Last time: cable, node “Node A”, 3 days ago']);
       expect(table.querySelectorAll('.offline-link')).toHaveLength(2);
     });
 

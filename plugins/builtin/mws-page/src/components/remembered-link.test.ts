@@ -13,8 +13,8 @@ describe('remembered link', () => {
 
   it.each(
     [
-      [link('wifi', 30), 'Kitchen', 'Last time: Wi-Fi, node "Kitchen", 1 minute ago'],
-      [link('wifi', 7300), 'Kitchen', 'Last time: Wi-Fi, node "Kitchen", 2 hours ago'],
+      [link('wifi', 30), 'Kitchen', 'Last time: Wi-Fi, node “Kitchen”, 1 minute ago'],
+      [link('wifi', 7300), 'Kitchen', 'Last time: Wi-Fi, node “Kitchen”, 2 hours ago'],
       [link('wired', 3 * 86_400 + 5), null, 'Last time: cable, 3 days ago'],
     ] as const,
   )('reads in the words of the Clients card: the largest whole unit, at least a minute, no node when unknown', (

@@ -173,6 +173,7 @@ func (history *History) readSeries(ctx context.Context, series string, query []b
 	if !utf8.Valid(query) {
 		return nil, newError(CodeBadRequest, "history query must be UTF-8")
 	}
+
 	if bytes.IndexByte(query, ' ') >= 0 {
 		return nil, newError(CodeBadRequest, "history query must URL-encode spaces")
 	}
@@ -303,6 +304,7 @@ func validHistorySeriesID(value string) bool {
 
 	for index := 1; index < len(value); index++ {
 		character := value[index]
+
 		if character != '-' && (character < 'a' || character > 'z') && (character < '0' || character > '9') {
 			return false
 		}
@@ -315,13 +317,13 @@ func historyServiceCode(status int, code string) Code {
 	switch code {
 	case "BAD_REQUEST":
 		return CodeBadRequest
-	case "history_disabled":
+	case "HISTORY_DISABLED":
 		return CodeNotPermitted
-	case "history_unavailable", "BACKEND_UNAVAILABLE":
+	case "HISTORY_UNAVAILABLE", "BACKEND_UNAVAILABLE":
 		return CodeBusy
 	case "TOO_MANY_REQUESTS":
 		return CodeBusy
-	case "BODY_TOO_LARGE", "history_full", "STORAGE_FULL", "HISTORY_RANGE_TOO_LARGE":
+	case "BODY_TOO_LARGE", "HISTORY_FULL", "STORAGE_FULL", "HISTORY_RANGE_TOO_LARGE":
 		return CodeLimit
 	case "NOT_FOUND":
 		return CodeNotFound

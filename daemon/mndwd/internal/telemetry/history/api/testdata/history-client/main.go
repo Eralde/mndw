@@ -17,8 +17,8 @@ import (
 )
 
 // historyError is a failure that the daemon reported. Code is the code of the daemon, so a caller can branch on it:
-// history_disabled, BAD_REQUEST, TOO_MANY_REQUESTS, BODY_TOO_LARGE, history_full, HISTORY_RANGE_TOO_LARGE,
-// history_unavailable or INTERNAL.
+// HISTORY_DISABLED, BAD_REQUEST, TOO_MANY_REQUESTS, BODY_TOO_LARGE, HISTORY_FULL, HISTORY_RANGE_TOO_LARGE,
+// HISTORY_UNAVAILABLE or INTERNAL.
 type historyError struct {
 	Code    string
 	Message string
@@ -98,6 +98,7 @@ func (c *historyClient) call(method, path string, body any) ([]byte, error) {
 // writeSample writes one sample of "wan". A nil round trip time is JSON null: no value, which is not 0.
 func (c *historyClient) writeSample(rttMs *float64) error {
 	up := 0
+
 	if rttMs != nil {
 		up = 1
 	}
@@ -113,6 +114,7 @@ func (c *historyClient) writeSample(rttMs *float64) error {
 // writeEvent writes "down" or "up" to "outages".
 func (c *historyClient) writeEvent(up bool) error {
 	eventType := "down"
+
 	if up {
 		eventType = "up"
 	}
@@ -160,6 +162,7 @@ func (c *historyClient) minutesDown(now time.Time) (int, error) {
 
 func main() {
 	socketPath := os.Getenv("MNDW_HISTORY_SOCKET")
+
 	if socketPath == "" {
 		log.Fatal("MNDW_HISTORY_SOCKET is not set: the manifest declares no history series")
 	}
@@ -181,7 +184,7 @@ func main() {
 
 	down, err := client.minutesDown(time.Now())
 	if err != nil {
-		// With Background telemetry off every call fails with history_disabled. That is not a reason to stop.
+		// With Background telemetry off every call fails with HISTORY_DISABLED. That is not a reason to stop.
 		log.Print(err)
 
 		return

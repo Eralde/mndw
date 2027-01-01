@@ -199,8 +199,8 @@ func TestHistoryDisabledReturns503(t *testing.T) {
 		t.Fatalf("status = %d, want 503", response.StatusCode)
 	}
 
-	if got := historyErrorCode(t, response); got != "history_disabled" {
-		t.Fatalf("disabled socket error code = %q, want history_disabled", got)
+	if got := historyErrorCode(t, response); got != "HISTORY_DISABLED" {
+		t.Fatalf("disabled socket error code = %q, want HISTORY_DISABLED", got)
 	}
 }
 
@@ -231,8 +231,8 @@ func TestHistoryUnavailableUsesSocketSpecificCode(t *testing.T) {
 		t.Fatalf("status = %d, want 503", response.StatusCode)
 	}
 
-	if got := historyErrorCode(t, response); got != "history_unavailable" {
-		t.Fatalf("unavailable socket error code = %q, want history_unavailable", got)
+	if got := historyErrorCode(t, response); got != "HISTORY_UNAVAILABLE" {
+		t.Fatalf("unavailable socket error code = %q, want HISTORY_UNAVAILABLE", got)
 	}
 
 	browserMux := http.NewServeMux()
@@ -390,8 +390,8 @@ func TestHistoryFullUsesSocketSpecificCode(t *testing.T) {
 		t.Fatalf("socket status = %d, want 507", socketResponse.StatusCode)
 	}
 
-	if got := historyErrorCode(t, socketResponse); got != "history_full" {
-		t.Fatalf("socket full error code = %q, want history_full", got)
+	if got := historyErrorCode(t, socketResponse); got != "HISTORY_FULL" {
+		t.Fatalf("socket full error code = %q, want HISTORY_FULL", got)
 	}
 
 	browserMux := http.NewServeMux()

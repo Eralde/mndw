@@ -113,7 +113,7 @@ func TestHistoryGuideGoClientRuns(t *testing.T) {
 		t.Fatalf("events = %+v; want one down event", answer.Events)
 	}
 
-	// With Background telemetry off every call fails with history_disabled. The program logs it and ends in order.
+	// With Background telemetry off every call fails with HISTORY_DISABLED. The program logs it and ends in order.
 	if err = service.SetBackgroundEnabled(false); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestHistoryGuideGoClientRuns(t *testing.T) {
 	command.Env = append(os.Environ(), "MNDW_HISTORY_SOCKET="+socketPath)
 	output, err = command.CombinedOutput()
 
-	if err != nil || !strings.Contains(string(output), "history: history_disabled: ") {
+	if err != nil || !strings.Contains(string(output), "history: HISTORY_DISABLED: ") {
 		t.Fatalf("client with telemetry off: %v\n%s", err, output)
 	}
 }

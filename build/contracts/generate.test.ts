@@ -322,7 +322,7 @@ const run = (): void => {
     readFileSync(join(outputRoot, 'contracts/protocol/error-codes.json'), 'utf8'),
   ) as {errorCodes: Array<{code: string; userFacing: boolean}>};
 
-  for (const code of ['TOO_MANY_REQUESTS', 'history_disabled', 'history_unavailable', 'history_full']) {
+  for (const code of ['TOO_MANY_REQUESTS', 'HISTORY_DISABLED', 'HISTORY_UNAVAILABLE', 'HISTORY_FULL']) {
     const errorCode = errorCodeContract.errorCodes.find((entry) => entry.code === code);
 
     assert.equal(errorCode?.userFacing, false, `socket-only ${code} errors must not be user-facing`);

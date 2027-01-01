@@ -172,9 +172,9 @@ const generatedSdkErrorCodesPath = 'frontend/sdk/src/daemon-error-code.generated
 const generatedHostErrorCodesPath = 'frontend/host/src/services/daemon-error-code.generated.ts';
 const daemonErrorCodesNotUserFacing = new Set([
   'TOO_MANY_REQUESTS',
-  'history_disabled',
-  'history_unavailable',
-  'history_full',
+  'HISTORY_DISABLED',
+  'HISTORY_UNAVAILABLE',
+  'HISTORY_FULL',
   // The host never shows it: the SDK maps it to `TOO_LARGE` for the plugin that asked.
   'HISTORY_RANGE_TOO_LARGE',
 ]);

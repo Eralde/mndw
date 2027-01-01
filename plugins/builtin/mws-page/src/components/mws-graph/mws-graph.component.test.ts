@@ -2026,10 +2026,13 @@ describe('MwsGraphComponent', () => {
 
       map.component.recenter();
 
-      await vi.waitFor(() => expect(map.view().k).toBeCloseTo(start.k));
+      await vi.waitFor(() => {
+        const view = map.view();
 
-      expect(map.view().x).toBeCloseTo(start.x);
-      expect(map.view().y).toBeCloseTo(start.y);
+        expect(view.x).toBeCloseTo(start.x);
+        expect(view.y).toBeCloseTo(start.y);
+        expect(view.k).toBeCloseTo(start.k);
+      });
     });
 
     it('keeps the place when only the height changes, and moves back inside the limits when it must', () => {

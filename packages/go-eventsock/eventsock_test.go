@@ -301,6 +301,7 @@ func TestHelloDroppedTopicsAreLoggedOnce(t *testing.T) {
 		f.expect("subscribe")
 		f.send(map[string]any{"type": "hello", "ringSize": 1024, "dropped": []string{"auth", "private"}})
 	}
+	replayRequested := make(chan struct{})
 	server := newFakeServer(t,
 		func(f *fakeConn) {
 			helloWithDropped(f)
@@ -312,7 +313,11 @@ func TestHelloDroppedTopicsAreLoggedOnce(t *testing.T) {
 		func(f *fakeConn) {
 			helloWithDropped(f)
 
-			if after := f.expect("replay")["after"]; after != "" {
+			replay := f.expect("replay")
+
+			close(replayRequested)
+
+			if after := replay["after"]; after != "" {
 				f.t.Errorf("replay after = %v, want empty cursor", after)
 			}
 
@@ -324,6 +329,13 @@ func TestHelloDroppedTopicsAreLoggedOnce(t *testing.T) {
 	h := startWithLogger(t, server, testTiming(), logger)
 
 	h.want(t, "state:true", "resync:first_connect", "state:false", "state:true")
+
+	select {
+	case <-replayRequested:
+	case <-time.After(guard):
+		t.Fatal("client did not request replay after hello")
+	}
+
 	h.cancel()
 
 	if err := h.result(t); !errors.Is(err, context.Canceled) {

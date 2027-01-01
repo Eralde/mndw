@@ -118,3 +118,19 @@ test('the mobile layout has no height: null, auto, no grid; going back restores 
 
   expect(grid).toMatchObject({layout: 'grid', heightClass: 'medium', grid: {w: 4, h: 4}});
 });
+
+test('a size measured in between is corrected when the container returns to the size the observer reported', async ({page}) => {
+  await setBox(page, {width: 340, height: 300});
+  await expect.poll(() => page.evaluate(() => window.tileSizeFixture.size().height)).toBe(300);
+
+  // The layout switch measures the container at the mobile layout's own height. The container is back at 340 × 300
+  // before the next frame, so the observer sees the size it last reported and stays quiet.
+  await page.evaluate(() => {
+    const fixture = window.tileSizeFixture;
+
+    fixture.setLayout('mobile');
+    fixture.setLayout('grid');
+    fixture.setBox({width: 340, height: 300});
+  });
+  await expect.poll(() => page.evaluate(() => window.tileSizeFixture.size().height)).toBe(300);
+});

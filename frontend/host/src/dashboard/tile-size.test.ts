@@ -135,6 +135,8 @@ describe('createTileSizeSource', () => {
 
     resize(480, 240);
     source.destroy();
+    source.update({layout: 'mobile'});
+    source.refresh();
 
     expect(() => TestResizeObserver.observing(mount)).toThrow();
     expect(seen).toHaveLength(1);

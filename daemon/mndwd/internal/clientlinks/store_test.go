@@ -231,3 +231,51 @@ func TestStoreClearForgetsMemoryAndFile(t *testing.T) {
 		t.Fatalf("after clear: stat error = %v, entries = %d; want no file and no entries", err, len(store.Entries()))
 	}
 }
+
+func TestStoreClearKeepsTheMemoryWhenTheFileCannotBeRemoved(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can remove a file from a folder that is not writable")
+	}
+
+	store, path := openTestStore(t, t0)
+
+	store.Observe("02:00:00:00:00:01", wiredLink, t0)
+
+	if err := store.Flush(t0, false); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := filepath.Dir(path)
+
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_ = os.Chmod(dir, 0o700)
+	})
+
+	if err := store.Clear(); err == nil {
+		t.Fatal("Clear succeeded although the file could not be removed")
+	}
+
+	if got := len(store.Entries()); got != 1 {
+		t.Fatalf("entries after a failed Clear = %d, want the 1 it had", got)
+	}
+
+	if got := len(OpenStore(path, t0, nil).Entries()); got != 1 {
+		t.Fatalf("entries of a store opened again = %d, want the 1 the file holds", got)
+	}
+
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.Clear(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(path); !os.IsNotExist(err) || len(store.Entries()) != 0 {
+		t.Fatalf("after the retry: stat error = %v, entries = %d; want no file and no entries", err, len(store.Entries()))
+	}
+}

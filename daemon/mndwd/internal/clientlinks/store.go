@@ -457,11 +457,16 @@ func (s *Store) write(at time.Time) error {
 	return nil
 }
 
-// Clear forgets everything: RAM and the file.
+// Clear forgets everything: the file and RAM. The file goes first: when it cannot be removed the memory stays as it was,
+// so that what this process shows is what the next start reads, and the caller gets the error.
 func (s *Store) Clear() error {
 	s.mu.Lock()
 
 	defer s.mu.Unlock()
+
+	if err := os.Remove(s.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove client link memory: %w", err)
+	}
 
 	s.entries = map[string]*Entry{}
 	s.changed = false
@@ -470,10 +475,6 @@ func (s *Store) Clear() error {
 	s.relearn = true
 	s.blindUntil = 0
 	s.waiting = nil
-
-	if err := os.Remove(s.path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("remove client link memory: %w", err)
-	}
 
 	return nil
 }

@@ -293,3 +293,169 @@ test('the icon of the button turns while checking, and stands still when the sys
   await expect.poll(() => rowState(page).then(({state}) => state)).toBe('checking');
   expect(await animation()).toBe('none');
 });
+
+/** Packages of all three kinds in turn: the first is available, the second has an update, the third is installed. */
+const manyPackages = (count: number): typeof PACKAGES => {
+  const packages: typeof PACKAGES = [];
+
+  for (let index = 0; index < count; index += 1) {
+    const kind = index % 3;
+
+    packages.push({
+      name: `pkg-${String(index).padStart(3, '0')}`,
+      version: '1.2.3-1',
+      description: 'A short description',
+      status: ['available', 'update_available', 'installed'][kind],
+      ...(kind === 1 ? {newVersion: '1.2.4-1'} : {}),
+    });
+  }
+
+  return packages;
+};
+
+const openMany = async (page: Page, width: number, text: string, count: number): Promise<void> => {
+  const list = manyPackages(count);
+  const answerMany = async (route: Route): Promise<void> => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({packages: list, metadataUpdatedAt: new Date().toISOString()}),
+    });
+  };
+  const answerInstall = async (route: Route): Promise<void> => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ok: true, message: 'Installed', packages: []}),
+    });
+  };
+
+  await page.setViewportSize({width: 1280, height: 900});
+  await page.route('**/api/mgmt/opkg/list', answerMany);
+  await page.route('**/api/mgmt/opkg/install', answerInstall);
+  await page.goto(`/opkg-packages.html?width=${width}&density=touch&text=${text}`);
+  await page.getByRole('tab', {name: /^(All|Все)/u}).first()
+    .click();
+  await page.locator('mndw-table mndw-checkbox').nth(1)
+    .waitFor();
+  await page.waitForTimeout(500);
+};
+
+interface SelectionBoxes {
+  list: number;
+  rowHeight: number;
+  rowOverflow: boolean;
+  buttons: Array<{left: number; top: number; right: number; bottom: number}>;
+}
+
+const selectionBoxes = async (page: Page): Promise<SelectionBoxes> =>
+  page.evaluate(() => {
+    const row = document.querySelector('.selection-row') as HTMLElement;
+    const rect = (element: Element): {left: number; top: number; right: number; bottom: number} => {
+      const box = element.getBoundingClientRect();
+
+      return {left: box.left, top: box.top, right: box.right, bottom: box.bottom};
+    };
+
+    return {
+      list: (document.querySelector('.table-wrap') as HTMLElement).getBoundingClientRect().top + scrollY,
+      rowHeight: row.getBoundingClientRect().height,
+      rowOverflow: row.scrollWidth > row.clientWidth,
+      buttons: [...row.querySelectorAll('.selection-actions mndw-button')].map(rect),
+    };
+  });
+
+const tickRow = async (page: Page, index: number): Promise<void> => {
+  await page.locator('mndw-table mndw-checkbox').nth(index)
+    .click();
+  await page.waitForTimeout(150);
+};
+
+// The row keeps its height, because the hint and the three buttons stand in one grid cell; the list below it stays
+// where it is when the first package is ticked, when the second kind of action appears and when all are ticked.
+// 330 packages give counts of three digits: the count may wrap in its room but nothing is cut off or scrolls.
+for (
+  const [locale, width, text, count] of [
+    ['ru-RU', 288, '', 30],
+    ['en-US', 288, '', 30],
+    ['ru-RU', 343, '', 30],
+    ['ru-RU', 288, '', 330],
+    ['en-US', 343, '200%', 30],
+    ['ru-RU', 288, '200%', 30],
+  ] as const
+) {
+  test.describe(`the selection row, ${locale}, panel of ${width} px, ${count} packages${text === '' ? '' : `, text ${text}`}`, () => {
+    test.use({locale});
+
+    test('keeps the list where it is, and has tap areas of 44 x 44 px, 8 px apart', async ({page}) => {
+      await openMany(page, width, text, count);
+
+      const rest = await selectionBoxes(page);
+
+      if (text === '') {
+        // The hint and the buttons overlap: at rest the row is one control high, not two rows.
+        expect(rest.rowHeight).toBeLessThanOrEqual(44 + TOLERANCE);
+      }
+
+      // One package, then a second and a third kind of action, then the last two unticked.
+      for (const step of [[1], [2, 3], [2, 3]]) {
+        for (const index of step) {
+          await tickRow(page, index);
+        }
+
+        const now = await selectionBoxes(page);
+
+        expect(now.list).toBe(rest.list);
+        expect(now.rowHeight).toBe(rest.rowHeight);
+        expect(now.rowOverflow).toBe(false);
+      }
+
+      await page.locator('mndw-table mndw-checkbox').nth(0)
+        .click();
+      await page.waitForTimeout(300);
+
+      const all = await selectionBoxes(page);
+
+      expect(all.list).toBe(rest.list);
+      expect(all.rowOverflow).toBe(false);
+      expect(all.buttons).toHaveLength(3);
+
+      for (const [index, button] of all.buttons.entries()) {
+        expect(button.right - button.left).toBeGreaterThanOrEqual(44 - TOLERANCE);
+        expect(button.bottom - button.top).toBeGreaterThanOrEqual(44 - TOLERANCE);
+
+        for (const other of all.buttons.slice(index + 1)) {
+          const apart = Math.max(other.left - button.right, button.left - other.right, other.top - button.bottom);
+
+          expect(apart).toBeGreaterThanOrEqual(GAP - TOLERANCE);
+        }
+      }
+
+      if (text === '' && count === 30) {
+        // Two-digit counts stand in one line at 100 % text: the count, 10, 10 and 20.
+        expect(new Set(all.buttons.map(({top}) => top)).size).toBe(1);
+        expect(all.rowHeight).toBe(rest.rowHeight);
+      }
+    });
+  });
+}
+
+test.describe('the focus after a selection ends by an action', () => {
+  test('goes to the search field when the keyboard started the action', async ({page}) => {
+    await openMany(page, 343, '', 30);
+    await tickRow(page, 1);
+    await page.locator('.selection-actions mndw-button').first()
+      .evaluate((button) => button.focus());
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('MNDW-INPUT');
+  });
+
+  test('is not moved after a tap or a click', async ({page}) => {
+    await openMany(page, 343, '', 30);
+    await tickRow(page, 1);
+    await page.locator('.selection-actions mndw-button').first()
+      .click();
+    await page.waitForTimeout(800);
+    expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('MNDW-INPUT');
+  });
+});

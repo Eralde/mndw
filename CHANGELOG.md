@@ -52,6 +52,9 @@ A part with nothing in it is left out.
   stands under the state.
 - The list of Entware services no longer jumps when you start or stop a service.
 - On a phone, the arrow that opens an Entware package stands further from the button beside it.
+- On a phone, the list of Entware packages no longer jumps when you tick a package. The row above it keeps its height
+  and has three icon buttons with the number of packages: install, update and remove.
+- The button that removes the ticked Entware packages is red.
 - The age of the Entware package list and the button that checks for updates stand in one row without a colored box. On
   a phone the button is an icon, and the row takes half the height. When a check fails, the row says so.
 - The row over the Entware packages says "updated just now" after a check for updates. It kept the warning that the list

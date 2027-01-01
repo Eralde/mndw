@@ -1,6 +1,7 @@
 <script lang="ts">
 import {
   type MndwButton,
+  type MndwButtonVariant,
   type MndwIconName,
   type MndwInput,
   type MndwRowExpandDetail,
@@ -82,6 +83,7 @@ let loadError = $state(false);
 let loadErrorMessage = $state('');
 let tableElement = $state<MndwTable<unknown> | null>(null);
 let searchInput: HTMLElement | undefined;
+let selectionRow: HTMLElement | undefined;
 let filterSequence = 0;
 let destroyed = false;
 
@@ -347,6 +349,40 @@ async function runAction(
     return;
   }
   await executeAction(action, names, undefined, true);
+}
+
+const installable = (pkg: PackageEntry): boolean => pkg.status === 'available';
+const updatable = (pkg: PackageEntry): boolean => pkg.status === 'update_available' && !isProtectedPackage(pkg.name);
+const removable = (pkg: PackageEntry): boolean => pkg.status !== 'available' && !isProtectedPackage(pkg.name);
+
+const installSelected = (): void => void runSelectionAction('install', installable);
+const updateSelected = (): void => void runSelectionAction('upgrade', updatable);
+const removeSelected = (): void => void runSelectionAction('remove', removable);
+
+/**
+ * Runs a bulk action. The button that started it is disabled while it runs and the ticks are gone when it ends, so
+ * its keyboard user would be left on `body`; the search field is the nearest control that is always there.
+ */
+async function runSelectionAction(
+  action: 'install' | 'remove' | 'upgrade',
+  pkgFilter: (p: PackageEntry) => boolean,
+): Promise<void> {
+  const fromKeyboard = selectionRowHasKeyboardFocus();
+
+  await runAction(action, pkgFilter);
+
+  if (fromKeyboard && !destroyed && checked.size === 0) {
+    await tick();
+    searchInput?.focus();
+  }
+}
+
+function selectionRowHasKeyboardFocus(): boolean {
+  const active = document.activeElement;
+
+  return active instanceof HTMLElement
+    && selectionRow?.contains(active) === true
+    && active.shadowRoot?.activeElement?.matches(':focus-visible') === true;
 }
 
 async function executeAction(
@@ -760,16 +796,60 @@ onMount(() => {
       ></mndw-input>
     </mndw-field>
   </div>
-  <div class="selection-row mndw-table-controls">
-    {#if selectedCount === 0}
+  {#snippet iconAction(icon: MndwIconName, key: string, count: number, variant: MndwButtonVariant, run: () => void)}
+    <mndw-tooltip text={hostT('packages.action-count', {action: hostT(key), count})}>
+      <mndw-button
+        class="selection-icon-button"
+        {variant}
+        aria-label={hostT('packages.action-count', {action: hostT(key), count})}
+        disabled={opkgBusy || count === 0}
+        onclick={run}
+      >
+        <mndw-icon name={icon}></mndw-icon>
+        <span class="selection-icon-count">{count}</span>
+      </mndw-button>
+    </mndw-tooltip>
+  {/snippet}
+  <div
+    bind:this={selectionRow}
+    class="selection-row mndw-table-controls"
+    class:selection-grid={compactLayout}
+  >
+    {#if compactLayout}
+      <!-- Both cells stand in one grid cell, so the row is as high as the taller of them and the list below it does not
+           move when the first package is ticked. The one not shown is hidden and inert: no tab stop, no reading. -->
+      <div
+        class="selection-cell"
+        class:selection-cell-off={selectedCount > 0}
+        inert={selectedCount > 0}
+      >
+        <span class="selection-hint">{hostT('packages.selection-hint')}</span>
+      </div>
+      <div
+        class="selection-cell selection-actions"
+        class:selection-cell-off={selectedCount === 0}
+        inert={selectedCount === 0}
+      >
+        <span
+          class="selected-count selection-count-text"
+          aria-hidden="true"
+        >{hostT('packages.selection-count', {count: selectedCount})}</span>
+        {@render iconAction('download', 'packages.install', selectedInstallCount, 'secondary', installSelected)}
+        {@render iconAction('circle-arrow-up', 'packages.update', selectedUpdateCount, 'secondary', updateSelected)}
+        {@render iconAction('trash', 'packages.remove', selectedRemoveCount, 'danger', removeSelected)}
+      </div>
+    {:else if selectedCount === 0}
       <span class="selection-hint">{hostT('packages.selection-hint')}</span>
     {:else}
-      <span class="selected-count">{hostT('packages.selection-count', {count: selectedCount})}</span>
+      <span
+        class="selected-count"
+        aria-hidden="true"
+      >{hostT('packages.selection-count', {count: selectedCount})}</span>
       {#if selectedInstallCount > 0}
         <mndw-button
           variant="primary"
           disabled={opkgBusy}
-          onclick={() => void runAction('install', (pkg) => pkg.status === 'available')}
+          onclick={installSelected}
         >{
           hostT(
             'packages.action-count',
@@ -784,13 +864,7 @@ onMount(() => {
         <mndw-button
           variant="primary"
           disabled={opkgBusy}
-          onclick={() =>
-          void runAction(
-            'upgrade',
-            (pkg) =>
-              pkg.status === 'update_available'
-              && !isProtectedPackage(pkg.name),
-          )}
+          onclick={updateSelected}
         >{
           hostT(
             'packages.action-count',
@@ -803,13 +877,9 @@ onMount(() => {
       {/if}
       {#if selectedRemoveCount > 0}
         <mndw-button
-          variant="secondary"
+          variant="danger"
           disabled={opkgBusy}
-          onclick={() =>
-          void runAction(
-            'remove',
-            (pkg) => pkg.status !== 'available' && !isProtectedPackage(pkg.name),
-          )}
+          onclick={removeSelected}
         >{
           hostT(
             'packages.action-count',
@@ -826,6 +896,11 @@ onMount(() => {
         onclick={() => checked.clear()}
       >{hostT('packages.clear-selection')}</mndw-button>
     {/if}
+    <!-- The one place that says the count; the visible copies are hidden from a reader, so a change is said once. -->
+    <span
+      class="mndw-visually-hidden"
+      role="status"
+    >{selectedCount > 0 ? hostT('packages.selection-count', {count: selectedCount}) : ''}</span>
   </div>
   <div class="table-wrap">
     {#if loadError}
@@ -939,6 +1014,14 @@ onMount(() => {
 .search-field { flex: 1 1 14rem; min-width: min(100%, 14rem); max-width: 32rem; }
 .selection-row { min-height: var(--mndw-control-h); margin-bottom: 0.5rem; flex-wrap: wrap; }
 .selection-hint, .selected-count { color: var(--mndw-text-subtle); }
+.selection-row.selection-grid { display: grid; }
+.selection-cell { grid-area: 1 / 1; display: flex; align-items: center; gap: 0.5rem; min-width: 0; min-height: var(--mndw-control-h); }
+.selection-cell-off { visibility: hidden; }
+.selection-actions { flex-wrap: wrap; }
+.selection-count-text { flex: 1 1 0; min-width: min-content; }
+.selection-cell mndw-tooltip { flex: 0 0 auto; }
+.selection-icon-button::part(button) { gap: var(--mndw-space-1); padding-inline: var(--mndw-space-2); }
+.selection-icon-count { min-width: 2ch; font-variant-numeric: tabular-nums; }
 .table-wrap { min-width: 0; border: 1px solid var(--mndw-border); border-radius: 0.375rem; overflow: hidden; }
 mndw-table { display: block; min-width: 0; }
 .packages-panel.compact mndw-table::part(cell), .packages-panel.compact mndw-table::part(header-cell) { padding-inline: var(--mndw-space-1); }

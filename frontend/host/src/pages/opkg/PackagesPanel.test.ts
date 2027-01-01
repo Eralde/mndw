@@ -61,6 +61,22 @@ function expectRefreshButton(root: ParentNode, compact: boolean): void {
   expect(refresh?.textContent?.trim()).toBe(compact ? '' : 'Check for updates');
 }
 
+function selectPackages(root: ParentNode, names: string[]): void {
+  root.querySelector('mndw-table')?.dispatchEvent(
+    new CustomEvent('mndwselectionchange', {bubbles: true, detail: {selected: names}}),
+  );
+  flushSync();
+}
+
+function variantOf(button: HTMLElement | undefined): string | undefined {
+  return (button as (HTMLElement & {variant?: string}) | undefined)?.variant;
+}
+
+/** What a screen reader gets from the selection row: one polite status, and no copy of the count or the hint. */
+function selectionStatus(root: ParentNode): string | undefined {
+  return root.querySelector('.selection-row [role="status"]')?.textContent?.trim();
+}
+
 function showAllPackagesTab(host: HTMLElement): void {
   host.querySelector('mndw-tabs')?.dispatchEvent(
     new CustomEvent(MNDW_TAB_CHANGE_EVENT, {detail: {value: 'all'}}),
@@ -765,11 +781,16 @@ describe('PackagesPanel controls', () => {
     expect(findButton('Clear selection')).toBeDefined();
     expect(host.querySelector('.selection-row .selected-count')?.textContent).toContain('Selected: 4');
     expect([...host.querySelectorAll('.selection-row mndw-button')]).toHaveLength(4);
+    // Removing is the one action that cannot be undone, in the worded row as in the icon row.
+    expect(variantOf(findButton('Remove (2)'))).toBe('danger');
+    expect(variantOf(findButton('Install (1)'))).toBe('primary');
+    expect(selectionStatus(host)).toBe('Selected: 4');
 
     findButton('Clear selection')?.click();
     flushSync();
 
     expect(host.querySelector('.selection-row .selection-hint')).not.toBeNull();
+    expect(selectionStatus(host)).toBe('');
   });
 
   it.each([
@@ -1015,6 +1036,79 @@ const expectCompactMeta = async (host: HTMLElement): Promise<void> => {
 describe('PackagesPanel compact layout', () => {
   beforeAll(() => {
     defineMndwUi();
+  });
+
+  it('keeps the same three icon buttons in the selection row, so the list does not move', async () => {
+    await setLocale('en');
+
+    const install = deferred<{message: string; packages: string[]}>();
+
+    vi.spyOn(opkgClient, 'list').mockResolvedValue({
+      packages: [
+        {name: 'installable', version: '1', description: '', status: 'available'},
+        {name: 'removable', version: '1', description: '', status: 'installed'},
+      ],
+      metadataUpdatedAt: null,
+    });
+    vi.spyOn(opkgClient, 'install').mockReturnValue(install.promise);
+
+    const host = document.createElement('div');
+
+    document.body.appendChild(host);
+
+    const component = mount(PackagesPanel, {target: host, context, props: {now: () => new Date(referenceTime)}});
+
+    try {
+      flushSync();
+      await vi.waitFor(() => expect(host.querySelector('mndw-table')).not.toBeNull());
+
+      const panel = host.querySelector('.packages-panel');
+
+      if (panel === null) {
+        throw new Error('Expected package panel');
+      }
+
+      TestResizeObserver.observing(panel).resize(360);
+      flushSync();
+      showAllPackagesTab(host);
+
+      const buttons = (): Array<HTMLElement & {disabled: boolean}> => [
+        ...host.querySelectorAll<HTMLElement & {disabled: boolean}>('.selection-row mndw-button'),
+      ];
+      const cells = host.querySelectorAll('.selection-cell');
+      const label = (button: HTMLElement): string | null => button.getAttribute('aria-label');
+
+      // At rest the buttons are there too, in a cell that is hidden and takes no focus and no reading.
+      expect(buttons().map(label)).toEqual(['Install (0)', 'Update (0)', 'Remove (0)']);
+      expect(buttons().every((button) => button.disabled)).toBe(true);
+      expect(cells[0]?.hasAttribute('inert')).toBe(false);
+      expect(cells[1]?.hasAttribute('inert')).toBe(true);
+      expect(selectionStatus(host)).toBe('');
+
+      selectPackages(host, ['installable']);
+
+      expect(buttons().map(label)).toEqual(['Install (1)', 'Update (0)', 'Remove (0)']);
+      expect(buttons().map((button) => button.disabled)).toEqual([false, true, true]);
+      expect(buttons().map(variantOf)).toEqual(['secondary', 'secondary', 'danger']);
+      expect(cells[0]?.hasAttribute('inert')).toBe(true);
+      expect(cells[1]?.hasAttribute('inert')).toBe(false);
+      expect(selectionStatus(host)).toBe('Selected: 1');
+      expect(host.querySelector('.selection-row .selected-count')?.getAttribute('aria-hidden')).toBe('true');
+
+      selectPackages(host, ['installable', 'removable']);
+      expect(buttons().map(label)).toEqual(['Install (1)', 'Update (0)', 'Remove (1)']);
+      expect(selectionStatus(host)).toBe('Selected: 2');
+
+      buttons()[0]?.click();
+      await vi.waitFor(() => expect(buttons().every((button) => button.disabled)).toBe(true));
+      install.resolve({message: 'Installed', packages: ['installable']});
+      await vi.waitFor(() => expect(buttons().map(label)).toEqual(['Install (0)', 'Update (0)', 'Remove (0)']));
+      expect(selectionStatus(host)).toBe('');
+    } finally {
+      await unmount(component);
+      host.remove();
+      vi.restoreAllMocks();
+    }
   });
 
   it('switches package rows and auto-sizes the name column at the panel-width breakpoint', async () => {

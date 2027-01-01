@@ -36,6 +36,11 @@ export default defineConfig({
   resolve: {
     conditions: ['browser'],
   },
+  optimizeDeps: {
+    // Vite scans only the pages of `build.rollupOptions.input` by default. Packages of the other pages would then be
+    // found when a test opens one, and the late optimizing reloads every open page, also the pages of other workers.
+    entries: ['*.html'],
+  },
   build: {
     rollupOptions: {
       input: [

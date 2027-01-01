@@ -233,6 +233,11 @@ export class MndwTable<Row = unknown> extends LitElement {
 
     [part~='header-cell'][part~='select-cell'] {
       padding-block: max(0px, calc(var(--mndw-space-2) - var(--mndw-target-min)));
+      /*
+       * The check box stands on the baseline of a text line, and the line leaves room for descenders below it, which
+       * lifts the box above the middle of the heading beside it. With no line height the line is as high as the box.
+       */
+      line-height: 0;
     }
 
     .sortable-header > .sort-button {

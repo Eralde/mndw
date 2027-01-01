@@ -352,7 +352,7 @@ const expectTouchTableGeometry = (geometry: TouchTableGeometry): void => {
   expect(Number.parseFloat(geometry.menuTargetWidth)).toBeGreaterThanOrEqual(44);
   expect(Number.parseFloat(geometry.menuTargetHeight)).toBeGreaterThanOrEqual(44);
   expect(geometry.desktopTargetToken).toBe('0px');
-  expect(Math.round(geometry.desktopHeaderHeight)).toBe(42);
+  expect(Math.round(geometry.desktopHeaderHeight)).toBe(37);
   expect(Math.round(geometry.desktopRowHeight)).toBe(42);
   expect(geometry.tableBorderBoxWidth).toBe(geometry.viewportBorderBoxWidth);
   expect(geometry.boundedViewportGutter).toBeGreaterThan(0);
@@ -480,11 +480,83 @@ test('inherits table density from ancestor roots across pointer modes', async ({
 
     expect(compactRootGeometry.targetToken).toBe('0px');
     expect(compactRootGeometry.pointerCoarse).toBe(true);
-    expect(Math.round(compactRootGeometry.headerHeight)).toBe(42);
+    expect(Math.round(compactRootGeometry.headerHeight)).toBe(37);
     expect(Math.round(compactRootGeometry.rowHeight)).toBe(42);
     expect(compactRootGeometry.sortButtonWidth).toBeCloseTo(compactRootGeometry.sortCellWidth, 0);
   } finally {
     await context.close();
+  }
+});
+
+/** The gap between the middle of the select-all check box and the middle of the heading beside it, per table. */
+const mountSelectAllTables = async (): Promise<Array<{label: string; gap: number}>> => {
+  interface TableElement extends HTMLElement {
+    columns: Array<{id: string; label: string; accessor: (row: {id: string}) => string; sortable: boolean}>;
+    rows: Array<{id: string}>;
+    rowKey: string;
+    selectable: boolean;
+    updateComplete: Promise<unknown>;
+  }
+
+  const gaps: Array<{label: string; gap: number}> = [];
+
+  for (const density of ['default', 'touch']) {
+    for (const size of ['100%', '200%']) {
+      for (const sticky of [false, true]) {
+        document.documentElement.style.fontSize = size;
+
+        const card = document.createElement('section');
+        const table = document.createElement('mndw-table') as unknown as TableElement;
+
+        card.style.width = '480px';
+
+        if (density === 'touch') {
+          card.setAttribute('data-mndw-density', 'touch');
+        }
+
+        table.columns = [{id: 'name', label: 'Package', accessor: (row) => row.id, sortable: true}];
+        table.rows = [{id: 'htop'}];
+        table.rowKey = 'id';
+        table.selectable = true;
+
+        table.toggleAttribute('sticky-header', sticky);
+
+        card.append(table);
+        document.body.append(card);
+        await table.updateComplete;
+
+        const checkbox = table.shadowRoot?.querySelector('thead mndw-checkbox');
+        const heading = table.shadowRoot?.querySelector('thead [data-sort-column]');
+        const label = heading && document.createTreeWalker(heading, NodeFilter.SHOW_TEXT).nextNode();
+
+        if (!checkbox || !label) {
+          throw new Error('select-all table missing');
+        }
+
+        const range = document.createRange();
+
+        range.selectNodeContents(label);
+
+        const box = checkbox.getBoundingClientRect();
+        const words = range.getBoundingClientRect();
+
+        gaps.push({
+          label: `${density}, text ${size}, sticky ${sticky}`,
+          gap: (box.top + box.bottom) / 2 - (words.top + words.bottom) / 2,
+        });
+        card.remove();
+      }
+    }
+  }
+
+  document.documentElement.style.fontSize = '';
+
+  return gaps;
+};
+
+test('puts the select-all check box on the middle of the heading beside it', async ({page}) => {
+  for (const {label, gap} of await page.evaluate(mountSelectAllTables)) {
+    expect(Math.abs(gap), label).toBeLessThanOrEqual(1);
   }
 });
 

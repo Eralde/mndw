@@ -146,8 +146,6 @@ export interface HistoryStoreStatus {
     readonly keys: number;
     /** Events that were refused, lost, or removed to make room. */
     readonly events: number;
-    /** Events recorded before the clock was set that a restart made impossible to place in time. */
-    readonly unplaced: number;
   };
 }
 
@@ -416,7 +414,6 @@ export const decodeHistoryStatus = (value: unknown): HistoryStoreStatus => {
       samples: whole(dropped.samples, 'dropped samples'),
       keys: whole(dropped.keys, 'dropped keys'),
       events: whole(dropped.events, 'dropped events'),
-      unplaced: whole(dropped.unplaced, 'dropped unplaced'),
     },
   };
 };

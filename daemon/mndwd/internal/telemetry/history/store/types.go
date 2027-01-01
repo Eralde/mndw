@@ -148,12 +148,11 @@ type QueryResult struct {
 	Anchored bool
 }
 
-// DroppedCounts tracks records rejected or made unplaceable by the store.
+// DroppedCounts tracks records rejected or removed by the store.
 type DroppedCounts struct {
-	Samples  uint64
-	Keys     uint64
-	Events   uint64
-	Unplaced uint64
+	Samples uint64
+	Keys    uint64
+	Events  uint64
 }
 
 // Status reports store health, limit usage, clock state, and dropped records.

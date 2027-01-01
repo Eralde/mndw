@@ -549,7 +549,7 @@ export function createTestHistory(options: TestHistoryOptions | undefined, signa
         enabled: true,
         clock,
         mainArea: {usedBytes: 0, limitBytes: DEFAULT_HISTORY_LIMIT_BYTES},
-        dropped: {samples: 0, keys: 0, events: 0, unplaced: 0},
+        dropped: {samples: 0, keys: 0, events: 0},
         ...options?.status,
       };
 

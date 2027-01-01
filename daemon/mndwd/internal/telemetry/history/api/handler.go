@@ -330,10 +330,9 @@ func (h *Handler) getStatus(writer http.ResponseWriter, request *http.Request) {
 		Anchored: status.Anchored,
 		MainArea: mainAreaStatus{UsedBytes: status.UsedBytes, LimitBytes: status.LimitBytes},
 		Dropped: DroppedCounts{
-			Samples:  status.Dropped.Samples,
-			Keys:     status.Dropped.Keys,
-			Events:   status.Dropped.Events,
-			Unplaced: status.Dropped.Unplaced,
+			Samples: status.Dropped.Samples,
+			Keys:    status.Dropped.Keys,
+			Events:  status.Dropped.Events,
 		},
 	})
 }

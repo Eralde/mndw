@@ -884,10 +884,9 @@ func (s *Service) ManagementStatus(ctx context.Context) (ManagementStatus, error
 			PluginID:  pluginID,
 			UsedBytes: pluginStatus.UsedBytes,
 			Dropped: DroppedCounts{
-				Samples:  pluginStatus.Dropped.Samples,
-				Keys:     pluginStatus.Dropped.Keys,
-				Events:   pluginStatus.Dropped.Events,
-				Unplaced: pluginStatus.Dropped.Unplaced,
+				Samples: pluginStatus.Dropped.Samples,
+				Keys:    pluginStatus.Dropped.Keys,
+				Events:  pluginStatus.Dropped.Events,
 			},
 			HasHistory: s.hasAnySeries(pluginID),
 		})
@@ -909,10 +908,9 @@ type PluginUsage struct {
 }
 
 type DroppedCounts struct {
-	Samples  uint64 `json:"samples"`
-	Keys     uint64 `json:"keys"`
-	Events   uint64 `json:"events"`
-	Unplaced uint64 `json:"unplaced"`
+	Samples uint64 `json:"samples"`
+	Keys    uint64 `json:"keys"`
+	Events  uint64 `json:"events"`
 }
 
 func (s *Service) Store() DataStore {

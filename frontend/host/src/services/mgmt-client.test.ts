@@ -461,7 +461,7 @@ describe('mgmt-client', () => {
       anchored: true,
       down: false,
       full: false,
-      dropped: {samples: 0, keys: 0, events: 0, unplaced: 0},
+      dropped: {samples: 0, keys: 0, events: 0},
       plugins: [{pluginId: 'ping', usedBytes: 1024, hasHistory: true, dropped: {samples: 0}}, {pluginId: 'pong',
         usedBytes: 0}],
     };

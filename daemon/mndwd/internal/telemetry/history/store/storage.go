@@ -46,10 +46,6 @@ func (s *storeState) recover() error {
 		return fmt.Errorf("history store: remove stale temporary files: %w", err)
 	}
 
-	if err := s.discardLegacyPendingEvents(); err != nil {
-		return err
-	}
-
 	paths, err := s.allSegmentPaths()
 	if err != nil {
 		return err
@@ -139,78 +135,6 @@ func newestSegmentPaths(paths []string) []string {
 	sort.Strings(result)
 
 	return result
-}
-
-func (s *storeState) discardLegacyPendingEvents() error {
-	pendingDirectories := make(map[string]struct{})
-	err := filepath.WalkDir(s.dir, func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-
-		if entry.IsDir() {
-			relative, err := filepath.Rel(s.dir, path)
-			if err != nil {
-				return err
-			}
-
-			parts := strings.Split(relative, string(os.PathSeparator))
-
-			if len(parts) >= 3 && parts[2] == "pending-events" {
-				pendingDirectories[path] = struct{}{}
-			}
-
-			return nil
-		}
-
-		relative, err := filepath.Rel(s.dir, path)
-		if err != nil {
-			return err
-		}
-
-		parts := strings.Split(relative, string(os.PathSeparator))
-
-		if len(parts) < 4 || parts[2] != "pending-events" {
-			return nil
-		}
-
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-
-		s.addDropped(parts[0], func(dropped *DroppedCounts) { dropped.Unplaced++ })
-
-		return syncDirectory(filepath.Dir(path))
-	})
-	if err != nil {
-		return err
-	}
-
-	directories := make([]string, 0, len(pendingDirectories))
-
-	for path := range pendingDirectories {
-		directories = append(directories, path)
-	}
-
-	sort.Slice(directories, func(left, right int) bool {
-		return len(directories[left]) > len(directories[right])
-	})
-
-	for _, path := range directories {
-		if err := os.Remove(path); err != nil {
-			if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrExist) {
-				continue
-			}
-
-			return fmt.Errorf("history store: remove empty pending-event directory %s: %w", path, err)
-		}
-
-		if err := syncDirectory(filepath.Dir(path)); err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 func (s *storeState) segmentDirectory(series *seriesState, tier agg.Tier) string {
@@ -1015,10 +939,6 @@ func (s *storeState) reopen() error {
 
 func (s *storeState) recoverFilesOnly() error {
 	s.resetUpperWatermarks()
-
-	if err := s.discardLegacyPendingEvents(); err != nil {
-		return err
-	}
 
 	if err := s.closeFiles(); err != nil {
 		return err

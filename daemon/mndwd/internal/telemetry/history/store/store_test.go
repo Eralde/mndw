@@ -382,51 +382,6 @@ func TestClockAnchorMovesBufferedSamplesAndPendingEvents(t *testing.T) {
 	}
 }
 
-func TestOpenDeletesLegacyPendingEventFilesWithoutReading(t *testing.T) {
-	clock := &fakeBootClock{}
-
-	clock.Set(100_000)
-
-	config := testConfig(t, clock, nil, eventDeclaration("probe"))
-	factory := &faultFactory{inner: osSegmentFactory{}, failOpenMatch: "pending-events"}
-
-	factory.failOpenOnce.Store(true)
-
-	config.segments = factory
-
-	legacyPath := filepath.Join(config.Dir, "history", "probe", "outages", "pending-events", "old-boot.seg")
-
-	if err := os.MkdirAll(filepath.Dir(legacyPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(legacyPath, []byte("not a segment"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	store := openTestStore(t, config)
-	status, err := store.Status(context.Background())
-	if err != nil {
-		t.Fatalf("Status() error = %v", err)
-	}
-
-	if status.Dropped.Unplaced != 1 {
-		t.Fatalf("Dropped.Unplaced = %d, want one deleted legacy file", status.Dropped.Unplaced)
-	}
-
-	if !factory.failOpenOnce.Load() {
-		t.Fatal("Open read a legacy pending-event file")
-	}
-
-	if _, err := os.Stat(legacyPath); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("legacy pending-event file remains: %v", err)
-	}
-
-	if _, err := os.Stat(filepath.Dir(legacyPath)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("empty pending-event directory remains: %v", err)
-	}
-}
-
 func TestPreAnchorEventsShareStoreWideBudget(t *testing.T) {
 	const bootMs int64 = 100_000
 	clock := &fakeBootClock{}

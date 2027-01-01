@@ -271,7 +271,7 @@ static void history_calls(void) {
   host(9);
   CHECK(str_is(expect_result(5, MNDW_OK).payload,
                "{\"enabled\":true,\"anchored\":true,\"mainArea\":{\"usedBytes\":0,\"limitBytes\":16777216},\"dropped\":"
-               "{\"samples\":0,\"keys\":0,\"events\":0,\"unplaced\":0}}"));
+               "{\"samples\":0,\"keys\":0,\"events\":0}}"));
   quiet();
 }
 

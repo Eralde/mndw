@@ -177,7 +177,9 @@ row key and column, so one cell node is never reused for another row. State that
 offscreen belongs in your own code, not in the cell.
 
 `scrollToRow(key, {align})` takes `start`, `center`, `end`, or `nearest` (default). It returns `false` when no row has
-that key. For a row far from the window it scrolls to an estimate first, then corrects after measuring.
+that key. For a row far from the window it scrolls to an estimate first, then corrects after measuring. When the header
+cells are sticky (`sticky-header`, or `position: sticky` on `::part(header-cell)`), the row is aligned in the part of
+the viewport below the header, never under it.
 
 `virtual && reorderable` falls back to full rendering with `data-mndw-virtual-inactive="reorderable"`; missing
 `ResizeObserver` reports `resize-observer-unavailable`. Both fallbacks keep logical table behavior.

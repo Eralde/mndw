@@ -22,9 +22,15 @@ const answerList = async (route: Route): Promise<void> => {
   });
 };
 
-const open = async (page: Page, width: number, density: string, text = ''): Promise<void> => {
+const open = async (
+  page: Page,
+  width: number,
+  density: string,
+  text = '',
+  answer: (route: Route) => Promise<void> = answerList,
+): Promise<void> => {
   await page.setViewportSize({width: 1280, height: 900});
-  await page.route('**/api/mgmt/opkg/list', answerList);
+  await page.route('**/api/mgmt/opkg/list', answer);
   await page.goto(`/opkg-packages.html?width=${width}&density=${density}&text=${text}`);
   await page.getByRole('tab', {name: /^(All|Все)/u}).first()
     .click();
@@ -458,4 +464,55 @@ test.describe('the focus after a selection ends by an action', () => {
     await page.waitForTimeout(800);
     expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('MNDW-INPUT');
   });
+});
+
+test('after a tab change the first package stands fully below the header of the table', async ({page}) => {
+  const statuses = ['installed', 'available', 'update_available'];
+  // Enough rows to scroll far down; a third of them are installed and a third have an update.
+  const packages = Array.from(
+    {length: 120},
+    (_, index) => ({
+      name: `package-${String(index).padStart(3, '0')}`,
+      version: '1.0-1',
+      description: 'A package',
+      status: statuses[index % 3],
+      ...(index % 3 === 2 ? {newVersion: '2'} : {}),
+    }),
+  );
+
+  await open(
+    page,
+    375,
+    'touch',
+    '',
+    async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({packages, metadataUpdatedAt: '2026-12-30T10:00:00Z'}),
+      });
+    },
+  );
+
+  for (const name of [/^(Installed|Установленные)/u, /^(All|Все)/u, /^(Updates|Обновления)/u, /^(All|Все)/u]) {
+    await page.locator('mndw-table').evaluate((table) => {
+      const viewport = table.shadowRoot?.querySelector('[part="viewport"]');
+
+      if (viewport !== null && viewport !== undefined) {
+        viewport.scrollTop = 1500;
+      }
+    });
+    await page.getByRole('tab', {name}).first()
+      .click();
+
+    // The first row of the new list and the cells of the header, as the person sees them.
+    await expect.poll(async () =>
+      page.locator('mndw-table').evaluate((table) => {
+        const header = table.shadowRoot?.querySelector('[part~="header-cell"]')?.getBoundingClientRect();
+        const row = table.shadowRoot?.querySelector('tbody [part="row"]')?.getBoundingClientRect();
+
+        return header === undefined || row === undefined ? null : Math.round(row.top - header.bottom);
+      })
+    ).toBeGreaterThanOrEqual(-TOLERANCE);
+  }
 });

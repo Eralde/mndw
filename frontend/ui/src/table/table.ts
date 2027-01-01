@@ -17,7 +17,7 @@ import {
   registerTableMeasurementTarget,
 } from './table-geometry.js';
 import {describePinnedOverflow, pinnedWidthToPx} from './table-pinned-width.js';
-import {type ScrollAnchor, TableVirtualizer, type VirtualRange} from './table-virtualizer.js';
+import {type ScrollAlignment, type ScrollAnchor, TableVirtualizer, type VirtualRange} from './table-virtualizer.js';
 import {
   MNDW_COLUMN_MENU_CHECK_EVENT,
   MNDW_COLUMN_MENU_TAG,
@@ -1341,7 +1341,41 @@ export class MndwTable<Row = unknown> extends LitElement {
     );
   }
 
-  private writeBodyScrollOffset(viewport: HTMLElement, header: HTMLElement, bodyOffset: number): void {
+  /** The height a header that stays at the top of the viewport takes from it; 0 when the header scrolls away. */
+  private stickyHeaderInset(header: HTMLElement): number {
+    const cell = header.querySelector<HTMLElement>('[part~="header-cell"]');
+
+    return cell !== null && getComputedStyle(cell).position === 'sticky'
+      ? this.geometryProvider.measure(header).height
+      : 0;
+  }
+
+  /**
+   * Where a row goes when the table scrolls to it. The body offset counts from the first row, and with a sticky header
+   * the free part of the viewport starts `inset` px lower, so the row must not go under the header.
+   */
+  private rowScrollTarget(
+    viewport: HTMLElement,
+    header: HTMLElement,
+    key: string,
+    align: ScrollAlignment,
+  ): {bodyOffset: number; inset: number} | undefined {
+    if (this.virtualizer === null) {
+      return undefined;
+    }
+
+    const inset = this.stickyHeaderInset(header);
+    const bodyOffset = this.virtualizer.offsetForRow(
+      key,
+      align,
+      this.geometryProvider.getViewportClientHeight(viewport) - inset,
+      inset > 0 ? this.geometryProvider.getViewportScrollTop(viewport) : this.bodyScrollOffset(viewport, header),
+    );
+
+    return bodyOffset === undefined ? undefined : {bodyOffset, inset};
+  }
+
+  private writeBodyScrollOffset(viewport: HTMLElement, header: HTMLElement, bodyOffset: number, inset = 0): void {
     if (this.virtualizer === null) {
       return;
     }
@@ -1355,9 +1389,10 @@ export class MndwTable<Row = unknown> extends LitElement {
       this.normalizedOverscan(),
     ).totalHeight;
     const maxScrollTop = Math.max(0, headerHeight + totalHeight - viewportHeight);
-    const requestedScrollTop = bodyOffset <= 0 && currentScrollTop < headerHeight
+    const bodyStart = headerHeight - inset;
+    const requestedScrollTop = bodyOffset <= 0 && currentScrollTop < bodyStart
       ? currentScrollTop
-      : headerHeight + Math.max(0, bodyOffset);
+      : bodyStart + Math.max(0, bodyOffset);
 
     const nextScrollTop = Math.min(maxScrollTop, Math.max(0, requestedScrollTop));
 
@@ -1555,15 +1590,10 @@ export class MndwTable<Row = unknown> extends LitElement {
       });
 
       if (targetElement !== undefined) {
-        const targetOffset = this.virtualizer.offsetForRow(
-          target.key,
-          target.align,
-          this.geometryProvider.getViewportClientHeight(viewport),
-          scrollOffset,
-        );
+        const scrollTarget = this.rowScrollTarget(viewport, header, target.key, target.align);
 
-        if (targetOffset !== undefined) {
-          this.writeBodyScrollOffset(viewport, header, targetOffset);
+        if (scrollTarget !== undefined) {
+          this.writeBodyScrollOffset(viewport, header, scrollTarget.bodyOffset, scrollTarget.inset);
         }
 
         this.pendingScrollTarget = null;
@@ -2276,14 +2306,9 @@ export class MndwTable<Row = unknown> extends LitElement {
     );
 
     const align = options.align ?? 'nearest';
-    const bodyOffset = virtualizer.offsetForRow(
-      key,
-      align,
-      this.geometryProvider.getViewportClientHeight(viewport),
-      this.bodyScrollOffset(viewport, header),
-    );
+    const target = this.rowScrollTarget(viewport, header, key, align);
 
-    if (bodyOffset === undefined) {
+    if (target === undefined) {
       return false;
     }
 
@@ -2291,7 +2316,7 @@ export class MndwTable<Row = unknown> extends LitElement {
       this.pendingScrollTarget = {key, align};
     }
 
-    this.writeBodyScrollOffset(viewport, header, bodyOffset);
+    this.writeBodyScrollOffset(viewport, header, target.bodyOffset, target.inset);
     this.updateVirtualWindow();
 
     if (this.isVirtualRenderingActive()) {

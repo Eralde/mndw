@@ -53,6 +53,39 @@ test('scrolls instantly to deep rows while preserving logical accessibility tota
   await expect(viewport.locator('[part="row"]').first()).toBeAttached();
 });
 
+for (const key of ['row-1', 'row-800']) {
+  test(`scrolls ${key} to the top of the free area below a sticky header`, async ({page}) => {
+    const table = page.locator('#geometry-table');
+
+    await table.evaluate(
+      (element, rowKey) => {
+        const tableElement = element as HTMLElement & {
+          scrollToRow: (key: string, options: {align: 'start'}) => boolean;
+        };
+
+        tableElement.scrollToRow(rowKey, {align: 'start'});
+      },
+      key,
+    );
+
+    // The row starts where the header cells end; a row of the list before the scroll stands far below, a hidden one above.
+    await expect.poll(async () =>
+      table.evaluate(
+        (element, rowKey) => {
+          const root = element.shadowRoot;
+          const row = root?.querySelector(`[part="row"][data-row-key="${rowKey}"]`);
+          const headerCell = root?.querySelector('[part~="header-cell"]');
+
+          return row && headerCell
+            ? Math.abs(Math.round(row.getBoundingClientRect().top - headerCell.getBoundingClientRect().bottom))
+            : null;
+        },
+        key,
+      )
+    ).toBeLessThanOrEqual(3);
+  });
+}
+
 test('reserves the scrollbar gutter and keeps sticky header visible during vertical scroll', async ({page}) => {
   const table = page.locator('#geometry-table');
   const viewport = table.locator('[part="viewport"]');

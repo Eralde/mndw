@@ -82,11 +82,12 @@ const progressLabel = $derived.by(() => {
   color: var(--mndw-text-subtle);
   font: var(--mndw-type-caption);
 }
-mndw-button.compact-action { max-width: 100%; }
+/* In a compact row the tap area of the chevron ends 2 px before the action. This space keeps the two tap areas 10 px
+   apart and the chevron visibly away from the button; the column in PackagesPanel is as much wider. */
+.compact-action { max-width: calc(100% - var(--mndw-space-2)); margin-inline-start: var(--mndw-space-2); }
 .settings-update-link { display: inline-flex; min-height: var(--mndw-control-h); align-items: center; padding-inline: var(--mndw-space-3); font: var(--mndw-type-caption); }
-.settings-update-link.compact-action { max-width: 100%; box-sizing: border-box; overflow: hidden; padding-inline: var(--mndw-space-2); text-overflow: ellipsis; white-space: nowrap; }
+.settings-update-link.compact-action { box-sizing: border-box; overflow: hidden; padding-inline: var(--mndw-space-2); text-overflow: ellipsis; white-space: nowrap; }
 .action-label.compact-action {
-  max-width: 100%;
   box-sizing: border-box;
   overflow: hidden;
   padding-inline: var(--mndw-space-2);

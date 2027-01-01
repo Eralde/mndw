@@ -530,6 +530,8 @@ const packageActionsCellRenderer = packageActionsRenderer(
     );
   },
 );
+// The widest action label (6.5rem) and the space PackageActionsCell keeps before its action in a compact row.
+const COMPACT_ACTIONS_WIDTH = 'calc(6.5rem + var(--mndw-space-2))';
 const columns = $derived.by(() => [
   column<PackageCellRow>()({
     id: 'name',
@@ -555,8 +557,12 @@ const columns = $derived.by(() => [
     comparator: (a, b) => STATUS_ORDER[a] - STATUS_ORDER[b],
     renderer: statusRenderer,
   }),
-  column<PackageCellRow>()({id: 'actions', label: '', ...(compactLayout ? {width: '6.5rem'} : {}),
-    renderer: packageActionsCellRenderer}),
+  column<PackageCellRow>()({
+    id: 'actions',
+    label: '',
+    ...(compactLayout ? {width: COMPACT_ACTIONS_WIDTH} : {}),
+    renderer: packageActionsCellRenderer,
+  }),
 ]);
 const hiddenColumns = $derived(compactLayout ? ['version', 'status'] : []);
 let expanded = new SvelteSet<string>();
@@ -845,18 +851,7 @@ mndw-table { display: block; min-width: 0; }
 .packages-panel.compact mndw-table::part(cell), .packages-panel.compact mndw-table::part(header-cell) { padding-inline: var(--mndw-space-1); }
 .packages-panel.compact mndw-table::part(select-cell) { width: 1.75rem; }
 .packages-panel.compact mndw-table::part(expand-cell) { width: 2rem; }
-
-/* The centre of the first line of a package name, from the top of a row; PackageNameCell puts the name there. The
-   check box and the chevron of a row stand level with it instead of in the middle of the row's height. */
-.packages-panel { --package-first-line: max(calc(var(--mndw-space-2) + 0.5lh), calc(var(--mndw-target-min) / 2)); }
-mndw-table::part(select-cell cell), mndw-table::part(expand-cell cell) { vertical-align: top; }
-mndw-table::part(select-cell cell) {
-  padding-block-start: max(0px, calc(var(--package-first-line) - max(1.25rem, var(--mndw-target-min)) / 2));
-}
-/* Half the height of the expand button: its icon (1rem) and its padding (space-1) on both sides. */
-mndw-table::part(expand-cell cell) {
-  padding-block-start: calc(var(--package-first-line) - (1rem + 2 * var(--mndw-space-1)) / 2);
-}
+mndw-table::part(select-cell cell) { line-height: 0; }
 
 mndw-table::part(viewport) {
   overflow: auto;

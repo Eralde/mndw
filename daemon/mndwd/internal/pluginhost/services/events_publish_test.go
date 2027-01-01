@@ -165,7 +165,7 @@ func TestPublishNamesWhatMndwdAnswered(t *testing.T) {
 	}{
 		{"published", `{"type":"published"}`, "", ""},
 		{"skips a frame it does not know", "{\"type\":\"future\"}\n{\"type\":\"published\"}", "", ""},
-		{"daemon closing", `{"type":"error","code":"INVALID_MESSAGE","message":"plugin event socket is closed"}`, CodeClosed, "not sent"},
+		{"daemon closing", `{"type":"error","code":"` + events.SocketCodeClosed + `","message":"plugin event socket is closed"}`, CodeClosed, "not sent"},
 		{"another code", `{"type":"error","code":"BOOM","message":"x"}`, CodeInternal, "BOOM"},
 		{"connection ends", "", CodeTimeout, "may or may not have been published"},
 	} {

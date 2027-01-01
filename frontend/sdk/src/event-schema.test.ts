@@ -382,7 +382,11 @@ describe('event contract', () => {
     expect(eventSchema.safeParse(notice).success).toBe(false);
   });
 
-  it('pins the publish limit and invalid-message error fixtures', () => {
+  it('pins the shared event socket error fixtures', () => {
+    const notPermitted = JSON.parse(readFileSync(
+      new URL('../fixtures/events/error.golden.json', import.meta.url),
+      'utf8',
+    )) as Record<string, unknown>;
     const limit = JSON.parse(readFileSync(
       new URL('../fixtures/events/error-publish-limit.golden.json', import.meta.url),
       'utf8',
@@ -391,9 +395,21 @@ describe('event contract', () => {
       new URL('../fixtures/events/error-publish-invalid-message.golden.json', import.meta.url),
       'utf8',
     )) as Record<string, unknown>;
+    const closed = JSON.parse(readFileSync(
+      new URL('../fixtures/events/error-closed.golden.json', import.meta.url),
+      'utf8',
+    )) as Record<string, unknown>;
+    const cursorExpired = JSON.parse(readFileSync(
+      new URL('../fixtures/events/error-cursor-expired.golden.json', import.meta.url),
+      'utf8',
+    )) as Record<string, unknown>;
 
-    expect(limit).toEqual({type: 'error', code: 'LIMIT', message: 'plugin notice rate limit exceeded'});
-    expect(invalidMessage).toEqual({type: 'error', code: 'INVALID_MESSAGE', message: 'plugin is supplied by mndwd'});
+    expect(notPermitted).toEqual({type: 'error', code: 'not_permitted', message: 'requested topics are not granted'});
+    expect(limit).toEqual({type: 'error', code: 'limit', message: 'plugin notice rate limit exceeded'});
+    expect(invalidMessage).toEqual({type: 'error', code: 'bad_request', message: 'plugin is supplied by mndwd'});
+    expect(closed).toEqual({type: 'error', code: 'closed', message: 'plugin event socket is closed'});
+    expect(cursorExpired).toEqual({type: 'error', code: 'cursor_expired',
+      message: 'replay cursor is no longer retained'});
   });
 
   it('generates a JSON Schema document from the runtime schema', () => {

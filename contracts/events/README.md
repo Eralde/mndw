@@ -57,11 +57,13 @@ answer repeats and has neither a hole nor a duplicate.
 ### error
 
 ```json
-{"type": "error", "code": "CURSOR_EXPIRED", "message": "replay cursor is no longer retained"}
+{"type": "error", "code": "cursor_expired", "message": "replay cursor is no longer retained"}
 ```
 
-`CURSOR_EXPIRED` means the requested cursor fell out of the ring; the client cannot catch up and should resync.
-Other errors use `INVALID_MESSAGE` and leave the socket open. An error answering a `history` request carries
+`cursor_expired` means the requested cursor fell out of the ring; the client cannot catch up and should resync.
+A message that cannot be used gets `bad_request`. A `not_permitted` response means no requested topic is granted;
+`limit` means the per-plugin notice rate was reached, and `closed` means the socket began shutting down before a publish
+was accepted. An error answering a `history` request carries
 that request's `id`.
 
 ## Client messages
@@ -95,5 +97,5 @@ Asks for the newest `last` retained events of `topics`, answered in one `history
 no paging. `id` is chosen by the client and echoed in the answer, so several requests may be in flight. The
 daemon serves only events the socket's own subscription covers (the intersection of `topics` and the current
 `subscribe`), never more than live delivery would, and never more than the ring holds. A missing `id`, missing
-or invalid `topics`, or a `last` below 1 is an `INVALID_MESSAGE` error. A daemon that predates `history` answers
+or invalid `topics`, or a `last` below 1 is a `bad_request` error. A daemon that predates `history` answers
 `unsupported message type "history"`; clients then treat the subscription as live-only.

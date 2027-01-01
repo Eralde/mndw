@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import type {EventSelectOptions, MndwEvent} from '@mndw/sdk';
 import {eventSchema} from '@mndw/sdk-internal';
 import {type Subscription, map} from 'rxjs';
@@ -5,6 +6,11 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {createPluginLifetime} from '../runtime/plugin-lifetime.js';
 import {FakeWebSocket} from '../testing/fake-web-socket.js';
 import {EventStreamManager} from './event-stream.service.js';
+
+const cursorExpiredError = JSON.parse(readFileSync(
+  new URL('../../../../contracts/events/fixtures/error-cursor-expired.golden.json', import.meta.url),
+  'utf8',
+)) as {type: 'error'; code: string; message: string};
 
 const event = (id: string, topic: string) => ({
   id,
@@ -532,7 +538,7 @@ describe('EventStreamManager', () => {
 
     expect(JSON.parse(sockets[1]?.sent[0] ?? '{}')).toEqual({type: 'subscribe', topics: ['net', 'plugin']});
 
-    sockets[1]?.receive({type: 'error', code: 'CURSOR_EXPIRED', message: 'expired'});
+    sockets[1]?.receive(cursorExpiredError);
     sockets[1]?.receive({type: 'event', event: event('01J5KZ00000000000000000001', 'plugin.started')});
 
     expect(handler).toHaveBeenCalledOnce();
@@ -674,7 +680,7 @@ describe('EventStreamManager', () => {
     sockets[0]?.close();
     reconnects[0]?.();
     sockets[1]?.open();
-    sockets[1]?.receive({type: 'error', code: 'CURSOR_EXPIRED', message: 'expired'});
+    sockets[1]?.receive(cursorExpiredError);
     sockets[1]?.receive({type: 'event', event: event('01J5KZ00000000000000000001', 'plugin.started')});
 
     expect(healthy).toHaveBeenCalledTimes(1);
@@ -885,7 +891,7 @@ describe('EventStreamManager', () => {
       const old = vi.fn<(event: MndwEvent) => void>();
       const rejected = vi.fn<(event: MndwEvent) => void>();
       const unsupported = (): void =>
-        sockets[0]?.receive({type: 'error', code: 'INVALID_MESSAGE', message: 'unsupported message type "history"'});
+        sockets[0]?.receive({type: 'error', code: 'bad_request', message: 'unsupported message type "history"'});
 
       listen('old', ['events:net'], 'net', old, {replay: 1});
       sockets[0]?.open();
@@ -903,7 +909,7 @@ describe('EventStreamManager', () => {
 
       listen('rejected', ['events:net'], 'net', rejected, {replay: 1});
       sockets[0]?.receive({type: 'event', event: event(eventId(2), 'net.ip_changed')});
-      sockets[0]?.receive({type: 'error', id: 2, code: 'INVALID_MESSAGE', message: 'history failed'});
+      sockets[0]?.receive({type: 'error', id: 2, code: 'bad_request', message: 'history failed'});
 
       expect(ids(rejected)).toEqual([eventId(2)]);
     });
@@ -964,7 +970,7 @@ describe('EventStreamManager', () => {
 
       expect(sent(1)).toEqual([{type: 'subscribe', topics: ['net']}, {type: 'replay', after: eventId(5)}]);
 
-      sockets[1]?.receive({type: 'error', code: 'CURSOR_EXPIRED', message: 'replay cursor is no longer retained'});
+      sockets[1]?.receive(cursorExpiredError);
 
       expect(resync).toHaveBeenCalledTimes(1);
       expect(sent(1)[2]).toEqual({type: 'history', id: 1, topics: ['net'], last: 2});

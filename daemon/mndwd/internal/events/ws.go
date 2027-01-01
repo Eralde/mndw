@@ -13,13 +13,16 @@ import (
 )
 
 const (
-	ReplayDefaultLimit       = 100
-	ReplayMaxLimit           = 500
-	WebSocketWriteTimeout    = 5 * time.Second
-	WebSocketReadLimit       = 64 * 1024
-	webSocketErrorCode       = "INVALID_MESSAGE"
-	webSocketCursorExpired   = "CURSOR_EXPIRED"
-	webSocketTopicNotGranted = "TOPIC_NOT_GRANTED"
+	ReplayDefaultLimit    = 100
+	ReplayMaxLimit        = 500
+	WebSocketWriteTimeout = 5 * time.Second
+	WebSocketReadLimit    = 64 * 1024
+	// These words are shared by the browser and backend event sockets.
+	SocketCodeBadRequest    = "bad_request"
+	SocketCodeLimit         = "limit"
+	SocketCodeNotPermitted  = "not_permitted"
+	SocketCodeClosed        = "closed"
+	SocketCodeCursorExpired = "cursor_expired"
 )
 
 // Application close codes of the event socket. They sit outside the 4001-4009 range that the plugin backend
@@ -430,7 +433,7 @@ func serveWebSocket(parent context.Context, connection *websocket.Conn, bus *Bus
 			var incoming clientMessage
 
 			if err := json.Unmarshal(message, &incoming); err != nil {
-				connectionOK = writeWebSocketError(parent, connection, webSocketErrorCode, "message must be valid JSON")
+				connectionOK = writeWebSocketError(parent, connection, SocketCodeBadRequest, "message must be valid JSON")
 
 				continue
 			}
@@ -466,12 +469,12 @@ func (s *socketState) handleRaw(incoming clientMessage, raw []byte) bool {
 	switch incoming.Type {
 	case "subscribe":
 		if incoming.Topics == nil {
-			return writeWebSocketError(s.ctx, connection, webSocketErrorCode, "missing 'topics' field in subscribe")
+			return writeWebSocketError(s.ctx, connection, SocketCodeBadRequest, "missing 'topics' field in subscribe")
 		}
 
 		parsed, err := ParseTopicFilter(*incoming.Topics)
 		if err != nil {
-			return writeWebSocketError(s.ctx, connection, webSocketErrorCode, err.Error())
+			return writeWebSocketError(s.ctx, connection, SocketCodeBadRequest, err.Error())
 		}
 
 		dropped := []string{}
@@ -480,7 +483,7 @@ func (s *socketState) handleRaw(incoming clientMessage, raw []byte) bool {
 			parsed, dropped = parsed.IntersectWithDropped(*s.grant)
 
 			if parsed.Empty() {
-				return writeWebSocketError(s.ctx, connection, webSocketTopicNotGranted, "requested topics are not granted")
+				return writeWebSocketError(s.ctx, connection, SocketCodeNotPermitted, "requested topics are not granted")
 			}
 		}
 
@@ -510,7 +513,7 @@ func (s *socketState) handleRaw(incoming clientMessage, raw []byte) bool {
 			}
 
 			if err != nil {
-				return writeWebSocketError(s.ctx, connection, webSocketErrorCode, err.Error())
+				return writeWebSocketError(s.ctx, connection, SocketCodeBadRequest, err.Error())
 			}
 
 			s.liveEvents = s.subscription.Events()
@@ -551,7 +554,7 @@ func (s *socketState) handleRaw(incoming clientMessage, raw []byte) bool {
 		return s.handleHistory(incoming)
 	case "publish":
 		if s.publish == nil {
-			return writeWebSocketError(s.ctx, connection, webSocketErrorCode, `unsupported message type "publish"`)
+			return writeWebSocketError(s.ctx, connection, SocketCodeBadRequest, `unsupported message type "publish"`)
 		}
 
 		code, message := s.publish(raw)
@@ -562,7 +565,7 @@ func (s *socketState) handleRaw(incoming clientMessage, raw []byte) bool {
 
 		return writeWebSocketMessage(s.ctx, connection, publishedMessage{Type: "published"})
 	default:
-		return writeWebSocketError(s.ctx, connection, webSocketErrorCode, fmt.Sprintf("unsupported message type %q", incoming.Type))
+		return writeWebSocketError(s.ctx, connection, SocketCodeBadRequest, fmt.Sprintf("unsupported message type %q", incoming.Type))
 	}
 }
 
@@ -596,11 +599,11 @@ func (s *socketState) writeLive(event Event) bool {
 // through history than through live delivery.
 func (s *socketState) handleHistory(incoming clientMessage) bool {
 	if incoming.ID == nil {
-		return writeWebSocketError(s.ctx, s.connection, webSocketErrorCode, "missing 'id' field in history")
+		return writeWebSocketError(s.ctx, s.connection, SocketCodeBadRequest, "missing 'id' field in history")
 	}
 
 	fail := func(message string) bool {
-		return writeWebSocketErrorFor(s.ctx, s.connection, incoming.ID, webSocketErrorCode, message)
+		return writeWebSocketErrorFor(s.ctx, s.connection, incoming.ID, SocketCodeBadRequest, message)
 	}
 
 	if incoming.Topics == nil {
@@ -670,7 +673,7 @@ func writeLiveEvent(filter TopicFilter, event Event, write func(Event) bool) boo
 
 func handleReplay(ctx context.Context, connection *websocket.Conn, bus *Bus, incoming clientMessage, filter TopicFilter, snapshot **replaySnapshot) bool {
 	if incoming.Limit < 0 {
-		return writeWebSocketError(ctx, connection, webSocketErrorCode, "replay limit must not be negative")
+		return writeWebSocketError(ctx, connection, SocketCodeBadRequest, "replay limit must not be negative")
 	}
 
 	limit := incoming.Limit
@@ -692,10 +695,10 @@ func handleReplay(ctx context.Context, connection *websocket.Conn, bus *Bus, inc
 		events, err = bus.Snapshot(incoming.After, filter)
 		if err != nil {
 			if errors.Is(err, ErrCursorExpired) {
-				return writeWebSocketError(ctx, connection, webSocketCursorExpired, "replay cursor is no longer retained")
+				return writeWebSocketError(ctx, connection, SocketCodeCursorExpired, "replay cursor is no longer retained")
 			}
 
-			return writeWebSocketError(ctx, connection, webSocketErrorCode, err.Error())
+			return writeWebSocketError(ctx, connection, SocketCodeBadRequest, err.Error())
 		}
 
 		*snapshot = &replaySnapshot{events: events}

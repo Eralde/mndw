@@ -1,5 +1,5 @@
 {
   "type": "error",
-  "code": "LIMIT",
+  "code": "limit",
   "message": "plugin notice rate limit exceeded"
 }

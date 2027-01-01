@@ -537,7 +537,7 @@ func TestExpiredCursorResyncsThenReplaysTheRetainedRing(t *testing.T) {
 		func(f *fakeConn) {
 			subscribeAndGreet(f)
 			f.expect("replay")
-			f.fail("CURSOR_EXPIRED")
+			f.fail("cursor_expired")
 
 			if after := f.expect("replay")["after"]; after != "" {
 				t.Errorf("expired cursor replay after = %v, want empty cursor", after)
@@ -641,7 +641,7 @@ func TestExpiredEmptyRingKeepsReplayFromStartAcrossReconnect(t *testing.T) {
 				f.t.Errorf("first replay after = %v, want gone", after)
 			}
 
-			f.fail("CURSOR_EXPIRED")
+			f.fail("cursor_expired")
 
 			if after := f.expect("replay")["after"]; after != "" {
 				f.t.Errorf("expired replay after = %v, want empty cursor", after)
@@ -676,7 +676,7 @@ func TestCursorExpiredClearsHeldReplayBytes(t *testing.T) {
 		f.hello()
 		f.expect("replay")
 		f.eventValue(oldEvent)
-		f.fail("CURSOR_EXPIRED")
+		f.fail("cursor_expired")
 
 		if after := f.expect("replay")["after"]; after != "" {
 			f.t.Errorf("expired replay after = %v, want empty cursor", after)
@@ -880,13 +880,13 @@ func TestBackoffCapsAndJitters(t *testing.T) {
 func TestTopicNotGrantedStopsRun(t *testing.T) {
 	server := newFakeServer(t, func(f *fakeConn) {
 		f.expect("subscribe")
-		f.fail("TOPIC_NOT_GRANTED")
+		f.fail("not_permitted")
 		f.hold()
 	})
 
 	h := start(t, server, testTiming())
 
-	if err := h.result(t); !errors.Is(err, ErrTopicNotGranted) || !strings.Contains(err.Error(), "TOPIC_NOT_GRANTED message") {
+	if err := h.result(t); !errors.Is(err, ErrTopicNotGranted) || !strings.Contains(err.Error(), "not_permitted message") {
 		t.Fatalf("Run error = %v, want ErrTopicNotGranted with the daemon's message", err)
 	}
 

@@ -1,0 +1,5 @@
+{
+  "type": "error",
+  "code": "closed",
+  "message": "plugin event socket is closed"
+}

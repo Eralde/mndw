@@ -1,5 +1,5 @@
 {
   "type": "error",
-  "code": "INVALID_MESSAGE",
+  "code": "bad_request",
   "message": "plugin is supplied by mndwd"
 }

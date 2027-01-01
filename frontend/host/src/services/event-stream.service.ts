@@ -569,7 +569,7 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
   }
 
   private handleServerError(message: SocketMessage): void {
-    if (message.code === 'CURSOR_EXPIRED') {
+    if (message.code === 'cursor_expired') {
       this.catchingUp = false;
       this.replaying = false;
 

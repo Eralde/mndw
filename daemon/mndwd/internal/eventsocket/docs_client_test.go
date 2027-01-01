@@ -102,7 +102,7 @@ func TestEventsGuideGoClientRuns(t *testing.T) {
 		if index <= noticeLimitPerMinute {
 			client.next(t, "notice published")
 		} else {
-			client.next(t, "daemon refused a request: LIMIT: plugin notice rate limit exceeded")
+			client.next(t, "daemon refused a request: limit: plugin notice rate limit exceeded")
 		}
 	}
 }
@@ -120,7 +120,7 @@ func TestEventsGuideGoClientStopsWhenTheManifestGrantsNothing(t *testing.T) {
 
 	client := runEventsClient(t, binary, path)
 
-	client.next(t, `TOPIC_NOT_GRANTED: add "events:wan" to the capabilities of the manifest`)
+	client.next(t, `not_permitted: add "events:wan" to the capabilities of the manifest`)
 
 	if err := client.command.Wait(); err == nil {
 		t.Fatal("the client kept running without a grant")

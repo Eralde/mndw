@@ -690,7 +690,7 @@ connections it has. It is needed in three cases, and after it the stream goes on
 
 - At the start of the service. The service has no cursor, and it does not replay what came before it started.
 - After a reconnect when no event has come yet. There is no cursor to catch up from.
-- When `replay` fails with `CURSOR_EXPIRED`. The event of the cursor is no longer in the memory of `mndwd`, or `mndwd`
+- When `replay` fails with `cursor_expired`. The event of the cursor is no longer in the memory of `mndwd`, or `mndwd`
   has restarted and forgotten all events. Clear the cursor, read the state, and go on with the live events.
 
 The cursor of the program below is in memory only. A restart of the service is a resync, and the events of the gap are
@@ -718,20 +718,21 @@ for each start or for each failed try.
 
 | Limit | Value | When it is over |
 | --- | --- | --- |
-| Notices | 10 in a minute for one plugin. A reconnect or a restart of the service does not reset the count. | `LIMIT` |
+| Notices | 10 in a minute for one plugin. A reconnect or a restart of the service does not reset the count. | `limit` |
 | One message from you | 64 KiB | `mndwd` closes the connection |
 | Open connections | 8 for one plugin | The connection is closed with code 4100 `SUBSCRIBER_LIMIT` |
 | Subscribed connections | 2 for one plugin | The connection that sends the `subscribe` is closed with code 4100 |
 | Queue of a subscription | 64 events | The connection is closed with code 4102 `SUBSCRIBER_OVERFLOW` |
 
-An `error` frame has a `code` and a `message`; the connection stays open. A close code ends the connection.
+An `error` frame has a `code` and a `message`; the connection stays open, except after `closed`. A close code ends the connection.
 
 | Code | Means | What to do |
 | --- | --- | --- |
-| `TOPIC_NOT_GRANTED` | The manifest grants none of the requested roots. | Add `events:<root>` to the manifest. A retry cannot help: stop the service, as the program does. |
-| `CURSOR_EXPIRED` | The answer to `replay`: the cursor is no longer kept. | Resync, as above. |
-| `INVALID_MESSAGE` | `mndwd` cannot use the message: it is not JSON, its `type` is unknown, a topic is not valid, or a notice breaks a rule. The `message` names the rule. | Fix the code. Do not send the same message again. |
-| `LIMIT` | The notice was not published: 10 notices in a minute. | Wait a minute. Send fewer notices. |
+| `not_permitted` | The manifest grants none of the requested roots. | Add `events:<root>` to the manifest. A retry cannot help: stop the service, as the program does. |
+| `cursor_expired` | The answer to `replay`: the cursor is no longer kept. | Resync, as above. |
+| `bad_request` | `mndwd` cannot use the message: it is not JSON, its `type` is unknown, a topic is not valid, or a notice breaks a rule. The `message` names the rule. | Fix the code. Do not send the same message again. |
+| `limit` | The notice was not published: 10 notices in a minute. | Wait a minute. Send fewer notices. |
+| `closed` | The event socket ended before the notice was sent. | The socket ends; connect again later. |
 | 4100 `SUBSCRIBER_LIMIT` | The plugin has too many connections. | Keep one connection. Wait before you dial again. |
 | 4102 `SUBSCRIBER_OVERFLOW` | You read too slowly, and the queue of 64 events was full. | Reconnect and replay, as the program does. Do slow work outside the read loop. |
 | 1001 `SERVER_SHUTDOWN` | `mndwd` closed the socket, for example because the plugin was turned off or updated. | Dial again. |
@@ -778,7 +779,7 @@ type event struct {
 	Topic string `json:"topic"`
 }
 
-var errNotGranted = errors.New(`TOPIC_NOT_GRANTED: add "events:wan" to the capabilities of the manifest`)
+var errNotGranted = errors.New(`not_permitted: add "events:wan" to the capabilities of the manifest`)
 
 func main() {
 	log.SetFlags(0) // the log of a service is small: mndwd keeps its last lines, and a date costs bytes in each one
@@ -920,9 +921,9 @@ func session(socketPath string, cursor *string) error {
 			}
 		case in.Type == "published":
 			log.Print("notice published")
-		case in.Code == "TOPIC_NOT_GRANTED":
+		case in.Code == "not_permitted":
 			return errNotGranted
-		case in.Code == "CURSOR_EXPIRED":
+		case in.Code == "cursor_expired":
 			// The daemon restarted, or the cursor fell out of its ring. Go on with live events, read the state again.
 			*cursor = ""
 

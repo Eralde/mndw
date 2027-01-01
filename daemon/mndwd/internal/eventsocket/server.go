@@ -286,7 +286,7 @@ func (s *Server) Close() error {
 func (s *Server) publishNotice(frame []byte) (string, string) {
 	encoded, err := pluginnotice.ParsePublish(frame, s.pluginID, s.label)
 	if err != nil {
-		return "INVALID_MESSAGE", err.Error()
+		return events.SocketCodeBadRequest, err.Error()
 	}
 
 	s.mu.Lock()
@@ -294,15 +294,15 @@ func (s *Server) publishNotice(frame []byte) (string, string) {
 	defer s.mu.Unlock()
 
 	if s.closing {
-		return "INVALID_MESSAGE", "plugin event socket is closed"
+		return events.SocketCodeClosed, "plugin event socket is closed"
 	}
 
 	if !s.limiter.Allow(s.pluginID) {
-		return "LIMIT", "plugin notice rate limit exceeded"
+		return events.SocketCodeLimit, "plugin notice rate limit exceeded"
 	}
 
 	if err := s.publisher.PublishPluginNotice(encoded); err != nil {
-		return "INVALID_MESSAGE", "invalid publish message"
+		return events.SocketCodeBadRequest, "invalid publish message"
 	}
 
 	return "", ""

@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -10,8 +11,10 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
+	"mndw.local/eventsock"
 )
 
 func TestNarrowEventTopicsUsesEveryGrantedRoot(t *testing.T) {
@@ -216,7 +219,7 @@ func TestEventsPermanentRefusalFreesSubscriptionSlot(t *testing.T) {
 			return
 		}
 
-		_ = connection.Write(context.Background(), websocket.MessageText, []byte(`{"type":"error","code":"TOPIC_NOT_GRANTED","message":"refused"}`))
+		_ = connection.Write(context.Background(), websocket.MessageText, []byte(`{"type":"error","code":"not_permitted","message":"refused"}`))
 	})
 	service := NewEvents(EventsConfig{SocketPath: path, Capabilities: []string{"events:wan"}})
 	first, _, _, err := service.Subscribe(context.Background(), []string{"wan"}, "")
@@ -224,8 +227,15 @@ func TestEventsPermanentRefusalFreesSubscriptionSlot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, nextErr := first.Next(context.Background()); nextErr == nil {
-		t.Fatal("permanently refused subscription returned no error")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	_, nextErr := first.Next(ctx)
+
+	cancel()
+
+	if !errors.Is(nextErr, eventsock.ErrTopicNotGranted) {
+		_ = first.Close()
+
+		t.Fatalf("permanently refused subscription error = %v, want not_permitted", nextErr)
 	}
 
 	if closeErr := first.Close(); closeErr != nil {

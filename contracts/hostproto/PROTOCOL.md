@@ -245,8 +245,8 @@ ID and label. The call carries the four fields of a notice and nothing else: the
 the label. The host does not check the values. The rules (the key, the three levels, the 240-character texts, the 4 KiB
 limit, ten notices a minute per plugin) are the daemon's, written in the
 [event socket](../events/BACKEND_SOCKET.md#publish-a-notice-mndw-09), and the host passes the daemon's refusal on:
-`bad_request` for `INVALID_MESSAGE`, with mndwd's short message naming the invalid notice field and rule; `limit` for
-`LIMIT`. A notice that is not one JSON object, or is over the host's own bound of 32 KiB, is `bad_request` without a message to
+`bad_request` when mndwd rejects an invalid notice, with its short message naming the field and rule; `limit` when the
+per-plugin notice rate is reached. A notice that is not one JSON object, or is over the host's own bound of 32 KiB, is `bad_request` without a message to
 the daemon; only a Lua notice can be that large. A guest sends the notice in the header of its `call` frame, and a
 header over 16 KiB ends the connection instead of getting an answer, so the whole call must fit in the header and the
 guest has to check that before it sends (a program's long error output as `text` is the usual way to break it). The

@@ -30,7 +30,7 @@ type event struct {
 	Topic string `json:"topic"`
 }
 
-var errNotGranted = errors.New(`TOPIC_NOT_GRANTED: add "events:wan" to the capabilities of the manifest`)
+var errNotGranted = errors.New(`not_permitted: add "events:wan" to the capabilities of the manifest`)
 
 func main() {
 	log.SetFlags(0) // the log of a service is small: mndwd keeps its last lines, and a date costs bytes in each one
@@ -172,9 +172,9 @@ func session(socketPath string, cursor *string) error {
 			}
 		case in.Type == "published":
 			log.Print("notice published")
-		case in.Code == "TOPIC_NOT_GRANTED":
+		case in.Code == "not_permitted":
 			return errNotGranted
-		case in.Code == "CURSOR_EXPIRED":
+		case in.Code == "cursor_expired":
 			// The daemon restarted, or the cursor fell out of its ring. Go on with live events, read the state again.
 			*cursor = ""
 

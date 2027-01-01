@@ -16,6 +16,7 @@ import (
 
 	"github.com/coder/websocket"
 	"mndwd/internal/events"
+	"mndwd/internal/pluginhost/services"
 )
 
 func TestServerSocketModeIs0600(t *testing.T) {
@@ -100,8 +101,17 @@ func TestServerPublishRejectsInvalidAndLimitedNoticesWithoutClosingSocket(t *tes
 
 	defer transport.CloseIdleConnections()
 
-	writeEventSocketFrame(t, connection, []byte(`{"type":"publish","notice":{"plugin":"other","key":"test","level":"info","text":"Rejected"}}`))
-	assertPublishError(t, connection, "error-publish-invalid-message.golden.json")
+	host := services.NewEvents(services.EventsConfig{SocketPath: path})
+
+	badNotice := []byte(`{"plugin":"other","key":"test","level":"info","text":"Rejected"}`)
+
+	writeEventSocketFrame(t, connection, []byte(`{"type":"publish","notice":`+string(badNotice)+`}`))
+
+	badRequestCode := readPublishErrorCode(t, connection, "error-publish-invalid-message.golden.json")
+
+	if got := string(services.CodeOf(host.Publish(context.Background(), badNotice))); got != badRequestCode {
+		t.Fatalf("bad notice socket code = %q, hosted backend code = %q", badRequestCode, got)
+	}
 
 	writeEventSocketFrame(t, connection, []byte(`{"type":"publish","notice":`))
 	assertPublishErrorMessage(t, connection, "message must be valid JSON")
@@ -115,7 +125,12 @@ func TestServerPublishRejectsInvalidAndLimitedNoticesWithoutClosingSocket(t *tes
 	}
 
 	writeEventSocketFrame(t, connection, []byte(`{"type":"publish","notice":{"key":"test","level":"info","text":"Limited"}}`))
-	assertPublishError(t, connection, "error-publish-limit.golden.json")
+
+	limitCode := readPublishErrorCode(t, connection, "error-publish-limit.golden.json")
+
+	if got := string(services.CodeOf(host.Publish(context.Background(), []byte(`{"key":"test","level":"info","text":"Limited"}`)))); got != limitCode {
+		t.Fatalf("limit socket code = %q, hosted backend code = %q", limitCode, got)
+	}
 
 	currentTime = currentTime.Add(noticeLimitWindow)
 
@@ -186,6 +201,7 @@ func TestServerCapsOpenConnectionsPerPluginAndFreesClosedSlot(t *testing.T) {
 	if err := connections[0].CloseNow(); err != nil {
 		t.Fatalf("close first event socket connection: %v", err)
 	}
+
 	waitForEventSocketConnectionCount(t, server, maxConnectionsPerPlugin-1)
 
 	reopened, reopenedTransport := dialEventSocket(t, path)
@@ -269,9 +285,12 @@ func TestServerCloseWaitsForPublishAlreadyInProgress(t *testing.T) {
 		t.Fatalf("notice crossing close boundary = %#v, error %v; want one accepted notice", retained, err)
 	}
 
-	if code, _ := server.publishNotice([]byte(`{"type":"publish","notice":{"key":"test","level":"info","text":"After close"}}`)); code != "INVALID_MESSAGE" {
-		t.Fatalf("publish after close code = %q, want INVALID_MESSAGE", code)
+	code, message := server.publishNotice([]byte(`{"type":"publish","notice":{"key":"test","level":"info","text":"After close"}}`))
+
+	if code != events.SocketCodeClosed || message != "plugin event socket is closed" {
+		t.Fatalf("publish after close answer = %q %q, want closed and daemon message", code, message)
 	}
+
 }
 
 func TestServerReplayWithEmptyCursorReturnsTheCompleteRetainedRingOldestFirst(t *testing.T) {
@@ -469,8 +488,8 @@ func assertPublishErrorMessage(t *testing.T, connection *websocket.Conn, wantMes
 		t.Fatal(err)
 	}
 
-	if response.Type != "error" || response.Code != "INVALID_MESSAGE" || response.Message != wantMessage {
-		t.Fatalf("publish error response = %#v, want INVALID_MESSAGE with %q", response, wantMessage)
+	if response.Type != "error" || response.Code != events.SocketCodeBadRequest || response.Message != wantMessage {
+		t.Fatalf("publish error response = %#v, want bad_request with %q", response, wantMessage)
 	}
 }
 

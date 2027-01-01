@@ -18,8 +18,8 @@ import (
 const closeSubscriberLimit websocket.StatusCode = 4100
 
 const (
-	codeTopicNotGranted = "TOPIC_NOT_GRANTED"
-	codeCursorExpired   = "CURSOR_EXPIRED"
+	codeTopicNotGranted = "not_permitted"
+	codeCursorExpired   = "cursor_expired"
 )
 
 var errHoldOverflow = errors.New("eventsock: live events outran the replay")

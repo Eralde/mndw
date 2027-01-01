@@ -1,0 +1,5 @@
+{
+  "type": "error",
+  "code": "cursor_expired",
+  "message": "replay cursor is no longer retained"
+}

@@ -14,6 +14,8 @@ A part with nothing in it is left out.
 
 ### For users
 
+- **After the update, reload the mndw pages that are still open in your browser.** A page opened before the update no
+  longer gets live events, and it does not say so.
 - The dashboard has a logo and a tab icon. The header and the sign-in page show the logo, and only its mark on a narrow
   phone. The documentation site and the README show the logo too.
 - The device name in the header is larger and easier to read, and a thin line separates it from the logo. A long name
@@ -332,7 +334,8 @@ A part with nothing in it is left out.
   late it can be, what it needs, its fields and an example. It also says what to rely on: the order, `replay`,
   `resync` and how many events mndw keeps.
 - The Go service guide has an [Events](https://eralde.github.io/mndw/guides/service-backend#events) section: how to read
-  events, catch up after a reconnect and send a notice, the limits, every error code and a tested program.
+  events, catch up after a reconnect and send a notice, the limits, every error code and a tested program. The codes
+  are the same as in Lua, Nim and C backends.
 - Lua backends can send a message for people with `mndw.events.publish({key = …, level = …, text = …})`: it goes to
   the event log and to Notifier. It needs only `"events": 1` in `hostServices`. `bad_request` and `limit` mean mndw
   refused it (the message names the field and the rule), `closed` and `busy` that it was not sent, `timeout` that it

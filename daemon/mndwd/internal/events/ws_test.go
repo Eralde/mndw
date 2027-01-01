@@ -75,7 +75,7 @@ func TestBrowserWebSocketRejectsPublishMessage(t *testing.T) {
 
 	response := readFrame(t, connection)
 
-	if response.Type != "error" || response.Code != "INVALID_MESSAGE" || response.Message != `unsupported message type "publish"` {
+	if response.Type != "error" || response.Code != SocketCodeBadRequest || response.Message != `unsupported message type "publish"` {
 		t.Fatalf("browser publish response = %#v, want unsupported publish error", response)
 	}
 }
@@ -604,8 +604,8 @@ func TestWebSocketHistoryRejectsBadRequestsWithTheirID(t *testing.T) {
 
 			frame := readFrame(t, connection)
 
-			if frame.Type != "error" || frame.Code != webSocketErrorCode || (frame.ID != nil) != testCase.wantID {
-				t.Fatalf("frame = %#v, want an INVALID_MESSAGE error (with id: %v)", frame, testCase.wantID)
+			if frame.Type != "error" || frame.Code != SocketCodeBadRequest || (frame.ID != nil) != testCase.wantID {
+				t.Fatalf("frame = %#v, want a bad_request error (with id: %v)", frame, testCase.wantID)
 			}
 
 			writeFrame(t, connection, `{"type":"history","id":4,"topics":["net"],"last":1}`)
@@ -945,8 +945,8 @@ func TestWebSocketDeniedGrantPreservesOldSubscriptionAndMatchesGolden(t *testing
 
 	refusal := readFrame(t, connection)
 
-	if refusal.Type != "error" || refusal.Code != webSocketTopicNotGranted {
-		t.Fatalf("refusal frame = %#v, want TOPIC_NOT_GRANTED", refusal)
+	if refusal.Type != "error" || refusal.Code != SocketCodeNotPermitted {
+		t.Fatalf("refusal frame = %#v, want not_permitted", refusal)
 	}
 
 	goldenBytes, err := os.ReadFile("fixtures/error.golden.json")
@@ -1046,8 +1046,23 @@ func TestWebSocketCursorFromPreviousBusExpires(t *testing.T) {
 
 	frame := readFrame(t, connection)
 
-	if frame.Type != "error" || frame.Code != webSocketCursorExpired {
-		t.Fatalf("replay frame = %#v, want CURSOR_EXPIRED after a new bus", frame)
+	if frame.Type != "error" || frame.Code != SocketCodeCursorExpired {
+		t.Fatalf("replay frame = %#v, want cursor_expired after a new bus", frame)
+	}
+
+	goldenBytes, err := os.ReadFile("fixtures/error-cursor-expired.golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var golden socketFrame
+
+	if err := json.Unmarshal(goldenBytes, &golden); err != nil {
+		t.Fatal(err)
+	}
+
+	if frame.Type != golden.Type || frame.Code != golden.Code || frame.Message != golden.Message {
+		t.Fatalf("replay frame = %#v, want shared fixture %#v", frame, golden)
 	}
 }
 

@@ -295,8 +295,8 @@ func TestReconcilerOpensEveryEnabledServiceAndOnlyServices(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if denied.Type != "error" || denied.Code != "TOPIC_NOT_GRANTED" {
-		t.Fatalf("ungranted subscription response = %#v, want TOPIC_NOT_GRANTED", denied)
+	if denied.Type != "error" || denied.Code != events.SocketCodeNotPermitted {
+		t.Fatalf("ungranted subscription response = %#v, want not_permitted", denied)
 	}
 
 	writeEventSocketFrame(t, connection, []byte(`{"type":"publish","notice":{"key":"test","level":"info","text":"Still open"}}`))

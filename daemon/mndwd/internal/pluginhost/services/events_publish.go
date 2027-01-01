@@ -24,10 +24,6 @@ const (
 	MaxNoticeFrameBytes = 32 << 10
 
 	maxPublishAnswerBytes = 16 << 10
-
-	daemonCodeLimit          = "LIMIT"
-	daemonCodeInvalid        = "INVALID_MESSAGE"
-	daemonSocketClosedNotice = "plugin event socket is closed"
 )
 
 // NoticeFrame wraps the JSON object of a notice in the socket's publish message. It checks only that the notice is
@@ -185,12 +181,12 @@ func outcomeUnknown(parent context.Context, cause error) error {
 
 // daemonRefusal turns mndwd's error frame into the host's error, keeping mndwd's own message.
 func daemonRefusal(code, message string) error {
-	switch {
-	case code == daemonCodeLimit:
+	switch code {
+	case events.SocketCodeLimit:
 		return newError(CodeLimit, message)
-	case code == daemonCodeInvalid && message == daemonSocketClosedNotice:
+	case events.SocketCodeClosed:
 		return newError(CodeClosed, message+"; the notice was not sent")
-	case code == daemonCodeInvalid:
+	case events.SocketCodeBadRequest:
 		return newError(CodeBadRequest, message)
 	default:
 		return newError(CodeInternal, fmt.Sprintf("mndwd answered %s: %s", code, message))

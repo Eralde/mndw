@@ -14,7 +14,7 @@ send either field.
 The `label` is the plugin's localized manifest label for `i18n.defaultLocale`, falling back to manifest `label`, so
 event identity is stable across readers with different languages. mndwd removes characters refused by the text rules,
 truncates the remainder to 160 whole Unicode code points, and uses the plugin ID, truncated to 160 code points, if
-nothing remains. A subscription without an `events:` grant gets `TOPIC_NOT_GRANTED`. Host-runtime plugins can also
+nothing remains. A subscription without an `events:` grant gets `not_permitted`. Host-runtime plugins can also
 publish through the host service `events`.
 Page-only plugins and `exec` backends cannot publish.
 
@@ -44,15 +44,19 @@ An accepted notice is answered with:
 
 At first start, the backend may start before its event socket is ready; retry the connection.
 
-mndwd accepts at most 10 notices per plugin per minute. A request over that limit gets `LIMIT`; a malformed message,
-invalid notice, or client-supplied `plugin` or `label` gets `INVALID_MESSAGE`. Both use the existing error frame shape.
+mndwd accepts at most 10 notices per plugin per minute. A request over that limit gets `limit`; a malformed message,
+invalid notice, or client-supplied `plugin` or `label` gets `bad_request`. Both use the existing error frame shape.
 An invalid notice gets a short message naming the field and rule; malformed frames and other message types keep their
 existing error messages.
-The fixtures are [error-publish-limit.golden.json](fixtures/error-publish-limit.golden.json) and
-[error-publish-invalid-message.golden.json](fixtures/error-publish-invalid-message.golden.json).
+The socket answers an in-flight publish with `closed` when shutdown has started; the notice was not published. The
+error shape is pinned by [`fixtures/error-closed.golden.json`](fixtures/error-closed.golden.json).
+The error fixtures are [error-publish-limit.golden.json](fixtures/error-publish-limit.golden.json),
+[error-publish-invalid-message.golden.json](fixtures/error-publish-invalid-message.golden.json),
+[error-closed.golden.json](fixtures/error-closed.golden.json), and
+[error-cursor-expired.golden.json](fixtures/error-cursor-expired.golden.json).
 
 A daemon that has the socket but predates publish answers with
-`{"type":"error","code":"INVALID_MESSAGE","message":"unsupported message type \"publish\""}` and keeps the
+`{"type":"error","code":"bad_request","message":"unsupported message type \"publish\""}` and keeps the
 socket open. mndw 0.9 includes publish; no host-runtime service is excluded by its runtime.
 
 ## Grants and subscriptions
@@ -76,12 +80,12 @@ When no prefixes were dropped, `hello` omits `dropped`. Before the first `hello`
 gets no answer because no subscription has been accepted yet. After `hello`, `unsubscribe` is answered with a `subscribed`
 frame whose `topics` and `dropped` fields are both empty lists.
 
-If a nonempty request has no granted topics, the daemon sends the `TOPIC_NOT_GRANTED` error frame. The socket stays open
+If a nonempty request has no granted topics, the daemon sends the `not_permitted` error frame. The socket stays open
 and an existing subscription stays in place. The error frame shape is pinned by
 [`fixtures/error.golden.json`](fixtures/error.golden.json).
 
 ```json
-{"type":"error","code":"TOPIC_NOT_GRANTED","message":"requested topics are not granted"}
+{"type":"error","code":"not_permitted","message":"requested topics are not granted"}
 ```
 
 Later accepted `subscribe` messages receive a `subscribed` frame with the same `topics` and `dropped` fields. `replay` and
@@ -97,8 +101,9 @@ subscription with code `4102` (`SUBSCRIBER_OVERFLOW`); reconnect and replay afte
 retained events. Replay uses pages of up to 500 events and returns `hasMore` while another page is available.
 A replay with an empty `after` returns the complete retained ring, oldest first; the event service of the plugin host relies on it.
 
-If the cursor is no longer in the ring, or the daemon restarted, replay answers `CURSOR_EXPIRED`. The backend should clear
-its cursor, resume live delivery, and read current state again because events may be missing.
+If the cursor is no longer in the ring, or the daemon restarted, replay answers `cursor_expired`. The backend should clear
+its cursor, resume live delivery, and read current state again because events may be missing. The response is pinned by
+[`fixtures/error-cursor-expired.golden.json`](fixtures/error-cursor-expired.golden.json).
 
 ## Subscriber budget
 

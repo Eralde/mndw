@@ -47,6 +47,9 @@ A part with nothing in it is left out.
 - On a phone, each service on the Entware page has three buttons that keep their places: start, stop and restart. Those
   that make no sense now are pale. The "Autostart" switch stands in the same row and has a label, which it did not have
   before. "Protected" stands beside the state of the service.
+- On a wide screen, the Entware services have the same three buttons instead of buttons with words, and "Protected"
+  stands under the state.
+- The list of Entware services no longer jumps when you start or stop a service.
 - On a phone, the arrow that opens an Entware package stands further from the button beside it.
 - The bar over the Entware packages says "updated just now" after a check for updates. It kept the warning that the list
   is old, because it took the time of the files on the package server.

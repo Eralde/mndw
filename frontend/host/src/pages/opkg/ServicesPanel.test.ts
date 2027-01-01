@@ -363,9 +363,8 @@ describe('ServicesPanel boot controls', () => {
 
     const actionButtons = Array.from(rendererCell(target, 3).querySelectorAll('mndw-button'));
 
-    expect(actionButtons).toHaveLength(2);
-    expect(actionButtons[0]?.getAttribute('title')).toBeNull();
-    expect(actionButtons[1]?.getAttribute('title')).toBeNull();
+    expect(actionButtons).toHaveLength(3);
+    expect(actionButtons.map((button) => button.getAttribute('title'))).toEqual([null, null, null]);
     await unmount(app);
     target.remove();
   });
@@ -439,12 +438,12 @@ describe('ServicesPanel table sizing', () => {
     }
 
     expect(table.columns.map((column) => column.width)).toEqual([
-      '10rem',
-      '7.1rem',
+      '9.75rem',
+      '9rem',
       '6.7rem',
-      '18rem',
+      '9.75rem',
     ]);
-    expect(table.minWidth).toBe('42rem');
+    expect(table.minWidth).toBe('39rem');
     await unmount(app);
     target.remove();
   });
@@ -497,8 +496,8 @@ describe('ServicesPanel compact layout', () => {
 
     await vi.waitFor(() => expect(table.hiddenColumns).toEqual([]));
     expect(table.rows[0]?.compact).toBe(false);
-    expect(table.minWidth).toBe('42rem');
-    expect(table.columns.find((column) => column.id === 'service')?.width).toBe('10rem');
+    expect(table.minWidth).toBe('39rem');
+    expect(table.columns.find((column) => column.id === 'service')?.width).toBe('9.75rem');
     await vi.waitFor(() => expect(rendererCell(target, 0).querySelector('.compact-details')).toBeNull());
 
     await unmount(app);

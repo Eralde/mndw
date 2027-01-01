@@ -12,12 +12,25 @@ const GAP = 8;
 const BUTTON_GAP = 12;
 const WORD_GAP = 8;
 const TOLERANCE = 0.75;
+const CAPTION = 16;
+const WRAP_GAP = 4;
 
-const SERVICES = [
-  {name: 'S50dropbear', label: 'dropbear', state: 'running', pid: 412},
+interface Service {
+  name: string;
+  label: string;
+  state: string;
+  pid?: number;
+  enabledAtBoot: boolean;
+  autostartPinned: boolean;
+  protected: boolean;
+}
+
+const SERVICES: Service[] = [
+  {name: 'S50dropbear', label: 'dropbear', state: 'running', pid: 31999},
   {name: 'S80lighttpd', label: 'lighttpd', state: 'stopped'},
   {name: 'K20transmission', label: 'transmission', state: 'unknown'},
-  {name: 'S10firewall', label: 'firewall', state: 'running', protected: true},
+  {name: 'S10firewall', label: 'firewall', state: 'running', pid: 1203, protected: true},
+  {name: 'S11fw-stopped', label: 'fw-stopped', state: 'stopped', protected: true},
 ].map((service) => ({
   enabledAtBoot: service.name.startsWith('S'),
   autostartPinned: false,
@@ -25,20 +38,42 @@ const SERVICES = [
   ...service,
 }));
 
+// What the device answers now; a test changes it and asks the panel to refresh.
+let current: Service[] = SERVICES;
+let failingProbe: string | undefined;
+
+test.beforeEach(() => {
+  current = SERVICES.map((service) => ({...service}));
+  failingProbe = undefined;
+});
+
 const answerService = async (route: Route): Promise<void> => {
   const url = new URL(route.request().url());
   const name = url.searchParams.get('name');
+
+  if (name !== null && name === failingProbe) {
+    await route.fulfill({status: 500, contentType: 'application/json', body: '{"error":{"code":"X","message":"x"}}'});
+
+    return;
+  }
+
   const body = url.pathname.endsWith('/list')
-    ? {services: SERVICES}
-    : {service: SERVICES.find((service) => service.name === name)};
+    ? {services: current}
+    : {service: current.find((service) => service.name === name)};
 
   await route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
 };
 
-const open = async (page: Page, panelWidth: number, windowWidth = 1280, text = ''): Promise<void> => {
+const open = async (
+  page: Page,
+  panelWidth: number,
+  windowWidth = 1280,
+  text = '',
+  density = 'touch',
+): Promise<void> => {
   await page.setViewportSize({width: windowWidth, height: 900});
   await page.route('**/api/mgmt/service/**', answerService);
-  await page.goto(`/opkg-services.html?width=${panelWidth}&text=${text}`);
+  await page.goto(`/opkg-services.html?width=${panelWidth}&text=${text}&density=${density}`);
   await page.locator('mndw-switch').first()
     .waitFor();
   await page.waitForTimeout(500);
@@ -203,8 +238,77 @@ test.describe('a compact services panel in Russian', () => {
   }
 });
 
+const LABELS = ['Start', 'Stop', 'Restart'];
+
+/** Top and height of every row of the table and the top of its state line, in page coordinates. */
+const rowBoxes = async (page: Page): Promise<Array<{top: number; height: number; line: number}>> => {
+  const lines = await page.locator('.state-line').evaluateAll((elements) =>
+    elements.map((line) => line.getBoundingClientRect().top)
+  );
+  const rows = await page.locator('mndw-table').evaluate((table) =>
+    [...(table.shadowRoot?.querySelectorAll('tbody [part~="row"]') ?? [])].map((row) => {
+      const rect = row.getBoundingClientRect();
+
+      return {top: rect.top, height: rect.height};
+    })
+  );
+
+  return rows.map((row, index) => ({...row, line: lines[index] ?? Number.NaN}));
+};
+
+const stateOf = async (page: Page, index: number): Promise<string> =>
+  (await page.locator('.state-line').nth(index)
+    .textContent() ?? '').replace(/\s+/gu, ' ');
+
+interface Change {
+  to: Partial<Service>;
+  probeFails?: boolean;
+  shows: RegExp;
+}
+
+// A service that stops, starts, gets another PID or cannot be probed takes the same room in its list: nothing below it
+// moves, in the one column of a phone and in the table. The line of a state is one caption line in every state.
+const CHANGES: Change[] = [
+  {to: {state: 'stopped', pid: undefined}, shows: /^(?!.*PID)/u},
+  {to: {state: 'unknown', pid: undefined}, shows: /Unknown/u},
+  {to: {state: 'running', pid: 99999}, shows: /PID 99999/u},
+  {to: {state: 'running', pid: 31999}, probeFails: true, shows: /Unknown/u},
+  {to: {state: 'running', pid: 31999}, shows: /PID 31999/u},
+];
+
+for (const [density, width] of [['touch', 360], ['touch', 640], ['compact', 640], ['compact', 1000]] as const) {
+  test(`${density} density, panel of ${width} px: a service that changes its state moves nothing in the list`, async ({page}) => {
+    await open(page, width, 1280, '', density);
+
+    const before = await rowBoxes(page);
+
+    // The first row has a PID; the last one is protected.
+    for (const index of [0, 3]) {
+      for (const change of CHANGES) {
+        const service = current[index];
+
+        Object.assign(service, change.to);
+
+        failingProbe = change.probeFails === true ? service.name : undefined;
+
+        await page.getByRole('button', {name: 'Refresh states'}).click();
+        await expect.poll(async () => stateOf(page, index)).toMatch(change.shows);
+        await page.waitForTimeout(150);
+
+        expect(await rowBoxes(page), `row ${index} ${JSON.stringify(change.to)}`).toEqual(
+          before.map(({top, height, line}) => ({
+            top: expect.closeTo(top, 0),
+            height: expect.closeTo(height, 0),
+            line: expect.closeTo(line, 0),
+          })),
+        );
+      }
+    }
+  });
+}
+
 test.describe('a wide services panel', () => {
-  test('keeps the table with its columns and the text buttons', async ({page}) => {
+  test('stands the three icon buttons of the phone in a column of their own, always in the same places', async ({page}) => {
     await open(page, 900);
 
     const headers = await page.locator('mndw-table').evaluate((table) =>
@@ -214,10 +318,82 @@ test.describe('a wide services panel', () => {
     );
 
     expect(headers).toEqual(['Service', 'State', 'Autostart', 'Actions']);
-    expect(await page.locator('mndw-table > [slot^="mc-"] mndw-icon').count()).toBe(0);
-    expect(
-      await page.locator('mndw-table > [slot^="mc-"] mndw-button').first()
-        .textContent(),
-    ).toMatch(/\w/u);
+
+    const rows = await page.locator('mndw-table > [slot^="mc-"]:has(.actions)').evaluateAll((elements) =>
+      elements.map((cell) => ({
+        labels: [...cell.querySelectorAll('mndw-button')].map((button) => button.getAttribute('aria-label')),
+        texts: [...cell.querySelectorAll('mndw-button')].map((button) => button.textContent?.trim()),
+        lefts: [...cell.querySelectorAll('mndw-button')].map((button) => button.getBoundingClientRect().left),
+        widths: [...cell.querySelectorAll('mndw-button')].map((button) => button.getBoundingClientRect().width),
+      }))
+    );
+
+    expect(rows).toHaveLength(SERVICES.length);
+
+    for (const row of rows) {
+      expect(row.labels).toEqual(LABELS);
+      expect(row.texts).toEqual(['', '', '']);
+      expect(row.lefts).toEqual(rows[0]?.lefts);
+
+      for (const [index, left] of row.lefts.entries()) {
+        if (index > 0) {
+          expect(left - (row.lefts[index - 1] ?? 0) - (row.widths[index - 1] ?? 0)).toBeCloseTo(BUTTON_GAP, 0);
+        }
+      }
+    }
   });
+
+  test('keeps the protected text in the state column, on a line of its own, and nothing in the actions column', async ({page}) => {
+    await open(page, 900);
+
+    expect(await page.locator('mndw-table > [slot^="mc-"] .actions .protected-label').count()).toBe(0);
+    expect(await page.locator('mndw-table > [slot^="mc-"] .state-line .protected-label').count()).toBe(2);
+  });
+
+  // 640 px is 40 rem: the narrowest panel that still shows the table.
+  for (const locale of ['en-US', 'ru-RU']) {
+    test.describe(`in the narrowest panel, ${locale}`, () => {
+      test.use({locale});
+
+      test('wraps no state line, cuts no button and needs no sideways scroll', async ({page}) => {
+        await open(page, 640);
+
+        const table = await page.locator('mndw-table').evaluate((element) => {
+          const viewport = element.shadowRoot?.querySelector('[part="viewport"]') as HTMLElement;
+
+          return {scroll: viewport.scrollWidth, client: viewport.clientWidth};
+        });
+
+        expect(table.scroll).toBeLessThanOrEqual(table.client);
+
+        // The PID of the first service has five digits, the most the column is made for.
+        const lines = await page.locator('.state-line').evaluateAll((elements) =>
+          elements.map((line) => ({
+            height: line.getBoundingClientRect().height,
+            protected: line.querySelector('.protected-label') !== null,
+            clipped: line.scrollWidth > line.clientWidth,
+          }))
+        );
+
+        for (const line of lines) {
+          expect(line.clipped).toBe(false);
+          expect(line.height).toBe(line.protected ? 2 * CAPTION + WRAP_GAP : CAPTION);
+        }
+
+        const buttons = await page.locator('.actions').evaluateAll((elements) =>
+          elements.map((actions) => ({
+            rows: new Set([...actions.querySelectorAll('mndw-button')].map((button) =>
+              button.getBoundingClientRect().top
+            ))
+              .size,
+            clipped: actions.scrollWidth > actions.clientWidth,
+          }))
+        );
+
+        for (const actions of buttons) {
+          expect(actions).toEqual({rows: 1, clipped: false});
+        }
+      });
+    });
+  }
 });

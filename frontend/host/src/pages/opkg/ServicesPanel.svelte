@@ -61,13 +61,13 @@ const columns = $derived.by(() => [
   column<ServiceRow>()({
     id: 'service',
     label: hostT('services.service'),
-    ...(compactLayout ? {} : {width: '10rem'}),
+    ...(compactLayout ? {} : {width: '9.75rem'}),
     renderer: serviceNameRenderer,
   }),
   column<ServiceRow>()({
     id: 'state',
     label: hostT('services.state'),
-    width: '7.1rem',
+    width: '9rem',
     renderer: stateRenderer,
   }),
   column<ServiceRow>()({
@@ -80,7 +80,7 @@ const columns = $derived.by(() => [
   column<ServiceRow>()({
     id: 'actions',
     label: hostT('services.actions'),
-    width: compactLayout ? '7rem' : '18rem',
+    width: compactLayout ? '7rem' : '9.75rem',
     renderer: actionsRenderer,
   }),
 ]);
@@ -387,7 +387,7 @@ onMount(() => {
         rows={rows}
         rowKey={(row: ServiceRow) => row.service.name}
         hiddenColumns={compactLayout ? ['state', 'autostart', 'actions'] : []}
-        min-width={compactLayout ? '' : '42rem'}
+        min-width={compactLayout ? '' : '39rem'}
         columnMenu={false}
         rowLabel={(row: ServiceRow) => row.service.label}
         emptyLabel={hostT('services.empty')}

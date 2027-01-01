@@ -2,7 +2,7 @@ import {svelteCellWith} from '@mndw/ui-svelte';
 import type {CellRenderer} from '@mndw/ui';
 import type {ComponentProps} from 'svelte';
 import type {ServiceRow} from './service-row.js';
-import ServiceActionsCell from './ServiceActionsCell.svelte';
+import ServiceIconActions from './ServiceIconActions.svelte';
 
 export type ServiceAction = 'start' | 'stop' | 'restart';
 
@@ -13,9 +13,9 @@ export function serviceActionsRenderer(
     ServiceRow,
     unknown,
     {onRun: (action: ServiceAction) => void},
-    ComponentProps<typeof ServiceActionsCell>
+    ComponentProps<typeof ServiceIconActions>
   >(
-    ServiceActionsCell,
+    ServiceIconActions,
     (state) => ({
       onRun: (action: ServiceAction) => onRun(action, state.row.service.name),
     }),

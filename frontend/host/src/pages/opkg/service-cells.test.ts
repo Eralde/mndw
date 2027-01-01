@@ -6,7 +6,6 @@ import type {ServiceEntry} from '../../services/service-client.js';
 import {appState} from '../../state/app.svelte.js';
 import {hintOf, isHiddenFromAssistiveTech} from '../../testing/tooltip-hint.js';
 import type {ServiceRow} from './service-row.js';
-import ServiceActionsCell from './ServiceActionsCell.svelte';
 import ServiceAutostartCell from './ServiceAutostartCell.svelte';
 import ServiceIconActions from './ServiceIconActions.svelte';
 import ServiceNameCell from './ServiceNameCell.svelte';
@@ -88,6 +87,37 @@ describe('ServiceStateCell', () => {
     expect(host.querySelector('.mndw-badge')?.textContent).toBe(label);
     await unmount(app);
   });
+
+  it.each([true, false])(
+    'puts the reason a service is protected on the state line as a focusable text, since a dimmed button takes no focus (compact row: %s)',
+    async (compact) => {
+      const row: ServiceRow = {service: entry({protected: true}), busy: false, rowError: false, compact};
+      const app = mount(ServiceStateCell, {target: host, props: {row}});
+
+      flushSync();
+
+      const label = host.querySelector('.state-line .protected-label');
+
+      expect(label?.getAttribute('tabindex')).toBe('0');
+      expect(label?.querySelector('[aria-hidden="true"]')?.textContent?.trim()).toBe('Protected');
+      expect(label?.querySelector('.mndw-visually-hidden')?.textContent?.trim()).toBe('Protected service');
+      expect(hintOf(label)).toBe('Protected service');
+      expect(label?.hasAttribute('title')).toBe(false);
+      expect(label?.getAttribute('aria-label')).toBeNull();
+      await unmount(app);
+    },
+  );
+
+  it('shows no reason for a service that is not protected', async () => {
+    const row: ServiceRow = {service: entry(), busy: false, rowError: false, compact: false};
+    const app = mount(ServiceStateCell, {target: host, props: {row}});
+
+    flushSync();
+
+    expect(host.querySelector('.state-line')).not.toBeNull();
+    expect(host.querySelector('.protected-label')).toBeNull();
+    await unmount(app);
+  });
 });
 
 describe('ServiceNameCell', () => {
@@ -103,30 +133,14 @@ describe('ServiceNameCell', () => {
     await unmount(app);
   });
 
-  it('puts the reason a service is protected on the state line, as a focusable text, since a dimmed button takes no focus', async () => {
+  it('holds the state line, with the reason a service is protected, apart from the buttons, in a compact row', async () => {
     const row: ServiceRow = {service: entry({protected: true}), busy: false, rowError: false, compact: true};
     const app = mount(ServiceNameCell, {target: host, props: {row, onToggle: () => {}, onRun: () => {}}});
 
     flushSync();
 
-    const label = host.querySelector('.compact-details .protected-label');
-
-    expect(label?.getAttribute('tabindex')).toBe('0');
-    expect(label?.querySelector('[aria-hidden="true"]')?.textContent?.trim()).toBe('Protected');
-    expect(label?.querySelector('.mndw-visually-hidden')?.textContent?.trim()).toBe('Protected service');
-    expect(hintOf(label)).toBe('Protected service');
+    expect(host.querySelector('.compact-details .protected-label')).not.toBeNull();
     expect(host.querySelector('.actions .protected-label')).toBeNull();
-    await unmount(app);
-  });
-
-  it('shows no reason for a service that is not protected', async () => {
-    const row: ServiceRow = {service: entry(), busy: false, rowError: false, compact: true};
-    const app = mount(ServiceNameCell, {target: host, props: {row, onToggle: () => {}, onRun: () => {}}});
-
-    flushSync();
-
-    expect(host.querySelector('.compact-details')).not.toBeNull();
-    expect(host.querySelector('.protected-label')).toBeNull();
     await unmount(app);
   });
 });
@@ -197,85 +211,6 @@ describe('ServiceAutostartCell', () => {
     const control = host.querySelector<HTMLElement & {disabled: boolean}>('mndw-switch');
 
     expect(control?.disabled).toBe(true);
-    await unmount(app);
-  });
-});
-
-describe('ServiceActionsCell', () => {
-  it.each(
-    [
-      {state: 'running', rowError: false, expected: ['Stop', 'Restart']},
-      {state: 'stopped', rowError: false, expected: ['Start']},
-      {state: 'unknown', rowError: false, expected: ['Start', 'Stop', 'Restart']},
-      {state: 'running', rowError: true, expected: ['Start', 'Stop', 'Restart']},
-    ] as const,
-  )('shows state-appropriate actions for $state (probe error: $rowError)', async ({state, rowError, expected}) => {
-    const row: ServiceRow = {service: entry({state}), busy: false, rowError, compact: false};
-    const runs: ServiceAction[] = [];
-    const app = mount(
-      ServiceActionsCell,
-      {
-        target: host,
-        props: {row, onRun: (action: ServiceAction) => runs.push(action)},
-      },
-    );
-
-    flushSync();
-
-    const buttons = Array.from(host.querySelectorAll<HTMLElement>('mndw-button'));
-    const labels = buttons.map((button) => button.textContent?.trim());
-
-    expect(labels).toEqual(expected);
-    buttons.find((button) => button.textContent?.trim() === 'Stop')
-      ?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
-
-    expect(runs).toEqual(labels.includes('Stop') ? ['stop'] : []);
-    await unmount(app);
-  });
-
-  it('replaces protected Stop and Restart with an accessible label', async () => {
-    const row: ServiceRow = {service: entry({protected: true}), busy: false, rowError: false, compact: false};
-    const app = mount(ServiceActionsCell, {target: host, props: {row, onRun: () => {}}});
-
-    flushSync();
-
-    const label = host.querySelector('.protected-label');
-
-    expect(host.querySelectorAll('mndw-button')).toHaveLength(0);
-    expect(label?.querySelector('[aria-hidden="true"]')?.textContent?.trim()).toBe('Protected');
-    expect(label?.querySelector('.mndw-visually-hidden')?.textContent?.trim()).toBe('Protected service');
-    expect(label?.hasAttribute('title')).toBe(false);
-    expect(label?.getAttribute('aria-label')).toBeNull();
-    await unmount(app);
-  });
-
-  it('keeps Start for a stopped protected service', async () => {
-    const row: ServiceRow = {service: entry({state: 'stopped', protected: true}), busy: false, rowError: false,
-      compact: false};
-    const app = mount(ServiceActionsCell, {target: host, props: {row, onRun: () => {}}});
-
-    flushSync();
-
-    const buttons = Array.from(host.querySelectorAll<HTMLElement & {disabled: boolean}>('mndw-button'));
-
-    expect(buttons.map((button) => button.textContent?.trim())).toEqual(['Start']);
-    expect(buttons[0]?.disabled).toBe(false);
-    expect(
-      host.querySelector('.protected-label [aria-hidden="true"]')?.textContent?.trim(),
-    ).toBe('Protected');
-    await unmount(app);
-  });
-
-  it('keeps visible actions disabled while busy', async () => {
-    const row: ServiceRow = {service: entry(), busy: true, rowError: false, compact: false};
-    const app = mount(ServiceActionsCell, {target: host, props: {row, onRun: () => {}}});
-
-    flushSync();
-
-    const buttons = Array.from(host.querySelectorAll<HTMLElement & {disabled: boolean}>('mndw-button'));
-
-    expect(buttons).toHaveLength(2);
-    expect(buttons.every((button) => button.disabled)).toBe(true);
     await unmount(app);
   });
 });

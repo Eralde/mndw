@@ -192,8 +192,8 @@ onMount(() => {
   flex: 1 1 0;
   min-block-size: 0;
 
-  /* The scrollbar is an overlay: leave room for it. */
-  padding-inline-end: calc(var(--mndw-space-1) + var(--mndw-scrollbar-size));
+  /* The scrollbar is an overlay where it is drawn: leave room for it there only. */
+  padding-inline-end: calc(var(--mndw-space-1) + var(--mndw-scrollbar-gutter, 0px));
 }
 
 .traceroute-widget .status {

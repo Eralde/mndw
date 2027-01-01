@@ -683,6 +683,7 @@
     "tab": "Packages",
     "refresh": "Check for updates",
     "checking": "Checking…",
+    "check-failed": "Could not check for updates.",
     "search": "Search name or description…",
     "search-label": "Search name or description",
     "all": "All",

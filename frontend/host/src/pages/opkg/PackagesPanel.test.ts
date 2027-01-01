@@ -48,6 +48,19 @@ function findButton(label: string): (HTMLElement & {disabled: boolean}) | undefi
     .find((button) => button.textContent?.trim() === label);
 }
 
+/** The visible text of the status row; the hidden copies that reserve its height are no part of it. */
+function statusText(root: ParentNode): string | undefined {
+  return root.querySelector('.status-row [aria-live]')?.textContent?.trim();
+}
+
+/** A narrow panel shows the button as an icon with a name and a hint; a wide one shows the words. */
+function expectRefreshButton(root: ParentNode, compact: boolean): void {
+  const refresh = root.querySelector('.status-row mndw-button');
+
+  expect(refresh?.getAttribute('aria-label') ?? null).toBe(compact ? 'Check for updates' : null);
+  expect(refresh?.textContent?.trim()).toBe(compact ? '' : 'Check for updates');
+}
+
 function showAllPackagesTab(host: HTMLElement): void {
   host.querySelector('mndw-tabs')?.dispatchEvent(
     new CustomEvent(MNDW_TAB_CHANGE_EVENT, {detail: {value: 'all'}}),
@@ -107,7 +120,7 @@ describe('PackagesPanel metadata age', () => {
       flushSync();
       await vi.waitFor(() => {
         flushSync();
-        expect(host.querySelector('.freshness')?.textContent?.trim()).toBe(expected);
+        expect(statusText(host)).toBe(expected);
       });
     } finally {
       await unmount(component);
@@ -174,7 +187,7 @@ describe('PackagesPanel controls', () => {
     const statusRow = host.querySelector('.status-row');
     const filterRow = host.querySelector('.filter-row');
     const tabs = filterRow?.querySelector('mndw-tabs');
-    const freshness = statusRow?.querySelector('.freshness');
+    const icon = statusRow?.querySelector('mndw-icon');
     const refresh = findButton('Check for updates');
     const searchField = host.querySelector<HTMLElement & {label: string; updateComplete: Promise<unknown>}>(
       '.filter-row mndw-field',
@@ -190,16 +203,15 @@ describe('PackagesPanel controls', () => {
 
     const packagePanelRows = [...packagePanel.children];
 
-    expect(statusRow?.firstElementChild).toBe(freshness);
-    expect(statusRow?.classList.contains('mndw-alert')).toBe(true);
-    expect(statusRow?.classList.contains('mndw-alert--warning')).toBe(true);
-    expect(statusRow?.classList.contains('mndw-alert--info')).toBe(false);
+    expect(statusRow?.firstElementChild).toBe(icon);
     expect(statusRow?.getAttribute('role')).toBeNull();
-    expect(freshness?.textContent?.trim()).toBe('The package list has not been updated yet');
-    expect(freshness?.querySelector('mndw-icon')?.getAttribute('name')).toBe('circle-alert');
-    expect(freshness?.querySelector('mndw-icon')?.getAttribute('aria-hidden')).toBe('true');
-    expect(freshness?.nextElementSibling).toBe(refresh);
-    expect(refresh?.parentElement).toBe(statusRow);
+    expect(statusRow?.getAttribute('data-state')).toBe('never');
+    expect(statusText(host)).toBe('The package list has not been updated yet');
+    // The other texts of the row only reserve its height and are not for a screen reader.
+    expect(statusRow?.querySelectorAll('.status-texts > :not([aria-hidden="true"])')).toHaveLength(1);
+    expect(icon?.getAttribute('name')).toBe('circle-alert');
+    expect(icon?.getAttribute('aria-hidden')).toBe('true');
+    expect(statusRow?.contains(refresh ?? null)).toBe(true);
     expect(host.textContent).not.toContain('Reload');
     expect(filterRow?.firstElementChild).toBe(tabs);
     expect(tabs?.nextElementSibling).toBe(searchField);
@@ -216,7 +228,7 @@ describe('PackagesPanel controls', () => {
       .toBe('Search name or description');
   });
 
-  it('shows a fresh list in an info alert with an info icon', async () => {
+  it('shows a fresh list in the quiet state with an info icon', async () => {
     vi.spyOn(opkgClient, 'list').mockResolvedValue({
       packages: [{name: 'curl', version: '1', description: '', status: 'installed'}],
       metadataUpdatedAt: referenceTime.toISOString(),
@@ -228,9 +240,8 @@ describe('PackagesPanel controls', () => {
 
     const statusRow = host.querySelector('.status-row');
 
-    expect(statusRow?.classList.contains('mndw-alert--info')).toBe(true);
-    expect(statusRow?.classList.contains('mndw-alert--warning')).toBe(false);
-    expect(statusRow?.querySelector('.freshness')?.textContent?.trim()).toBe('Package list updated just now');
+    expect(statusRow?.getAttribute('data-state')).toBe('fresh');
+    expect(statusText(host)).toBe('Package list updated just now');
     expect(statusRow?.querySelector('mndw-icon')?.getAttribute('name')).toBe('info');
     expect(statusRow?.querySelector('mndw-icon')?.getAttribute('aria-hidden')).toBe('true');
   });
@@ -246,12 +257,11 @@ describe('PackagesPanel controls', () => {
 
     await vi.waitFor(() => expect(host.querySelector('mndw-table')).not.toBeNull());
 
-    expect(host.querySelector('.status-row')?.classList.contains('mndw-alert--warning')).toBe(true);
-    expect(host.querySelector('.freshness')?.textContent?.trim())
-      .toBe('Список пакетов ещё не обновлялся');
+    expect(host.querySelector('.status-row')?.getAttribute('data-state')).toBe('never');
+    expect(statusText(host)).toBe('Список пакетов ещё не обновлялся');
   });
 
-  it('shows a stale list in a warning alert with a warning icon', async () => {
+  it('shows a stale list in the warning state with a warning icon', async () => {
     vi.spyOn(opkgClient, 'list').mockResolvedValue({
       packages: [{name: 'curl', version: '1', description: '', status: 'installed'}],
       metadataUpdatedAt: new Date(referenceTime.getTime() - 2 * 60 * 60_000).toISOString(),
@@ -263,8 +273,7 @@ describe('PackagesPanel controls', () => {
 
     const statusRow = host.querySelector('.status-row');
 
-    expect(statusRow?.classList.contains('mndw-alert--warning')).toBe(true);
-    expect(statusRow?.classList.contains('mndw-alert--info')).toBe(false);
+    expect(statusRow?.getAttribute('data-state')).toBe('old');
     expect(statusRow?.querySelector('mndw-icon')?.getAttribute('name')).toBe('circle-alert');
     expect(statusRow?.querySelector('mndw-icon')?.getAttribute('aria-hidden')).toBe('true');
   });
@@ -503,11 +512,46 @@ describe('PackagesPanel controls', () => {
     flushSync();
 
     expect(host.querySelector('mndw-table')).toBe(table);
-    expect(findButton('Checking…')?.disabled).toBe(true);
+    expect(findButton('Check for updates')?.disabled).toBe(true);
+    expect(host.querySelector('.status-row')?.getAttribute('data-state')).toBe('checking');
+    expect(statusText(host)).toBe('Checking…');
 
     operation.resolve({message: 'Metadata refreshed'});
     await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2));
     expect(host.querySelector('mndw-table')).toBe(table);
+  });
+
+  it('says in the row that a check failed until the next check starts, and leaves the button usable', async () => {
+    const pkg: PackageEntry = {name: 'curl', version: '1', description: '', status: 'installed'};
+    const retry = deferred<{message: string}>();
+
+    vi.spyOn(opkgClient, 'list').mockResolvedValue({
+      packages: [pkg],
+      metadataUpdatedAt: new Date(referenceTime.getTime() - 2 * 60 * 60_000).toISOString(),
+    });
+    vi.spyOn(opkgClient, 'update')
+      .mockRejectedValueOnce(new OpkgError('opkg update: no route to host', 'OPKG_FAILED'))
+      .mockReturnValueOnce(retry.promise);
+
+    renderPanel();
+    await vi.waitFor(() => expect(host.querySelector('mndw-table')).not.toBeNull());
+    expect(statusText(host)).toBe('Package list updated 2 hours ago');
+
+    findButton('Check for updates')?.click();
+
+    await vi.waitFor(() => expect(host.querySelector('.status-row')?.getAttribute('data-state')).toBe('failed'));
+    expect(statusText(host)).toBe('Could not check for updates.');
+    expect(host.querySelector('.status-row mndw-icon')?.getAttribute('name')).toBe('circle-x');
+    expect(findButton('Check for updates')?.disabled).toBe(false);
+    expect(toast.toasts.map(({message}) => message)).toContain('opkg update: no route to host');
+
+    findButton('Check for updates')?.click();
+    flushSync();
+
+    expect(statusText(host)).toBe('Checking…');
+    retry.resolve({message: 'Metadata refreshed'});
+    await vi.waitFor(() => expect(findButton('Check for updates')?.disabled).toBe(false));
+    expect(host.querySelector('.status-row')?.getAttribute('data-state')).not.toBe('failed');
   });
 
   it('matches package descriptions in the search field', async () => {
@@ -1032,10 +1076,13 @@ describe('PackagesPanel compact layout', () => {
       expect(table.columns.find((column) => column.id === 'name')?.width).toBeUndefined();
       await expectCompactMeta(host);
 
+      expectRefreshButton(host, true);
+
       observer.resize(640);
       flushSync();
       await vi.waitFor(() => expect(table.hiddenColumns).toEqual([]));
       expect(table.rows[0]?.compact).toBe(false);
+      expectRefreshButton(host, false);
       expect(table.columns.find((column) => column.id === 'name')?.width).toBe('11.25rem');
       await vi.waitFor(() => expect(host.querySelector('.package-compact-meta')).toBeNull());
     } finally {

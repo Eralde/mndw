@@ -52,7 +52,9 @@ A part with nothing in it is left out.
   stands under the state.
 - The list of Entware services no longer jumps when you start or stop a service.
 - On a phone, the arrow that opens an Entware package stands further from the button beside it.
-- The bar over the Entware packages says "updated just now" after a check for updates. It kept the warning that the list
+- The age of the Entware package list and the button that checks for updates stand in one row without a colored box. On
+  a phone the button is an icon, and the row takes half the height. When a check fails, the row says so.
+- The row over the Entware packages says "updated just now" after a check for updates. It kept the warning that the list
   is old, because it took the time of the files on the package server.
 - On a phone, the state of a page or of a client stands on a line of its own under the title. Before, a short one stood
   beside the title and a long one under it, so the page moved when the state changed.

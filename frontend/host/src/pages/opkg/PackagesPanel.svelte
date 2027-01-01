@@ -1,5 +1,7 @@
 <script lang="ts">
 import {
+  type MndwButton,
+  type MndwIconName,
   type MndwInput,
   type MndwRowExpandDetail,
   type MndwSelectionChangeDetail,
@@ -72,6 +74,8 @@ let filterMode = $state<'all' | 'installed' | 'updates'>('installed');
 let filterVersion = $state(0);
 let listLoading = $state(true);
 let checking = $state(false);
+let checkFailed = $state(false);
+let refreshButton: MndwButton | undefined = $state();
 let busyAction = $state<PackageAction | null>(null);
 let busyNames = new SvelteSet<string>();
 let loadError = $state(false);
@@ -184,7 +188,39 @@ const freshnessStale = $derived.by(() => {
   return freshnessComputedAt.getTime() - Date.parse(metadataUpdatedAt)
     > 60 * 60 * 1000;
 });
-const freshnessWarning = $derived(metadataUpdatedAt === null || freshnessStale);
+type RowState = 'never' | 'old' | 'fresh' | 'checking' | 'failed';
+
+const rowState = $derived.by((): RowState => {
+  if (checking) { return 'checking'; }
+  if (checkFailed) { return 'failed'; }
+  if (metadataUpdatedAt === null) { return 'never'; }
+
+  return freshnessStale ? 'old' : 'fresh';
+});
+const ROW_ICONS: Record<RowState, MndwIconName> = {
+  never: 'circle-alert',
+  old: 'circle-alert',
+  fresh: 'info',
+  checking: 'info',
+  failed: 'circle-x',
+};
+const rowText = $derived.by(() => {
+  if (rowState === 'checking') { return hostT('packages.checking'); }
+  if (rowState === 'failed') { return hostT('packages.check-failed'); }
+
+  return freshnessLabel;
+});
+// Every text the row can show, laid over the visible one in a single grid cell: the row is as high as the longest of
+// them wraps, so a state change moves nothing below it, whatever the width, language or text size.
+const rowReserves = $derived([
+  ...new Set([
+    freshnessLabel,
+    hostT('packages.never-refreshed'),
+    hostT('packages.just-now'),
+    hostT('packages.checking'),
+    hostT('packages.check-failed'),
+  ]),
+]);
 
 async function showAllPackages(): Promise<void> {
   if (filter !== '' || filterMode !== 'all') {
@@ -434,7 +470,12 @@ function actionErrorMessage(error: unknown, actionKey: string): string {
 
 async function handleRefresh(): Promise<void> {
   if (opkgBusy) { return; }
+  // A disabled button drops the focus in every browser; the keyboard user gets it back when the check is over. A tap
+  // or a click does not get it back: the ring and the hint would stay on the button after the finger left.
+  const hadFocus = refreshButton?.shadowRoot?.activeElement?.matches(':focus-visible') === true;
+
   checking = true;
+  checkFailed = false;
   try {
     const result = await opkgClient.update();
     if (destroyed) {
@@ -449,6 +490,8 @@ async function handleRefresh(): Promise<void> {
     if (destroyed) {
       return;
     }
+    checkFailed = true;
+
     toast.error(
       error instanceof OpkgError ? error.message : hostT('app.error'),
       {key: PACKAGE_REFRESH_TOAST_KEY},
@@ -456,7 +499,20 @@ async function handleRefresh(): Promise<void> {
   } finally {
     if (!destroyed) {
       checking = false;
+
+      if (hadFocus) {
+        await restoreRefreshFocus();
+      }
     }
+  }
+}
+
+async function restoreRefreshFocus(): Promise<void> {
+  await tick();
+  await refreshButton?.updateComplete;
+
+  if (!destroyed && document.activeElement === document.body) {
+    refreshButton?.focus();
   }
 }
 
@@ -641,22 +697,45 @@ onMount(() => {
   data-locale={appState.locale}
 >
   <div
-    class={`status-row mndw-table-controls mndw-alert ${freshnessWarning ? 'mndw-alert--warning' : 'mndw-alert--info'}${
-      compactLayout ? ' compact' : ''
-    }`}
+    class="status-row mndw-table-controls"
+    data-state={rowState}
   >
-    <span class="freshness">
-      <mndw-icon
-        name={freshnessWarning ? 'circle-alert' : 'info'}
-        aria-hidden="true"
-      ></mndw-icon>
-      {freshnessLabel}
+    <mndw-icon
+      class="status-icon"
+      name={ROW_ICONS[rowState]}
+      aria-hidden="true"
+    ></mndw-icon>
+    <span class="status-texts">
+      <span
+        class="status-text"
+        aria-live="polite"
+        aria-atomic="true"
+      >{rowText}</span>
+      {#each rowReserves as reserve (reserve)}
+        <span
+          class="status-text status-reserve"
+          aria-hidden="true"
+        >{reserve}</span>
+      {/each}
     </span>
-    <mndw-button
-      variant="secondary"
-      disabled={opkgBusy}
-      onclick={() => void handleRefresh()}
-    >{hostT(checking ? 'packages.checking' : 'packages.refresh')}</mndw-button>
+    <!-- One button in both layouts, so a resize keeps its focus. The icon alone needs a name and a hint. -->
+    <mndw-tooltip text={compactLayout ? hostT('packages.refresh') : ''}>
+      <mndw-button
+        bind:this={refreshButton}
+        class="check-button"
+        variant="secondary"
+        aria-label={compactLayout ? hostT('packages.refresh') : undefined}
+        disabled={opkgBusy}
+        onclick={() => void handleRefresh()}
+      >
+        <mndw-icon
+          class="check-icon"
+          class:spinning={checking}
+          name="refresh-cw"
+        ></mndw-icon>
+        {#if !compactLayout}{hostT('packages.refresh')}{/if}
+      </mndw-button>
+    </mndw-tooltip>
   </div>
   <div class="filter-row mndw-table-controls">
     <mndw-tabs
@@ -835,12 +914,26 @@ onMount(() => {
   font-family: var(--mndw-font-sans);
 }
 .status-row, .filter-row, .selection-row { display: flex; align-items: center; gap: 0.5rem; }
-.freshness { display: flex; align-items: center; gap: 0.5rem; min-width: 0; font: var(--mndw-type-caption); }
-.freshness mndw-icon { flex: 0 0 auto; font-size: .875rem; /* type-exception: icon */ }
-.status-row { box-sizing: border-box; width: 100%; min-width: 0; margin-bottom: 0.5rem; flex-wrap: wrap; }
-.status-row > mndw-button { margin-left: auto; }
-.status-row.compact > .freshness { flex-basis: 100%; }
-.status-row.compact > mndw-button { margin-left: 0; }
+.status-row {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin-bottom: 0.5rem;
+  color: var(--mndw-text-subtle);
+  font: var(--mndw-type-caption);
+}
+.status-row[data-state='never'], .status-row[data-state='old'] { color: var(--mndw-warning); }
+.status-row[data-state='failed'] { color: var(--mndw-danger); }
+.status-icon { flex: 0 0 auto; font-size: .875rem; /* type-exception: icon */ }
+.status-texts { display: grid; flex: 1 1 auto; min-width: 0; }
+.status-text { grid-area: 1 / 1; align-self: center; }
+.status-reserve { visibility: hidden; }
+.status-row > mndw-tooltip { flex: 0 0 auto; margin-inline-start: auto; }
+.check-icon { display: inline-block; }
+@media (prefers-reduced-motion: no-preference) {
+  .check-icon.spinning { animation: check-spin 900ms linear infinite; }
+}
+@keyframes check-spin { to { transform: rotate(360deg); } }
 .filter-row { min-width: 0; margin-bottom: 0.5rem; flex-wrap: wrap; }
 .filter-row > mndw-tabs { flex: 0 1 auto; min-width: 0; }
 .search-field { flex: 1 1 14rem; min-width: min(100%, 14rem); max-width: 32rem; }

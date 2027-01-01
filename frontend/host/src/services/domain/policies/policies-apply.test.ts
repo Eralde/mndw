@@ -353,6 +353,40 @@ describe('policy apply queue', () => {
     expect(execute).toHaveBeenCalledTimes(2);
   });
 
+  it('does not start a policy write aborted while waiting for its turn', async () => {
+    let releaseFirst: (() => void) | undefined;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const execute = vi.fn(async (queries: readonly RciQuery[]) => {
+      if (execute.mock.calls.length === 1) {
+        await firstGate;
+      }
+
+      return queries.map(() => WRITE_OK);
+    });
+    const {apply} = coordinator(snapshot(), execute);
+    const first = apply.apply([{kind: 'bind-host', mac: 'aa:bb:cc:dd:ee:01', choice: {kind: 'deny'}}], session());
+    const secondSignal = new AbortController();
+    const second = apply.apply(
+      [{kind: 'bind-segment', segment: 'Bridge1', choice: {kind: 'deny'}}],
+      session(),
+      secondSignal.signal,
+    );
+    const barrier = apply.apply([{kind: 'future-kind'} as never], session());
+
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
+
+    secondSignal.abort();
+    await expect(second).rejects.toMatchObject({name: 'AbortError'});
+
+    releaseFirst?.();
+    await first;
+    await expect(barrier).rejects.toMatchObject({code: 'INVALID'});
+
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the last body for a repeated selector after later bodies', async () => {
     const execute = vi.fn((queries: readonly RciQuery[]) => Promise.resolve(queries.map(() => WRITE_OK)));
     const {apply} = coordinator(snapshot(), execute);

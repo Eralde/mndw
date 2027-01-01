@@ -1,6 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {InterfaceReplies} from '@mndw/sdk';
-import {BehaviorSubject, Observable, Subject} from 'rxjs';
+import {BehaviorSubject, EMPTY, Observable, Subject, throwError} from 'rxjs';
 import type {InterfaceConfigKey, InterfacesService} from '../../interfaces/interfaces.service.js';
 import {
   BATCH_MS,
@@ -87,6 +87,33 @@ describe('the policies service batch read', () => {
 });
 
 describe('policy connections', () => {
+  it('keeps a batched interface read and policy read in their original order', async () => {
+    const harness = setup();
+
+    harness.device.set(SC, INTERFACE_REPLIES.sc);
+    setPolicyReplies(harness);
+
+    const interfacesRead = harness.service.refresh();
+
+    await vi.advanceTimersByTimeAsync(BATCH_MS);
+
+    const service = createPoliciesService({rci: harness.rci, interfaces: harness.service});
+    const snapshots: Array<{readonly connections: readonly string[] | null}> = [];
+    const subscription = service.snapshot$.subscribe((snapshot) => snapshots.push(snapshot));
+
+    await settle();
+    await interfacesRead;
+
+    expect(harness.device.postsWith(POLICY_PATH)).toBe(2);
+    expect(snapshots.map((snapshot) => snapshot.connections)).toEqual([
+      null,
+      ['GigabitEthernet1', 'WifiMaster0/WifiStation0', 'MwsMobile10'],
+      ['GigabitEthernet1', 'WifiMaster0/WifiStation0', 'MwsMobile10'],
+    ]);
+
+    subscription.unsubscribe();
+  });
+
   it('loads connections and re-reads for a policies-only subscriber when the first key arrives', async () => {
     const harness = setup();
 
@@ -310,6 +337,28 @@ describe('policy subscriber cleanup', () => {
 });
 
 describe('policy read and write errors', () => {
+  it('takes a waiting policy read out of the RCI queue when the session ends', async () => {
+    const harness = setup();
+
+    setPolicyReplies(harness);
+
+    const session = new AbortController();
+    const service = createPoliciesService({
+      rci: harness.rci,
+      interfaces: harness.service,
+      getSessionSignal: () => session.signal,
+    });
+    const refreshing = service.refresh();
+
+    session.abort();
+
+    await expect(refreshing).rejects.toMatchObject({name: 'AbortError'});
+
+    await settle();
+
+    expect(harness.device.postsWith(POLICY_PATH)).toBe(0);
+  });
+
   it('rejects device read failures with only the RCI path and index', async () => {
     const harness = setup();
 
@@ -357,6 +406,82 @@ describe('policy read and write errors', () => {
     expect(execute).toHaveBeenCalledTimes(1);
     expect(writePost?.paths).toEqual(['ip.policy', SAVE]);
     expect(service.snapshot?.policies).toEqual([]);
+  });
+});
+
+describe('policy write error compatibility', () => {
+  it('cancels a policy write that is waiting for its RCI answer when the session ends', async () => {
+    const harness = setup();
+
+    setPolicyReplies(harness);
+    await read(harness.service);
+
+    const session = new AbortController();
+    const service = createPoliciesService({
+      rci: harness.rci,
+      interfaces: harness.service,
+      getSessionSignal: () => session.signal,
+    });
+    const initial = service.refresh();
+
+    await settle();
+    await initial;
+
+    const release = harness.device.holdNext({snapshot: true});
+    const applying = service.apply([{kind: 'delete', id: 'Policy0'}]);
+
+    await settle();
+
+    const write = harness.device.posts.find((post) => post.paths.includes('ip.policy'));
+
+    expect(write?.aborted).toBe(false);
+
+    session.abort();
+
+    await expect(applying).rejects.toMatchObject({name: 'AbortError'});
+    expect(write?.aborted).toBe(true);
+
+    release();
+  });
+
+  it('keeps empty and non-Error policy write failures recognizable', async () => {
+    const emptyHarness = setup();
+
+    setPolicyReplies(emptyHarness);
+
+    const emptyService = createPoliciesService({rci: emptyHarness.rci, interfaces: emptyHarness.service});
+    const emptyInitial = emptyService.refresh();
+
+    await settle();
+    await emptyInitial;
+    vi.spyOn(emptyHarness.rci, 'execute').mockReturnValueOnce(EMPTY as never);
+
+    const emptyWrite = emptyService.apply([{kind: 'delete', id: 'Policy0'}]);
+
+    await settle();
+    await expect(emptyWrite).rejects.toMatchObject({
+      code: 'NO_ANSWER',
+      cause: {message: 'Policy write returned no result.'},
+    });
+
+    const failedHarness = setup();
+
+    setPolicyReplies(failedHarness);
+
+    const failedService = createPoliciesService({rci: failedHarness.rci, interfaces: failedHarness.service});
+    const failedInitial = failedService.refresh();
+
+    await settle();
+    await failedInitial;
+    vi.spyOn(failedHarness.rci, 'execute').mockReturnValueOnce(throwError(() => 'offline') as never);
+
+    const failedWrite = failedService.apply([{kind: 'delete', id: 'Policy0'}]);
+
+    await settle();
+    await expect(failedWrite).rejects.toMatchObject({
+      code: 'NO_ANSWER',
+      cause: {message: 'Policy write failed.', cause: 'offline'},
+    });
   });
 });
 
@@ -429,6 +554,20 @@ describe('policy batch transport failures', () => {
     });
     expect(malformedService.snapshot).toBeNull();
     malformedQueue.mockRestore();
+
+    const emptyHarness = setup();
+    const emptyService = createPoliciesService({rci: emptyHarness.rci, interfaces: emptyHarness.service});
+    const emptyQueue = vi.spyOn(emptyHarness.rci, 'queue').mockReturnValueOnce(EMPTY as never);
+    const emptyRead = emptyService.refresh();
+
+    await settle();
+    await expect(emptyRead).rejects.toMatchObject({
+      name: 'PolicyReadError',
+      path: 'show sc ip policy',
+      index: 0,
+    });
+    expect(emptyService.snapshot).toBeNull();
+    emptyQueue.mockRestore();
 
     const transportHarness = setup();
 

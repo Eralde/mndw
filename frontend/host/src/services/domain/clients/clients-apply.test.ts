@@ -756,6 +756,43 @@ describe('apply', () => {
     ]);
   });
 
+  it('does not start a client write aborted while waiting for its turn', async () => {
+    const test = harness();
+    const first = new Subject<unknown[]>();
+
+    test.execute.mockImplementationOnce((queries) => {
+      test.writes.push([...queries]);
+
+      return first.asObservable();
+    });
+
+    const one = test.apply.apply(CLIENT, [{kind: 'name', name: 'One'}], test.session);
+    const secondSignal = new AbortController();
+    const two = test.apply.apply(
+      CLIENT,
+      [{kind: 'name', name: 'Two'}],
+      test.session,
+      secondSignal.signal,
+    );
+    const barrier = test.apply.apply('bad', [{kind: 'name', name: 'Three'}], test.session);
+
+    await vi.waitFor(() => expect(test.writes).toHaveLength(1));
+
+    const readsBeforeAbort = test.reads.length;
+    const hostQueriesBeforeAbort = test.hostListQuery.mock.calls.length;
+
+    secondSignal.abort();
+    await expect(two).rejects.toMatchObject({name: 'AbortError'});
+
+    first.next([WRITE_OK, WRITE_OK]);
+    await one;
+    await expect(barrier).rejects.toMatchObject({code: 'INVALID'});
+
+    expect(test.hostListQuery).toHaveBeenCalledTimes(hostQueriesBeforeAbort);
+    expect(test.reads).toHaveLength(readsBeforeAbort);
+    expect(test.writes).toHaveLength(1);
+  });
+
   it('sends nothing for changes the client already has', async () => {
     const test = harness();
 

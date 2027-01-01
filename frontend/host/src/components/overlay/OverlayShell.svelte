@@ -30,7 +30,7 @@ function appendContent(node: HTMLElement, target: HTMLElement) {
 
 const sizeStyle = $derived.by(() => {
   if (layer.mobileSheet) {
-    return 'width:100%;height:auto;max-height:100dvh';
+    return 'height:auto;max-height:100dvh';
   }
 
   return [
@@ -123,12 +123,16 @@ const sizeStyle = $derived.by(() => {
   border-radius: 0.75rem 0.75rem 0 0;
 }
 
-/* A sheet fills the window's width. Without side borders the rounded top edge would fade out into the window's edge
-   instead of closing the outline; the box is exactly the window wide, so the borders lie on its edge, inside it. */
+/* A sheet is one border width wider than the screen at each side, so its side borders lie outside the screen and only
+   the top border with the round corners is seen, running out to the screen's edge at full strength. Without the side
+   borders the top border would fade out in the corners. The content box is exactly the screen wide. The side borders
+   are set here because the bottom placement switches them off. */
 .mndw-overlay-dialog--sheet {
-  border-right: 1px solid var(--mndw-border);
+  width: calc(100% + 2 * var(--mndw-border-w));
+  margin-inline: calc(-1 * var(--mndw-border-w));
+  border-right: var(--mndw-border-w) solid var(--mndw-border);
   border-bottom: none;
-  border-left: 1px solid var(--mndw-border);
+  border-left: var(--mndw-border-w) solid var(--mndw-border);
   border-radius: 0.75rem 0.75rem 0 0;
 }
 

@@ -108,7 +108,6 @@ describe('OverlayHost', () => {
       expect(positioner?.classList.contains('mndw-overlay-positioner--sheet')).toBe(true);
       expect(dialog?.classList.contains('mndw-overlay-dialog--sheet')).toBe(true);
       expect(dialog?.getAttribute('aria-modal')).toBe('true');
-      expect(dialog?.getAttribute('style')).toContain('width: 100%');
       expect(dialog?.getAttribute('style')).toContain('height: auto');
       expect(dialog?.getAttribute('style')).toContain('max-height: 100dvh');
 
@@ -183,7 +182,6 @@ describe('OverlayHost', () => {
       expect(positioner?.classList.contains('mndw-overlay-positioner--sheet')).toBe(true);
       expect(dialog?.classList.contains('mndw-overlay-dialog--sheet')).toBe(true);
       expect(dialog?.getAttribute('aria-modal')).toBe('true');
-      expect(dialog?.getAttribute('style')).toContain('width: 100%');
       expect(dialog?.getAttribute('style')).toContain('height: auto');
 
       layer.close();

@@ -20,6 +20,9 @@ const VIEWPORTS = [
 
 const SHEET_MAX_WIDTH = 720;
 
+// A sheet is 1 px wider than the window at each side, so that its side borders lie outside the window.
+const SHEET_BLEED = 1;
+
 interface Sized {
   readonly name: string;
   readonly options: Options;
@@ -116,11 +119,15 @@ const checkCase = async (page: Page, spec: Sized, width: number, height: number)
 
   const box = await boxOf(page, '.mndw-overlay-dialog');
   const where = `${name} at ${width} by ${height}`;
+  const bleed = width <= SHEET_MAX_WIDTH ? SHEET_BLEED : 0;
+  const content = await boxOf(page, '.mndw-overlay-dialog__body');
 
-  expect.soft(box.left, `${where}: left edge`).toBeGreaterThanOrEqual(-0.5);
+  expect.soft(box.left, `${where}: left edge`).toBeGreaterThanOrEqual(-bleed - 0.5);
   expect.soft(box.top, `${where}: top edge`).toBeGreaterThanOrEqual(-0.5);
-  expect.soft(box.right, `${where}: right edge`).toBeLessThanOrEqual(width + 0.5);
+  expect.soft(box.right, `${where}: right edge`).toBeLessThanOrEqual(width + bleed + 0.5);
   expect.soft(box.bottom, `${where}: bottom edge`).toBeLessThanOrEqual(height + 0.5);
+  expect.soft(content.left, `${where}: the content starts inside the window`).toBeGreaterThanOrEqual(-0.5);
+  expect.soft(content.right, `${where}: the content ends inside the window`).toBeLessThanOrEqual(width + 0.5);
   expect.soft(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     `${where}: the page does not scroll sideways`,
@@ -182,27 +189,28 @@ for (const {width, height} of VIEWPORTS) {
       await page.evaluate(() => window.overlaySizeFixture.update({width: 4000, maxWidth: 4000, height: 9000}));
 
       const box = await boxOf(page, '.mndw-overlay-dialog');
+      const bleed = width <= SHEET_MAX_WIDTH ? SHEET_BLEED : 0;
 
-      expect(box.left).toBeGreaterThanOrEqual(-0.5);
-      expect(box.right).toBeLessThanOrEqual(width + 0.5);
+      expect(box.left).toBeGreaterThanOrEqual(-bleed - 0.5);
+      expect(box.right).toBeLessThanOrEqual(width + bleed + 0.5);
       expect(box.bottom).toBeLessThanOrEqual(height + 0.5);
     });
   });
 }
 
-// A dialog and a select open as a sheet on a phone. Its box is exactly the window wide; the side borders lie inside it,
-// and the rounded top edge ends in them instead of fading out against the window's edge.
+// A dialog and a select open as a sheet on a phone. Its side borders lie outside the window, 1 px beyond each side, so
+// the rounded top border runs out to the window's edge at full strength; the content is exactly the window wide.
 const SHEETS = [
   {name: 'a dialog', options: {kind: 'modal'}},
   {name: 'a select list', options: {kind: 'drawer', placement: 'bottom', width: '100%', height: 'auto'}},
 ] as const;
 
-for (const width of [320, 375]) {
+for (const width of [320, 375, 390, 480, SHEET_MAX_WIDTH]) {
   test.describe(`sheets in a window ${width} wide`, () => {
     test.use({viewport: {width, height: 667}});
 
     for (const {name, options} of SHEETS) {
-      test(`${name} shows its side borders over the whole window width`, async ({page}) => {
+      test(`${name} has its side borders outside the window and its content in it`, async ({page}) => {
         await page.goto('/overlay-size.html');
         await openLayer(page, options);
 
@@ -218,15 +226,35 @@ for (const width of [320, 375]) {
           };
         });
 
-        expect(box.left).toBeCloseTo(0, 0);
-        expect(box.right).toBeCloseTo(width, 0);
+        expect(box.left).toBeCloseTo(-SHEET_BLEED, 0);
+        expect(box.right).toBeCloseTo(width + SHEET_BLEED, 0);
         expect(borders).toEqual({
           left: ['1px', 'solid'],
           right: ['1px', 'solid'],
           top: ['1px', 'solid'],
           radius: '12px',
         });
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+        for (const part of ['header', 'body']) {
+          const inner = await boxOf(page, `.mndw-overlay-dialog__${part}`);
+
+          expect(inner.left, `the ${part} starts at the window's edge`).toBeCloseTo(0, 0);
+          expect(inner.right, `the ${part} ends at the window's edge`).toBeCloseTo(width, 0);
+        }
+
+        expect((await boxOf(page, '.mndw-overlay-dialog__close')).right).toBeLessThanOrEqual(width);
+
+        // Neither the page nor the layer of the window may be scrolled sideways by what lies outside the window.
+        const overflow = await page.evaluate(() => {
+          const layer = document.querySelector('.mndw-overlay-layer');
+
+          return {
+            page: document.documentElement.scrollWidth - window.innerWidth,
+            layer: (layer?.scrollWidth ?? 0) - (layer?.clientWidth ?? 0),
+          };
+        });
+
+        expect(overflow).toEqual({page: 0, layer: 0});
       });
     }
   });

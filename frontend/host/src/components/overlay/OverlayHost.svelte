@@ -265,5 +265,7 @@ $effect(() => {
   align-items: stretch;
   justify-content: flex-end;
   padding: 0;
+  /* The sheet is 1 px wider than the screen at each side; what is outside must not make the layer wider. */
+  overflow-x: clip;
 }
 </style>

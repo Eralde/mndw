@@ -36,7 +36,7 @@ A part with nothing in it is left out.
 - The window of an extender on the MWS page says through which node it is connected and how: the speed, the duplex mode
   and the port of a cable, or the band, speed, standard and signal of Wi-Fi.
 - The buttons in the header of a page have borders and stand further apart, so on a phone it is clear where to press.
-- On a phone, windows and lists at the bottom of the screen show their side borders.
+- On a phone, the line at the top of a window or a list at the bottom of the screen no longer fades out at its corners.
 - The chevron of a drop-down list points up while the list is open.
 - On a phone, the rows of a drop-down list stand as far from the right edge as from the left one.
 - In Settings, the palette is folded into one row and opens with a click. It opens by itself when the palette cannot be

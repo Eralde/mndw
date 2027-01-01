@@ -33,7 +33,7 @@
       <li>
         <button class="entry" type="button" [attr.aria-label]="card.label" (click)="activateNode(card.id)">
           <span class="entry-head">
-            <span class="entry-dot" [class.online]="card.online"></span>
+            <span class="status-dot" [class.online]="card.online"></span>
             <span class="entry-title">{{ card.name }}</span>
             @if (card.count !== null) {
               <span class="entry-side">{{ card.count }}</span>

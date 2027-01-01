@@ -40,7 +40,7 @@
           >
             <span>{{ node.name }}</span>
             @if (!node.isOnline) {
-              <span class="client-limit-chip mndw-badge mndw-badge--danger">{{ t('client-limits.node-offline') }}</span>
+              <span class="client-limit-chip mndw-badge">{{ t('client-limits.node-offline') }}</span>
             }
             @if (nodeConnectedNow(node)) {
               <span class="client-limit-chip mndw-badge mndw-badge--success" data-chip="current">{{ t('client-limits.node-current') }}</span>

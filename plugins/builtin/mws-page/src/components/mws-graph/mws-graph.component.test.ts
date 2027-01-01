@@ -459,29 +459,8 @@ describe('MwsGraphComponent', () => {
     expect(element.querySelector('g.node[data-node-id="offline-node"] text.status-line')?.getAttribute('fill'))
       .toBeNull();
 
-    const offlineStart = graphSvgStyles.indexOf('&.offline {');
-    const offlineEnd = graphSvgStyles.indexOf('&.on-path', offlineStart);
-    const offlineStyles = graphSvgStyles.slice(offlineStart, offlineEnd);
-
-    expect(offlineStyles).toContain(
-      '--mws-offline-color: color-mix(in srgb, var(--mndw-danger) 55%, var(--mndw-border));',
-    );
-    expect(offlineStyles).toMatch(/rect\.node-body\s*\{[^}]*stroke:\s*var\(--mws-offline-color\);/s);
-    expect(offlineStyles).toMatch(/text\.status-line\s*\{[^}]*fill:\s*var\(--mws-offline-color\);/s);
     expect(graphSvgStyles).toMatch(
       /&\.controller rect\.node-body\s*\{[^}]*stroke-width:\s*3;/s,
-    );
-    expect(graphSvgStyles).toMatch(
-      /&\.offline\.on-path rect\.node-body\s*\{[^}]*filter:\s*drop-shadow\(0 0 4px var\(--mws-offline-color\)\);[^}]*stroke:\s*var\(--mws-offline-color\);/s,
-    );
-    expect(graphSvgStyles).toMatch(
-      /&\.offline\.selected rect\.selection-ring\s*\{[^}]*stroke:\s*var\(--mws-offline-color\);/s,
-    );
-    expect(graphSvgStyles).toMatch(
-      /&\.offline\.selected rect\.node-body\s*\{[^}]*filter:\s*drop-shadow\(0 0 6px var\(--mws-offline-color\)\);/s,
-    );
-    expect(graphSvgStyles).toMatch(
-      /&?\.offline\s+text\.name,\s*&?\.offline\s+text\.model\s*\{[^}]*fill:\s*var\(--mndw-text-subtle\);/s,
     );
   });
 

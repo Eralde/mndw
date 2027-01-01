@@ -69,6 +69,8 @@ A part with nothing in it is left out.
   rows. The log keeps following new lines when you open the filters or the connection is lost.
 - On a phone the System Log scrolls under your finger right after it opens. Before, the pull moved the whole page, and a
   new line could take the log back to its end while you were dragging it.
+- An extender that is offline is gray everywhere on the page of the Wi-Fi system, and its frame on the map is dashed.
+  The frame was red there and looked like the one of a node with high load.
 - On a phone, the map of the Wi-Fi system is a column with text of normal size: the controller first, and each extender
   under the node it is connected through. A swipe moves it up and down, and the button with the target goes back to the
   controller. **Rearrange** is on a wide map only; what you arranged there is kept.

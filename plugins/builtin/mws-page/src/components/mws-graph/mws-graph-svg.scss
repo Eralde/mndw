@@ -109,22 +109,23 @@
       stroke-width: 3;
     }
 
+    // A node that is offline is gray, like its dot in the lists: a dashed frame and paler text tell it from a node that
+    // is online, and red stays with high load. The grays are colors, not opacity, so the marks in the node's corner keep
+    // their own colors. On the node fill the frame stays above 3:1 and the text above 4.5:1, light and dark. A browser
+    // without color-mix drops the second line and keeps the first.
     &.offline {
-      // Owner chose a muted offline color for border and text (2026-11-07); the text stays above 3:1.
-      --mws-offline-color: color-mix(in srgb, var(--mndw-danger) 55%, var(--mndw-border));
-
       rect.node-body {
-        stroke: var(--mws-offline-color);
+        stroke: var(--mndw-text-subtle);
+        stroke: color-mix(in srgb, var(--mndw-text-subtle) 60%, var(--mndw-bg));
+        stroke-dasharray: 6 4;
       }
 
+      text.name,
+      text.model,
       text.status-line {
-        fill: var(--mws-offline-color);
+        fill: var(--mndw-text-subtle);
+        fill: color-mix(in srgb, var(--mndw-text-subtle) 72%, var(--mndw-surface-raised));
       }
-    }
-
-    &.offline text.name,
-    &.offline text.model {
-      fill: var(--mndw-text-subtle);
     }
 
     &.on-path rect.node-body {
@@ -133,21 +134,8 @@
       stroke-width: 3;
     }
 
-    &.offline.on-path rect.node-body {
-      filter: drop-shadow(0 0 4px var(--mws-offline-color));
-      stroke: var(--mws-offline-color);
-    }
-
-    &.offline.selected rect.selection-ring {
-      stroke: var(--mws-offline-color);
-    }
-
     &.selected rect.node-body {
       filter: drop-shadow(0 0 6px var(--mndw-accent));
-    }
-
-    &.offline.selected rect.node-body {
-      filter: drop-shadow(0 0 6px var(--mws-offline-color));
     }
 
     &.load-high rect.node-body {

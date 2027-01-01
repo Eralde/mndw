@@ -76,19 +76,11 @@
   align-items: baseline;
 }
 
-// The dot only repeats what the words say ("Offline" on the second line, "Online" for a screen reader).
-.entry-dot {
-  flex: 0 0 auto;
+// The dot only repeats what the words say ("Offline" on the second line, "Online" for a screen reader). It is the
+// `.status-dot` of the table; the card only sets it on the first line.
+.entry-head .status-dot {
   align-self: flex-start;
-  width: 0.5rem;
-  height: 0.5rem;
   margin-top: 0.375rem;
-  border-radius: 50%;
-  background: var(--mndw-text-subtle);
-
-  &.online {
-    background: var(--mndw-success);
-  }
 }
 
 .entry-title {

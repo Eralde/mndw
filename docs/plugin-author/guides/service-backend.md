@@ -432,17 +432,10 @@ The socket speaks HTTP/1.1 and is for this plugin only. The calls:
 | `GET /v1/series/{series}/events` | Query `from`, `to`, `keys`, `types` and `limit`. |
 | `GET /v1/status` | Whether the plugin may write now, the space it uses and what the store dropped. |
 
-A failed call answers with a status of 300 or more and the body `{"error": {"code": "…", "message": "…"}}`. A hosted
-backend gets the same failures under the codes of the [History guide](/guides/history#errors); a service gets the
-daemon's own codes:
-
-| Code of the daemon | Same as | What to do |
-| --- | --- | --- |
-| `BAD_REQUEST` | `bad_request` | Fix the code. Do not retry. |
-| `HISTORY_DISABLED` | `not_permitted` | Background telemetry is off, or an older history of this plugin is being deleted. Write nothing, try again later, log it once. |
-| `HISTORY_UNAVAILABLE`, `TOO_MANY_REQUESTS` | `busy` | Try again later. |
-| `BODY_TOO_LARGE`, `HISTORY_FULL`, `HISTORY_RANGE_TOO_LARGE` | `limit` | Send or ask for less. |
-| `INTERNAL` | `internal` | Try again later. |
+A failed call answers with a status of 300 or more and the body `{"error": {"code": "…", "message": "…"}}`. The codes
+are those of the [History guide](/guides/history#errors). For `limit`, the status says which limit it is: 507, the
+history is full, so wait; 413, the request is too big, so send less; 400, the range of a read is too large, so ask for
+less.
 
 This program is the connection monitor of the guide as a service. It makes one pass: it writes a sample, a lost probe
 and an event, then reads the last hour. A real service does the same from a ticker, once a minute. Build the client
@@ -469,8 +462,7 @@ import (
 )
 
 // historyError is a failure that the daemon reported. Code is the code of the daemon, so a caller can branch on it:
-// HISTORY_DISABLED, BAD_REQUEST, TOO_MANY_REQUESTS, BODY_TOO_LARGE, HISTORY_FULL, HISTORY_RANGE_TOO_LARGE,
-// HISTORY_UNAVAILABLE or INTERNAL.
+// bad_request, not_permitted, busy, limit or internal.
 type historyError struct {
 	Code    string
 	Message string
@@ -636,7 +628,7 @@ func main() {
 
 	down, err := client.minutesDown(time.Now())
 	if err != nil {
-		// With Background telemetry off every call fails with HISTORY_DISABLED. That is not a reason to stop.
+		// With Background telemetry off every call fails with not_permitted. That is not a reason to stop.
 		log.Print(err)
 
 		return

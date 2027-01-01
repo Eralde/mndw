@@ -902,13 +902,18 @@ describe('GeneralSettings remembered client connections', () => {
     });
   }
 
-  it('says under the switch that it also remembers how clients connect, and offers the button', async () => {
+  it('is a group with its own h3 in the block: what is remembered, for how long, and the button', async () => {
     await renderWith(enabledCapability);
 
     const section = target.querySelector<HTMLElement>('#mndw-background-router-access');
+    const group = forgetButton()?.closest('.client-links');
 
-    expect(section?.textContent).toContain('Also remembers how clients connect (cable or Wi-Fi)');
-    expect(forgetButton()).toBeDefined();
+    expect(section?.querySelector('h2')?.textContent).toBe('Background device access');
+    expect(group?.querySelector('h3')?.textContent).toBe('Remembered client connections');
+    expect(group?.querySelector('p')?.textContent).toBe(
+      'While background access is on, mndw remembers for 90 days how clients connect: by cable or Wi-Fi.',
+    );
+    expect(section?.querySelector('.persistent-rci-hint')?.textContent ?? '').not.toContain('remembers');
   });
 
   it('offers them also while the features are off, and with a controller token', async () => {
@@ -944,54 +949,55 @@ describe('GeneralSettings remembered client connections', () => {
     expect([...found].sort((left, right) => left - right)).toEqual(found);
   }
 
-  it('without a token: the switch, the hint, the sentence about the token, then the button', async () => {
-    await renderWith({...enabledCapability, controller: {support: 'supported', auth: 'none', enabled: true}});
+  it('is the last part of the block in every state that has the switch', async () => {
+    const extender = {identity: 'cid-1', name: 'Kitchen', eligible: true, state: 'live' as const};
+    const states: Array<[string, PersistentRciCapability]> = [
+      ['access off', {...disabledCapability, controller: {support: 'supported', auth: 'token', enabled: false}}],
+      ['token needed', {...disabledCapability, controller: {support: 'needs-token', auth: 'token', enabled: false}}],
+      ['token set', {...enabledCapability, controller: {support: 'supported', auth: 'token', enabled: true},
+        extenders: [extender]}],
+      ['token rejected', {...enabledCapability, controller: {support: 'invalid', auth: 'token', enabled: true}}],
+      ['firmware without a token', {...enabledCapability, extenders: [extender]}],
+      ['no extenders to list', {...enabledCapability, device: {mode: 'other', active: 'ap', mwsComponent: 'present'}}],
+    ];
 
-    expectInOrder(
-      'Controller and extender access',
-      'Also remembers how clients connect',
-      'No controller token is needed on this firmware.',
-      'Forget remembered connections',
-      'Extenders (',
-    );
+    for (const [label, capability] of states) {
+      await renderWith(capability);
+
+      const section = target.querySelector<HTMLElement>('#mndw-background-router-access');
+      const group = forgetButton()?.closest('.client-links');
+
+      expect(group, label).toBeTruthy();
+      expect(section?.lastElementChild, label).toBe(group);
+
+      await unmount(component as ReturnType<typeof mount>);
+
+      component = undefined;
+
+      document.body.innerHTML = '';
+    }
   });
 
-  it('with a token: the hint under the switch and the button below the token field, its buttons and the extenders', async () => {
+  it('puts the token field, its buttons and the extenders before the group', async () => {
     await renderWith({...enabledCapability, controller: {support: 'supported', auth: 'token', enabled: true}});
 
     expectInOrder(
       'Configure background device access',
-      'Also remembers how clients connect',
       'Controller token',
       'Test',
       'Save',
       'Clear controller access',
-      'Forget remembered connections',
       'Extenders (',
+      'Remembered client connections',
+      'Forget remembered connections',
     );
-  });
-
-  it('with the features off there is no token field: the hint, then the button', async () => {
-    await renderWith({...disabledCapability, controller: {support: 'supported', auth: 'token', enabled: false}});
-
-    expect(sectionText()).not.toContain('Controller token');
-    expectInOrder('Also remembers how clients connect', 'Forget remembered connections', 'Extenders (');
-  });
-
-  it('keeps the button on its own row, away from the buttons of the token', async () => {
-    await renderWith({...enabledCapability, controller: {support: 'supported', auth: 'token', enabled: true}});
-
-    const forgetRow = forgetButton()?.parentElement;
-
-    expect(forgetRow?.classList.contains('client-links-forget')).toBe(true);
-    expect(forgetRow?.querySelectorAll('mndw-button')).toHaveLength(1);
   });
 
   it('offers nothing while the state of the features is unknown', async () => {
     await renderWith({...enabledCapability, controller: {support: 'unknown', auth: 'unknown', enabled: false}});
 
     expect(forgetButton()).toBeUndefined();
-    expect(target.textContent).not.toContain('remembers how clients connect');
+    expect(target.textContent).not.toContain('Remembered client connections');
   });
 
   it('asks first with the accepted text and deletes nothing when the person declines', async () => {
@@ -1141,7 +1147,10 @@ describe('GeneralSettings remembered client connections', () => {
     await setLocale('ru');
     await renderWith(enabledCapability);
 
-    expect(target.textContent).toContain('Также запоминает, как подключаются клиенты (по кабелю или Wi-Fi)');
+    expect(target.textContent).toContain('Запомненные подключения клиентов');
+    expect(target.textContent).toContain(
+      'Пока фоновый доступ включён, mndw запоминает на 90 дней, как подключаются клиенты: по кабелю или Wi-Fi.',
+    );
 
     const button = [...target.querySelectorAll<HTMLElement>('mndw-button')].find((candidate) =>
       candidate.textContent?.trim() === 'Забыть запомненные подключения'

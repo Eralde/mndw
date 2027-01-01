@@ -34,8 +34,8 @@ A part with nothing in it is left out.
 - The Clients card shows how an offline client was connected the last time: a pale cable or Wi-Fi icon, with a tooltip
   such as "Last time: Wi-Fi, node "Kitchen", 3 days ago". The window of the client shows the same line, so a phone has
   it too. This needs Background device access.
-- With Background device access on, mndw remembers for 90 days how each client was connected. Settings says so under
-  the switch, and **Forget remembered connections** below it deletes this memory.
+- With Background device access on, mndw remembers for 90 days how each client was connected. **Forget remembered
+  connections**, at the end of that block in Settings, deletes this memory.
 - You can select and copy the text next to a switch, a checkbox and a radio button. Selecting it does not change the
   setting.
 - The window of an extender on the MWS page says through which node it is connected and how: the speed, the duplex mode
@@ -346,7 +346,7 @@ A part with nothing in it is left out.
   `mndw_core_history_write_event`, `mndw_core_history_query`, `mndw_core_history_events` and
   `mndw_core_history_status`, or the matching `Plugin` methods. Nim backends call `history().writeSamples`,
   `writeEvent`, `query`, `events` and `status`, with `JsonNode` samples and decoded JSON read answers. Go and other
-  service backends use the socket in `MNDW_HISTORY_SOCKET`.
+  service backends use the socket in `MNDW_HISTORY_SOCKET`. The error codes are the same in all of them.
 - A successful blocking Lua host call now returns real `nil` values for its unused `code` and `message` results, so
   checking or encoding them does not crash the backend.
 - `svelte-check`, `vue-tsc` and the editor now know the `mndw-*` elements in Svelte and Vue templates and report a value

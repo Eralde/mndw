@@ -17,8 +17,7 @@ import (
 )
 
 // historyError is a failure that the daemon reported. Code is the code of the daemon, so a caller can branch on it:
-// HISTORY_DISABLED, BAD_REQUEST, TOO_MANY_REQUESTS, BODY_TOO_LARGE, HISTORY_FULL, HISTORY_RANGE_TOO_LARGE,
-// HISTORY_UNAVAILABLE or INTERNAL.
+// bad_request, not_permitted, busy, limit or internal.
 type historyError struct {
 	Code    string
 	Message string
@@ -184,7 +183,7 @@ func main() {
 
 	down, err := client.minutesDown(time.Now())
 	if err != nil {
-		// With Background telemetry off every call fails with HISTORY_DISABLED. That is not a reason to stop.
+		// With Background telemetry off every call fails with not_permitted. That is not a reason to stop.
 		log.Print(err)
 
 		return

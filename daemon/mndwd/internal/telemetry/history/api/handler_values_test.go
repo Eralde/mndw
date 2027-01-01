@@ -136,7 +136,7 @@ func TestANullFieldReadsBackAsAnEmptyBucketWhileTheOtherFieldKeepsItsValue(t *te
 func TestAnAnswerThatCannotBeEncodedIsA500NotAnEmptyOK(t *testing.T) {
 	response := httptest.NewRecorder()
 
-	writeJSONChecked(response, slog.New(slog.DiscardHandler), map[string]any{"value": math.NaN()})
+	writeJSONChecked(response, slog.New(slog.DiscardHandler), false, map[string]any{"value": math.NaN()})
 
 	if response.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want 500; body=%q", response.Code, response.Body.String())
@@ -181,7 +181,7 @@ func TestSeriesHaveALevelOfTheirOwnSoOneMayBeCalledStatus(t *testing.T) {
 }
 
 func TestARangeThatIsTooLargeHasACodeOfItsOwn(t *testing.T) {
-	_, _, browserMux, _ := newAPIHarness(t, true)
+	_, socketMux, browserMux, _ := newAPIHarness(t, true)
 	base := testOffsetMs + testBootMs
 
 	for _, test := range []struct {
@@ -198,6 +198,15 @@ func TestARangeThatIsTooLargeHasACodeOfItsOwn(t *testing.T) {
 
 			if response.Code != http.StatusBadRequest || historyErrorCode(t, response.Result()) != "HISTORY_RANGE_TOO_LARGE" {
 				t.Fatalf("answer = %d %s; want 400 HISTORY_RANGE_TOO_LARGE", response.Code, response.Body.String())
+			}
+
+			socketPath := strings.TrimPrefix(test.path, "/api/mndw/history/plug/series")
+			socketResponse := httptest.NewRecorder()
+
+			socketMux.ServeHTTP(socketResponse, httptest.NewRequest(http.MethodGet, "/v1/series"+socketPath, nil))
+
+			if socketResponse.Code != http.StatusBadRequest || historyErrorCode(t, socketResponse.Result()) != "limit" {
+				t.Fatalf("socket answer = %d %s; want 400 limit", socketResponse.Code, socketResponse.Body.String())
 			}
 		})
 	}

@@ -562,8 +562,9 @@ parts and add the answers up.
 
 An `AbortError` is not a `HistoryError`. It means that the page ended, or that your own `signal` was aborted. Ignore it.
 
-**In a backend**, a failed call has one of these codes. The names are those of the host calls (`not_permitted` in Lua
-and Nim, `MNDW_E_NOT_PERMITTED` in C). Branch on the code; the message is for people.
+**In a backend**, a failed call has one of these codes. The codes are the same in every kind of backend: `not_permitted`
+in Lua, in Nim and on the history socket of a service, `MNDW_E_NOT_PERMITTED` in C. Branch on the code; the message is
+for people.
 
 | Code | What happened | What the backend does |
 | --- | --- | --- |

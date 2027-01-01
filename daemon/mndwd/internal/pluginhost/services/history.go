@@ -292,7 +292,7 @@ func historyResponseError(ctx context.Context, response *http.Response) error {
 		return newError(CodeInternal, fmt.Sprintf("history socket returned HTTP %d", response.StatusCode))
 	}
 
-	code := historyServiceCode(response.StatusCode, answer.Error.Code)
+	code := historyServiceCode(answer.Error.Code)
 
 	return newError(code, answer.Error.Message)
 }
@@ -313,35 +313,14 @@ func validHistorySeriesID(value string) bool {
 	return true
 }
 
-func historyServiceCode(status int, code string) Code {
-	switch code {
-	case "BAD_REQUEST":
-		return CodeBadRequest
-	case "HISTORY_DISABLED":
-		return CodeNotPermitted
-	case "HISTORY_UNAVAILABLE", "BACKEND_UNAVAILABLE":
-		return CodeBusy
-	case "TOO_MANY_REQUESTS":
-		return CodeBusy
-	case "BODY_TOO_LARGE", "HISTORY_FULL", "STORAGE_FULL", "HISTORY_RANGE_TOO_LARGE":
-		return CodeLimit
-	case "NOT_FOUND":
-		return CodeNotFound
-	case "INTERNAL":
-		return CodeInternal
-	}
+// historyServiceCode preserves only known host words; an unknown socket code becomes internal.
+func historyServiceCode(code string) Code {
+	hostCode := Code(code)
 
-	switch status {
-	case http.StatusBadRequest:
-		return CodeBadRequest
-	case http.StatusNotFound:
-		return CodeNotFound
-	case http.StatusTooManyRequests:
-		return CodeBusy
-	case http.StatusRequestEntityTooLarge, http.StatusInsufficientStorage:
-		return CodeLimit
-	case http.StatusServiceUnavailable:
-		return CodeBusy
+	switch hostCode {
+	case CodeBadRequest, CodeUnsupported, CodeNotPermitted, CodeNotFound, CodePermission, CodeLimit,
+		CodeOutputLimit, CodeTimeout, CodeCanceled, CodeClosed, CodeBusy, CodeTargetUnreachable, CodeInternal:
+		return hostCode
 	default:
 		return CodeInternal
 	}

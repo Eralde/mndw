@@ -322,17 +322,11 @@ const run = (): void => {
     readFileSync(join(outputRoot, 'contracts/protocol/error-codes.json'), 'utf8'),
   ) as {errorCodes: Array<{code: string; userFacing: boolean}>};
 
-  for (const code of ['TOO_MANY_REQUESTS', 'HISTORY_DISABLED', 'HISTORY_UNAVAILABLE', 'HISTORY_FULL']) {
+  for (const code of ['TOO_MANY_REQUESTS', 'HISTORY_RANGE_TOO_LARGE']) {
     const errorCode = errorCodeContract.errorCodes.find((entry) => entry.code === code);
 
-    assert.equal(errorCode?.userFacing, false, `socket-only ${code} errors must not be user-facing`);
+    assert.equal(errorCode?.userFacing, false, `non-user-facing ${code} errors must not be user-facing`);
   }
-
-  assert.equal(
-    errorCodeContract.errorCodes.find((entry) => entry.code === 'HISTORY_RANGE_TOO_LARGE')?.userFacing,
-    false,
-    'a history range error is mapped by the SDK, so the host has no message for it',
-  );
 
   for (const {outputPath, sourcePath} of generatedPaths) {
     const expected = readFileSync(join(repoRoot, sourcePath));

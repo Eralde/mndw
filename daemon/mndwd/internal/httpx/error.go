@@ -79,12 +79,6 @@ const (
 	CodeBackendOutputTooLarge = "BACKEND_OUTPUT_TOO_LARGE"
 	// CodeBackendUnavailable reports that a backend is not available to serve requests.
 	CodeBackendUnavailable = "BACKEND_UNAVAILABLE"
-	// CodeHistoryDisabled reports that plugin history is disabled for writes.
-	CodeHistoryDisabled = "HISTORY_DISABLED"
-	// CodeHistoryUnavailable reports that the history store cannot serve a request.
-	CodeHistoryUnavailable = "HISTORY_UNAVAILABLE"
-	// CodeHistoryFull reports that the plugin history store cannot accept more data.
-	CodeHistoryFull = "HISTORY_FULL"
 	// CodeHistoryRangeTooLarge reports that a history query asks for more values than one answer holds.
 	CodeHistoryRangeTooLarge = "HISTORY_RANGE_TOO_LARGE"
 	// CodeBackendStarting reports that a backend has not finished starting.

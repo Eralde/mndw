@@ -193,105 +193,402 @@ func startDaemonHistory(t *testing.T) (*History, *historyapi.Service, *store.Sto
 	return client, service, dataStore
 }
 
-func TestHistoryMapsErrorsFromTheDaemonPluginHandler(t *testing.T) {
-	t.Run("validation is bad_request with the daemon message", func(t *testing.T) {
-		history, _, _ := startDaemonHistory(t)
-		err := history.WriteSamples(context.Background(), "wan", []byte(`[{"values":{"up":1,"rtt":2,"extra":3}}]`))
+func startHistoryWithoutStore(t *testing.T) (*History, *historyapi.Service) {
+	t.Helper()
 
-		if CodeOf(err) != CodeBadRequest || !strings.Contains(err.Error(), "does not match the declaration") {
-			t.Fatalf("daemon validation error = %v, want bad_request and daemon message", err)
-		}
-	})
+	directory, err := os.MkdirTemp("", "hnst")
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	t.Run("body too large is limit", func(t *testing.T) {
-		history, _, _ := startDaemonHistory(t)
-		payload := []byte(`[{"values":{"up":1,"rtt":2,"extra":"` + strings.Repeat("x", 256<<10) + `"}}]`)
-		err := history.WriteSamples(context.Background(), "wan", payload)
+	t.Cleanup(func() { _ = os.RemoveAll(directory) })
 
-		if CodeOf(err) != CodeLimit || !strings.Contains(err.Error(), "request body is too large") {
-			t.Fatalf("daemon body limit error = %v, want limit and daemon message", err)
-		}
-	})
+	service := historyapi.NewService(filepath.Join(directory, "sockets"), true, nil)
 
-	t.Run("rate limit is busy", func(t *testing.T) {
-		history, _, _ := startDaemonHistory(t)
-		payload := []byte(`[{"values":{"up":1,"rtt":2}}]`)
+	service.SetUnavailableReason("this computer cannot record history")
+	service.SetNow(func() time.Time { return time.UnixMilli(1_800_000_000_000) })
+	t.Cleanup(func() { _ = service.Close() })
 
-		for range 10 {
-			if err := history.WriteSamples(context.Background(), "wan", payload); err != nil {
-				t.Fatalf("write before request limit: %v", err)
+	series := []manifest.HistorySeries{
+		{ID: "wan", Kind: manifest.HistoryKindGauge, Step: "1m", Fields: []manifest.HistoryField{{Name: "up"}, {Name: "rtt"}}},
+		{ID: "outages", Kind: manifest.HistoryKindEvent, Types: []string{"down"}},
+	}
+
+	if err := service.ConfigurePlugin(context.Background(), "plugin", series, true); err != nil {
+		t.Fatal(err)
+	}
+
+	client := NewHistory(HistoryConfig{SocketPath: filepath.Join(directory, "sockets", "plugin", "history.sock")})
+
+	t.Cleanup(func() { _ = client.Close() })
+
+	return client, service
+}
+
+func assertHistorySocketCodeMatches(
+	t *testing.T,
+	history *History,
+	method, path, body string,
+	wantStatus int,
+	wantCode Code,
+	hostedErr error,
+) {
+	t.Helper()
+
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", history.config.SocketPath)
+	}}
+	client := &http.Client{Transport: transport, Timeout: time.Second}
+
+	defer transport.CloseIdleConnections()
+
+	request, err := http.NewRequest(method, "http://history"+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if method == http.MethodPost {
+		request.Header.Set("Content-Type", "application/json")
+	}
+
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatalf("request over history socket: %v", err)
+	}
+
+	var answer struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+
+	if err := json.NewDecoder(response.Body).Decode(&answer); err != nil {
+		_ = response.Body.Close()
+
+		t.Fatalf("decode history socket error: %v", err)
+	}
+
+	if err := response.Body.Close(); err != nil {
+		t.Errorf("close history socket response: %v", err)
+	}
+
+	if response.StatusCode != wantStatus {
+		t.Fatalf("socket status = %d, want %d", response.StatusCode, wantStatus)
+	}
+
+	if answer.Error.Code != string(wantCode) {
+		t.Fatalf("socket code = %q, want %q", answer.Error.Code, wantCode)
+	}
+
+	if hostCode := CodeOf(hostedErr); hostCode != wantCode {
+		t.Fatalf("socket code %q and hosted code %q differ: %v", answer.Error.Code, hostCode, hostedErr)
+	}
+}
+
+type historySocketParityState struct {
+	history   *History
+	service   *historyapi.Service
+	dataStore *store.Store
+}
+
+func startHistorySocketParity(t *testing.T) historySocketParityState {
+	t.Helper()
+
+	history, service, dataStore := startDaemonHistory(t)
+
+	return historySocketParityState{history: history, service: service, dataStore: dataStore}
+}
+
+func TestHistorySocketCodesMatchHostedBackendCodes(t *testing.T) {
+	samplePayload := `[{"values":{"up":1,"rtt":2}}]`
+	sampleRequest := `{"series":"wan","samples":` + samplePayload + `}`
+	invalidPayload := `[{"values":{"up":1,"rtt":2,"extra":3}}]`
+	oversizedPayload := `[{"values":{"up":1,"rtt":2,"extra":"` + strings.Repeat("x", 256<<10) + `"}}]`
+	items := strings.TrimSuffix(strings.Repeat(`{"values":{"up":1,"rtt":2}},`, 1025), ",")
+	countPayload := "[" + items + "]"
+	eventPayload := `{"type":"down"}`
+	rangeQuery := url.Values{"from": {"0"}, "to": {"60000"}, "step": {"1m"}, "fields": {"up"}}.Encode()
+	eventLimitQuery := url.Values{"from": {"0"}, "to": {"60000"}, "limit": {"1001"}}.Encode()
+
+	tests := []struct {
+		name         string
+		setup        func(*testing.T) historySocketParityState
+		hostedCall   func(*History) error
+		method       string
+		path         string
+		body         string
+		status       int
+		code         Code
+		message      string
+		verifyStatus func(*testing.T, *History)
+	}{
+		{
+			name: "validation",
+			hostedCall: func(history *History) error {
+				return history.WriteSamples(context.Background(), "wan", []byte(invalidPayload))
+			},
+			method: http.MethodPost, path: "/v1/samples", body: `{"series":"wan","samples":` + invalidPayload + `}`,
+			status: http.StatusBadRequest, code: CodeBadRequest, message: "does not match the declaration",
+		},
+		{
+			name: "malformed JSON",
+			hostedCall: func(history *History) error {
+				return history.WriteSamples(context.Background(), "wan", []byte("["))
+			},
+			method: http.MethodPost, path: "/v1/samples", body: `{"series":"wan","samples":[`,
+			status: http.StatusBadRequest, code: CodeBadRequest,
+		},
+		{
+			name: "body too large",
+			hostedCall: func(history *History) error {
+				return history.WriteSamples(context.Background(), "wan", []byte(oversizedPayload))
+			},
+			method: http.MethodPost, path: "/v1/samples", body: `{"series":"wan","samples":` + oversizedPayload + `}`,
+			status: http.StatusRequestEntityTooLarge, code: CodeLimit, message: "request body is too large",
+		},
+		{
+			name: "sample count limit",
+			hostedCall: func(history *History) error {
+				return history.WriteSamples(context.Background(), "wan", []byte(countPayload))
+			},
+			method: http.MethodPost, path: "/v1/samples", body: `{"series":"wan","samples":` + countPayload + `}`,
+			status: http.StatusRequestEntityTooLarge, code: CodeLimit,
+		},
+		{
+			name: "sample rate limit",
+			setup: func(t *testing.T) historySocketParityState {
+				state := startHistorySocketParity(t)
+
+				for range 10 {
+					if err := state.history.WriteSamples(context.Background(), "wan", []byte(samplePayload)); err != nil {
+						t.Fatalf("sample before rate limit: %v", err)
+					}
+				}
+
+				return state
+			},
+			hostedCall: func(history *History) error {
+				return history.WriteSamples(context.Background(), "wan", []byte(samplePayload))
+			},
+			method: http.MethodPost, path: "/v1/samples", body: sampleRequest,
+			status: http.StatusTooManyRequests, code: CodeBusy, message: "rate exceeded",
+		},
+		{
+			name: "event rate limit",
+			setup: func(t *testing.T) historySocketParityState {
+				state := startHistorySocketParity(t)
+				now := time.UnixMilli(1_800_000_000_000)
+
+				state.service.SetNow(func() time.Time {
+					now = now.Add(200 * time.Millisecond)
+
+					return now
+				})
+
+				for range 60 {
+					if err := state.history.WriteEvent(context.Background(), "outages", []byte(eventPayload)); err != nil {
+						t.Fatalf("event before rate limit: %v", err)
+					}
+				}
+
+				return state
+			},
+			hostedCall: func(history *History) error {
+				return history.WriteEvent(context.Background(), "outages", []byte(eventPayload))
+			},
+			method: http.MethodPost, path: "/v1/events", body: `{"series":"outages","type":"down"}`,
+			status: http.StatusTooManyRequests, code: CodeBusy,
+		},
+		{
+			name: "closed store",
+			setup: func(t *testing.T) historySocketParityState {
+				state := startHistorySocketParity(t)
+
+				if err := state.dataStore.Close(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+
+				return state
+			},
+			hostedCall: func(history *History) error {
+				_, err := history.Status(context.Background())
+
+				return err
+			},
+			method: http.MethodGet, path: "/v1/status", status: http.StatusServiceUnavailable,
+			code: CodeBusy, message: "history is unavailable",
+		},
+		{
+			name: "store unavailable at startup",
+			setup: func(t *testing.T) historySocketParityState {
+				history, service := startHistoryWithoutStore(t)
+
+				return historySocketParityState{history: history, service: service}
+			},
+			hostedCall: func(history *History) error {
+				_, err := history.Status(context.Background())
+
+				return err
+			},
+			method: http.MethodGet, path: "/v1/status", status: http.StatusServiceUnavailable,
+			code: CodeBusy, message: "cannot record history",
+		},
+		{
+			name: "store full",
+			setup: func(t *testing.T) historySocketParityState {
+				state := startHistorySocketParity(t)
+
+				if err := state.service.SetStore(context.Background(), errorHistoryDataStore{DataStore: state.dataStore, sampleErr: store.ErrFull}); err != nil {
+					t.Fatal(err)
+				}
+
+				return state
+			},
+			hostedCall: func(history *History) error {
+				return history.WriteSamples(context.Background(), "wan", []byte(samplePayload))
+			},
+			method: http.MethodPost, path: "/v1/samples", body: sampleRequest,
+			status: http.StatusInsufficientStorage, code: CodeLimit, message: "history storage is full",
+		},
+		{
+			name: "telemetry off",
+			setup: func(t *testing.T) historySocketParityState {
+				state := startHistorySocketParity(t)
+
+				if err := state.service.SetBackgroundEnabled(false); err != nil {
+					t.Fatalf("disable history: %v", err)
+				}
+
+				return state
+			},
+			hostedCall: func(history *History) error {
+				return history.WriteSamples(context.Background(), "wan", []byte(samplePayload))
+			},
+			method: http.MethodPost, path: "/v1/samples", body: sampleRequest,
+			status: http.StatusServiceUnavailable, code: CodeNotPermitted, message: "history is disabled",
+			verifyStatus: func(t *testing.T, history *History) {
+				answer, err := history.Status(context.Background())
+				if err != nil || !strings.Contains(string(answer), `"enabled":false`) {
+					t.Fatalf("status with telemetry off = %s, %v; want enabled false", answer, err)
+				}
+			},
+		},
+		{
+			name: "pending deletion",
+			setup: func(t *testing.T) historySocketParityState {
+				directory, err := os.MkdirTemp("", "hdel")
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				t.Cleanup(func() { _ = os.RemoveAll(directory) })
+
+				pendingPath := filepath.Join(directory, "pending.json")
+
+				if err := os.WriteFile(pendingPath, []byte(`["plugin"]`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+
+				service := historyapi.NewService(filepath.Join(directory, "sockets"), true, nil)
+
+				t.Cleanup(func() { _ = service.Close() })
+
+				if err := service.SetPendingDeletesFile(pendingPath); err != nil {
+					t.Fatal(err)
+				}
+
+				series := []manifest.HistorySeries{
+					{ID: "wan", Kind: manifest.HistoryKindGauge, Step: "1m", Fields: []manifest.HistoryField{{Name: "up"}, {Name: "rtt"}}},
+					{ID: "outages", Kind: manifest.HistoryKindEvent, Types: []string{"down"}},
+				}
+
+				if err := service.ConfigurePlugin(context.Background(), "plugin", series, true); err != nil {
+					t.Fatal(err)
+				}
+
+				history := NewHistory(HistoryConfig{SocketPath: filepath.Join(directory, "sockets", "plugin", "history.sock")})
+
+				t.Cleanup(func() { _ = history.Close() })
+
+				return historySocketParityState{history: history, service: service}
+			},
+			hostedCall: func(history *History) error {
+				return history.WriteSamples(context.Background(), "wan", []byte(samplePayload))
+			},
+			method: http.MethodPost, path: "/v1/samples", body: sampleRequest,
+			status: http.StatusServiceUnavailable, code: CodeNotPermitted,
+		},
+		{
+			name: "range too large",
+			setup: func(t *testing.T) historySocketParityState {
+				state := startHistorySocketParity(t)
+
+				if err := state.service.SetStore(context.Background(), errorHistoryDataStore{DataStore: state.dataStore, queryErr: store.ErrRangeTooLarge}); err != nil {
+					t.Fatal(err)
+				}
+
+				return state
+			},
+			hostedCall: func(history *History) error {
+				_, err := history.Query(context.Background(), "wan", []byte(rangeQuery))
+
+				return err
+			},
+			method: http.MethodGet, path: "/v1/series/wan?" + rangeQuery,
+			status: http.StatusBadRequest, code: CodeLimit, message: "history query range is too large",
+		},
+		{
+			name: "event limit",
+			hostedCall: func(history *History) error {
+				_, err := history.Events(context.Background(), "outages", []byte(eventLimitQuery))
+
+				return err
+			},
+			method: http.MethodGet, path: "/v1/series/outages/events?" + eventLimitQuery,
+			status: http.StatusBadRequest, code: CodeBadRequest, message: "limit must be from 1 to 1000",
+		},
+		{
+			name: "other store failure",
+			setup: func(t *testing.T) historySocketParityState {
+				state := startHistorySocketParity(t)
+
+				if err := state.service.SetStore(context.Background(), errorHistoryDataStore{DataStore: state.dataStore, sampleErr: fmt.Errorf("store failed")}); err != nil {
+					t.Fatal(err)
+				}
+
+				return state
+			},
+			hostedCall: func(history *History) error {
+				return history.WriteSamples(context.Background(), "wan", []byte(samplePayload))
+			},
+			method: http.MethodPost, path: "/v1/samples", body: sampleRequest,
+			status: http.StatusInternalServerError, code: CodeInternal,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			setup := test.setup
+
+			if setup == nil {
+				setup = startHistorySocketParity
 			}
-		}
 
-		err := history.WriteSamples(context.Background(), "wan", payload)
-		if CodeOf(err) != CodeBusy || !strings.Contains(err.Error(), "rate exceeded") {
-			t.Fatalf("daemon rate limit error = %v, want busy and daemon message", err)
-		}
-	})
+			state := setup(t)
+			hostedErr := test.hostedCall(state.history)
 
-	t.Run("closed store is busy", func(t *testing.T) {
-		history, _, dataStore := startDaemonHistory(t)
+			if test.message != "" && (hostedErr == nil || !strings.Contains(hostedErr.Error(), test.message)) {
+				t.Fatalf("hosted error = %v, want message containing %q", hostedErr, test.message)
+			}
 
-		if err := dataStore.Close(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+			assertHistorySocketCodeMatches(t, state.history, test.method, test.path, test.body,
+				test.status, test.code, hostedErr)
 
-		_, err := history.Status(context.Background())
-		if CodeOf(err) != CodeBusy || !strings.Contains(err.Error(), "history is unavailable") {
-			t.Fatalf("daemon unavailable error = %v, want busy and daemon message", err)
-		}
-	})
-
-	t.Run("store full is limit", func(t *testing.T) {
-		history, service, dataStore := startDaemonHistory(t)
-		if err := service.SetStore(context.Background(), errorHistoryDataStore{DataStore: dataStore, sampleErr: store.ErrFull}); err != nil {
-			t.Fatal(err)
-		}
-
-		err := history.WriteSamples(context.Background(), "wan", []byte(`[{"values":{"up":1,"rtt":2}}]`))
-		if CodeOf(err) != CodeLimit || !strings.Contains(err.Error(), "history storage is full") {
-			t.Fatalf("store full error = %v, want limit and daemon message", err)
-		}
-	})
-
-	t.Run("telemetry off is not permitted", func(t *testing.T) {
-		history, service, _ := startDaemonHistory(t)
-		if err := service.SetBackgroundEnabled(false); err != nil {
-			t.Fatalf("disable history: %v", err)
-		}
-
-		err := history.WriteSamples(context.Background(), "wan", []byte(`[{"values":{"up":1,"rtt":2}}]`))
-		if CodeOf(err) != CodeNotPermitted || !strings.Contains(err.Error(), "history is disabled") {
-			t.Fatalf("telemetry-off error = %v, want not_permitted and daemon message", err)
-		}
-
-		answer, statusErr := history.Status(context.Background())
-		if statusErr != nil || !strings.Contains(string(answer), `"enabled":false`) {
-			t.Fatalf("status with telemetry off = %s, %v; want enabled false", answer, statusErr)
-		}
-	})
-
-	t.Run("range too large is limit", func(t *testing.T) {
-		history, service, dataStore := startDaemonHistory(t)
-		if err := service.SetStore(context.Background(), errorHistoryDataStore{DataStore: dataStore, queryErr: store.ErrRangeTooLarge}); err != nil {
-			t.Fatal(err)
-		}
-
-		query := []byte(url.Values{"from": {"0"}, "to": {"60000"}, "step": {"1m"}, "fields": {"up"}}.Encode())
-		_, err := history.Query(context.Background(), "wan", query)
-		if CodeOf(err) != CodeLimit || !strings.Contains(err.Error(), "history query range is too large") {
-			t.Fatalf("range error = %v, want limit and daemon message", err)
-		}
-	})
-
-	t.Run("events limit is checked by the daemon", func(t *testing.T) {
-		history, _, _ := startDaemonHistory(t)
-		query := []byte(url.Values{"from": {"0"}, "to": {"60000"}, "limit": {"1001"}}.Encode())
-		_, err := history.Events(context.Background(), "outages", query)
-		if CodeOf(err) != CodeBadRequest || !strings.Contains(err.Error(), "limit must be from 1 to 1000") {
-			t.Fatalf("events limit error = %v, want bad_request and daemon message", err)
-		}
-	})
+			if test.verifyStatus != nil {
+				test.verifyStatus(t, state.history)
+			}
+		})
+	}
 }
 
 type errorHistoryDataStore struct {
@@ -358,6 +655,32 @@ func TestHistoryCapsOversizedAnswers(t *testing.T) {
 	}
 }
 
+func TestHistoryUnknownOrMissingSocketCodeUsesInternal(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		body string
+	}{
+		{name: "unknown code", body: `{"error":{"code":"unexpected","message":"unrecognized"}}`},
+		{name: "missing code", body: `{"error":{"message":"missing"}}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			path := startHistoryHTTP(t, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+				writer.WriteHeader(http.StatusBadRequest)
+
+				_, _ = io.WriteString(writer, test.body)
+			}))
+			history := NewHistory(HistoryConfig{SocketPath: path})
+
+			t.Cleanup(func() { _ = history.Close() })
+
+			_, err := history.Status(context.Background())
+			if CodeOf(err) != CodeInternal {
+				t.Fatalf("socket error = %v, want internal for an untrusted code", err)
+			}
+		})
+	}
+}
+
 func TestHistoryCallHasAConfigurableDeadline(t *testing.T) {
 	clientSide, serverSide := net.Pipe()
 
@@ -409,7 +732,9 @@ func TestHistoryPartialResponseReadErrorsUseRequestContext(t *testing.T) {
 			path := startHistoryHTTP(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 				writer.Header().Set("Content-Length", "100")
 				writer.WriteHeader(test.status)
+
 				_, _ = io.WriteString(writer, `{"partial":`)
+
 				writer.(http.Flusher).Flush()
 				close(started)
 				<-request.Context().Done()
@@ -421,11 +746,15 @@ func TestHistoryPartialResponseReadErrorsUseRequestContext(t *testing.T) {
 			}
 
 			history := NewHistory(HistoryConfig{SocketPath: path, Timeout: timeout})
+
 			t.Cleanup(func() { _ = history.Close() })
+
 			ctx, cancel := context.WithCancel(context.Background())
+
 			defer cancel()
 
 			result := make(chan error, 1)
+
 			go func() {
 				_, err := history.Status(ctx)
 				result <- err
@@ -457,6 +786,7 @@ func TestHistoryRejectsInvalidSeriesAndRawQuerySpaceBeforeDial(t *testing.T) {
 	var dialCalls atomic.Int32
 	history := NewHistory(HistoryConfig{Dial: func(context.Context) (net.Conn, error) {
 		dialCalls.Add(1)
+
 		return nil, fmt.Errorf("unexpected dial")
 	}})
 	tests := []struct {

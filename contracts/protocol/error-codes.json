@@ -132,21 +132,6 @@
       "userFacing": true
     },
     {
-      "code": "HISTORY_DISABLED",
-      "description": "reports that plugin history is disabled for writes.",
-      "userFacing": false
-    },
-    {
-      "code": "HISTORY_UNAVAILABLE",
-      "description": "reports that the history store cannot serve a request.",
-      "userFacing": false
-    },
-    {
-      "code": "HISTORY_FULL",
-      "description": "reports that the plugin history store cannot accept more data.",
-      "userFacing": false
-    },
-    {
       "code": "HISTORY_RANGE_TOO_LARGE",
       "description": "reports that a history query asks for more values than one answer holds.",
       "userFacing": false

@@ -31,6 +31,14 @@ const (
 	step1d               = int64(24 * 60 * 60 * 1000)
 )
 
+const (
+	historyCodeBadRequest   = "bad_request"
+	historyCodeNotPermitted = "not_permitted"
+	historyCodeBusy         = "busy"
+	historyCodeLimit        = "limit"
+	historyCodeInternal     = "internal"
+)
+
 // queryErrorCode is the error code of a query that could not be turned into an answer.
 func queryErrorCode(err error) string {
 	if errors.Is(err, errRangeTooLarge) {
@@ -88,13 +96,13 @@ func NewBrowserHandler(service *Service, logger *slog.Logger, route browserRoute
 		pluginID := request.PathValue("plugin")
 
 		if !validID(pluginID) {
-			writeError(writer, logger, http.StatusBadRequest, httpx.CodeBadRequest, "invalid plugin ID")
+			writeHistoryError(writer, logger, true, http.StatusBadRequest, httpx.CodeBadRequest, "invalid plugin ID")
 
 			return
 		}
 
 		if !service.HasPlugin(pluginID) {
-			writeError(writer, logger, http.StatusNotFound, httpx.CodeNotFound, "")
+			writeHistoryError(writer, logger, true, http.StatusNotFound, httpx.CodeNotFound, "")
 
 			return
 		}
@@ -137,24 +145,24 @@ func (h *Handler) postSamples(writer http.ResponseWriter, request *http.Request)
 
 	var body sampleRequest
 
-	if !decodeBody(writer, request, &body, h.logger) {
+	if !decodeBody(writer, request, &body, h) {
 		return
 	}
 
 	if len(body.Samples) == 0 {
-		writeError(writer, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, "sample request must contain at least one sample")
+		h.writeError(writer, http.StatusBadRequest, httpx.CodeBadRequest, "sample request must contain at least one sample")
 
 		return
 	}
 
 	if len(body.Samples) > maxSamples {
-		writeError(writer, h.logger, http.StatusRequestEntityTooLarge, httpx.CodeBodyTooLarge, "sample request is outside the size limit")
+		h.writeError(writer, http.StatusRequestEntityTooLarge, httpx.CodeBodyTooLarge, "sample request is outside the size limit")
 
 		return
 	}
 
 	if !h.validateSeries(body.Series, false) {
-		writeError(writer, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, "series is not declared")
+		h.writeError(writer, http.StatusBadRequest, httpx.CodeBadRequest, "series is not declared")
 
 		return
 	}
@@ -164,7 +172,7 @@ func (h *Handler) postSamples(writer http.ResponseWriter, request *http.Request)
 
 	for _, sample := range body.Samples {
 		if sample.Key != "" && !historyKeyPattern.MatchString(sample.Key) {
-			writeError(writer, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, "key is invalid")
+			h.writeError(writer, http.StatusBadRequest, httpx.CodeBadRequest, "key is invalid")
 
 			return
 		}
@@ -177,7 +185,7 @@ func (h *Handler) postSamples(writer http.ResponseWriter, request *http.Request)
 				value, ok := new(big.Rat).SetString(string(rawValue))
 
 				if !ok || !value.IsInt() || value.Sign() < 0 || value.Cmp(maximum) > 0 {
-					writeError(writer, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, "")
+					h.writeError(writer, http.StatusBadRequest, httpx.CodeBadRequest, "")
 
 					return
 				}
@@ -203,14 +211,14 @@ func (h *Handler) postSamples(writer http.ResponseWriter, request *http.Request)
 
 			value, err := strconv.ParseFloat(string(rawValue), 64)
 			if err != nil {
-				writeError(writer, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, "")
+				h.writeError(writer, http.StatusBadRequest, httpx.CodeBadRequest, "")
 
 				return
 			}
 
 			// The store keeps gauge values as 32 bit floats: a larger one would turn into infinity there.
 			if math.Abs(value) > math.MaxFloat32 {
-				writeError(writer, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, "gauge value does not fit a 32 bit float")
+				h.writeError(writer, http.StatusBadRequest, httpx.CodeBadRequest, "gauge value does not fit a 32 bit float")
 
 				return
 			}
@@ -220,7 +228,7 @@ func (h *Handler) postSamples(writer http.ResponseWriter, request *http.Request)
 		}
 
 		if withValue == 0 && len(sample.Values) > 0 {
-			writeError(writer, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, "a sample needs a value for at least one field")
+			h.writeError(writer, http.StatusBadRequest, httpx.CodeBadRequest, "a sample needs a value for at least one field")
 
 			return
 		}
@@ -259,12 +267,12 @@ func (h *Handler) postEvent(writer http.ResponseWriter, request *http.Request) {
 
 	var body eventRequest
 
-	if !decodeBody(writer, request, &body, h.logger) {
+	if !decodeBody(writer, request, &body, h) {
 		return
 	}
 
 	if !h.validateSeries(body.Series, true) {
-		writeError(writer, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, "event series is not declared")
+		h.writeError(writer, http.StatusBadRequest, httpx.CodeBadRequest, "event series is not declared")
 
 		return
 	}
@@ -273,7 +281,7 @@ func (h *Handler) postEvent(writer http.ResponseWriter, request *http.Request) {
 
 	if !slices.Contains(series.Types, body.Type) || body.AgoMs < 0 || body.AgoMs > 600_000 ||
 		(body.Key != "" && !historyKeyPattern.MatchString(body.Key)) || !h.service.HasActiveSeries(h.pluginID, body.Series) {
-		writeError(writer, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, "event does not match its declaration")
+		h.writeError(writer, http.StatusBadRequest, httpx.CodeBadRequest, "event does not match its declaration")
 
 		return
 	}
@@ -325,7 +333,7 @@ func (h *Handler) getStatus(writer http.ResponseWriter, request *http.Request) {
 	}
 
 	writer.Header().Set("Cache-Control", "no-store")
-	writeJSONChecked(writer, h.logger, statusResponse{
+	writeJSONChecked(writer, h.logger, h.browserRead, statusResponse{
 		Enabled:  h.service.CanWrite(h.pluginID),
 		Anchored: status.Anchored,
 		MainArea: mainAreaStatus{UsedBytes: status.UsedBytes, LimitBytes: status.LimitBytes},
@@ -343,7 +351,7 @@ func (h *Handler) getQuery(writer http.ResponseWriter, request *http.Request, se
 	}
 
 	if !validID(seriesID) {
-		writeError(writer, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, "invalid series ID")
+		h.writeError(writer, http.StatusBadRequest, httpx.CodeBadRequest, "invalid series ID")
 
 		return
 	}
@@ -351,14 +359,14 @@ func (h *Handler) getQuery(writer http.ResponseWriter, request *http.Request, se
 	series, declared := h.service.FindSeries(h.pluginID, seriesID)
 
 	if !declared {
-		writeError(writer, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, "series is not declared")
+		h.writeError(writer, http.StatusBadRequest, httpx.CodeBadRequest, "series is not declared")
 
 		return
 	}
 
 	values, err := url.ParseQuery(request.URL.RawQuery)
 	if err != nil {
-		writeError(writer, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, "malformed query string")
+		h.writeError(writer, http.StatusBadRequest, httpx.CodeBadRequest, "malformed query string")
 
 		return
 	}
@@ -366,7 +374,7 @@ func (h *Handler) getQuery(writer http.ResponseWriter, request *http.Request, se
 	options, fromMs, toMs, step, parseErr := parseQuery(values, series, events, h.service.nowMs())
 
 	if parseErr != nil {
-		writeError(writer, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, parseErr.Error())
+		h.writeError(writer, http.StatusBadRequest, httpx.CodeBadRequest, parseErr.Error())
 
 		return
 	}
@@ -396,7 +404,7 @@ func (h *Handler) getQuery(writer http.ResponseWriter, request *http.Request, se
 	writer.Header().Set("Cache-Control", "no-store")
 
 	if events {
-		writeJSONChecked(writer, h.logger, eventQueryResponse{
+		writeJSONChecked(writer, h.logger, h.browserRead, eventQueryResponse{
 			Series: seriesID, FromMs: fromMs, ToMs: toMs, Events: eventRecords(result.Events), Clock: clockResponse{Anchored: result.Anchored},
 		})
 
@@ -406,12 +414,12 @@ func (h *Handler) getQuery(writer http.ResponseWriter, request *http.Request, se
 	response, responseErr := formatQueryResponse(result, fromMs, toMs, step, options.Keys, series.Keyed)
 
 	if responseErr != nil {
-		writeError(writer, h.logger, http.StatusBadRequest, queryErrorCode(responseErr), responseErr.Error())
+		h.writeError(writer, http.StatusBadRequest, queryErrorCode(responseErr), responseErr.Error())
 
 		return
 	}
 
-	writeJSONChecked(writer, h.logger, response)
+	writeJSONChecked(writer, h.logger, h.browserRead, response)
 }
 
 func (h *Handler) validateSeries(seriesID string, event bool) bool {
@@ -499,7 +507,7 @@ type queryResponse struct {
 	Clock  clockResponse                          `json:"clock"`
 }
 
-func decodeBody(writer http.ResponseWriter, request *http.Request, target any, logger *slog.Logger) bool {
+func decodeBody(writer http.ResponseWriter, request *http.Request, target any, handler *Handler) bool {
 	request.Body = http.MaxBytesReader(writer, request.Body, maxRequestBytes)
 	decoder := json.NewDecoder(request.Body)
 
@@ -509,9 +517,9 @@ func decodeBody(writer http.ResponseWriter, request *http.Request, target any, l
 		var maxBytesErr *http.MaxBytesError
 
 		if errors.As(err, &maxBytesErr) {
-			writeError(writer, logger, http.StatusRequestEntityTooLarge, httpx.CodeBodyTooLarge, "request body is too large")
+			handler.writeError(writer, http.StatusRequestEntityTooLarge, httpx.CodeBodyTooLarge, "request body is too large")
 		} else {
-			writeError(writer, logger, http.StatusBadRequest, httpx.CodeBadRequest, "request body must be valid JSON")
+			handler.writeError(writer, http.StatusBadRequest, httpx.CodeBadRequest, "request body must be valid JSON")
 		}
 
 		return false
@@ -520,7 +528,7 @@ func decodeBody(writer http.ResponseWriter, request *http.Request, target any, l
 	var extra any
 
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		writeError(writer, logger, http.StatusBadRequest, httpx.CodeBadRequest, "request body must contain one JSON value")
+		handler.writeError(writer, http.StatusBadRequest, httpx.CodeBadRequest, "request body must contain one JSON value")
 
 		return false
 	}
@@ -765,13 +773,13 @@ func finiteOrNil(value float64) any {
 
 // writeJSONChecked encodes the answer before anything is sent, so a body that cannot be encoded is a 500 and never a
 // 200 with an empty body.
-func writeJSONChecked(writer http.ResponseWriter, logger *slog.Logger, body any) {
+func writeJSONChecked(writer http.ResponseWriter, logger *slog.Logger, browserRead bool, body any) {
 	encoded, err := json.Marshal(body)
 
 	if err != nil {
 		logger.Error("history answer could not be encoded", "error", err)
 
-		writeError(writer, logger, http.StatusInternalServerError, httpx.CodeInternal, "history answer could not be encoded")
+		writeHistoryError(writer, logger, browserRead, http.StatusInternalServerError, httpx.CodeInternal, "history answer could not be encoded")
 
 		return
 	}
@@ -891,51 +899,64 @@ func (h *Handler) writeNoStore(writer http.ResponseWriter) {
 }
 
 func writeUnavailableMessage(writer http.ResponseWriter, logger *slog.Logger, browserRead bool, message string) {
-	code := httpx.CodeHistoryUnavailable
-
-	if browserRead {
-		code = httpx.CodeBackendUnavailable
-	}
-
-	writeError(writer, logger, http.StatusServiceUnavailable, code, message)
+	writeHistoryError(writer, logger, browserRead, http.StatusServiceUnavailable, httpx.CodeBackendUnavailable, message)
 }
 
 func writeHistoryDisabled(writer http.ResponseWriter, logger *slog.Logger) {
-	writeError(writer, logger, http.StatusServiceUnavailable, httpx.CodeHistoryDisabled, "history is disabled")
+	writeHistoryError(writer, logger, false, http.StatusServiceUnavailable, historyCodeNotPermitted, "history is disabled")
 }
 
 func writeRateLimited(writer http.ResponseWriter, logger *slog.Logger) {
 	writer.Header().Set("Retry-After", "1")
-	writeError(writer, logger, http.StatusTooManyRequests, httpx.CodeTooManyRequests, "history request rate exceeded")
+	writeHistoryError(writer, logger, false, http.StatusTooManyRequests, httpx.CodeTooManyRequests, "history request rate exceeded")
 }
 
 func writeStoreError(writer http.ResponseWriter, logger *slog.Logger, err error, browserRead bool) {
 	switch {
 	case errors.Is(err, store.ErrUnknownSeries), errors.Is(err, store.ErrInvalidSample), errors.Is(err, store.ErrInvalidEvent), errors.Is(err, store.ErrInvalidRange):
-		writeError(writer, logger, http.StatusBadRequest, httpx.CodeBadRequest, "history request does not match the declaration")
+		writeHistoryError(writer, logger, browserRead, http.StatusBadRequest, httpx.CodeBadRequest, "history request does not match the declaration")
 	case errors.Is(err, store.ErrRangeTooLarge):
-		writeError(writer, logger, http.StatusBadRequest, httpx.CodeHistoryRangeTooLarge, "history query range is too large")
+		writeHistoryError(writer, logger, browserRead, http.StatusBadRequest, httpx.CodeHistoryRangeTooLarge, "history query range is too large")
 	case errors.Is(err, store.ErrFull):
-		code := httpx.CodeHistoryFull
-
-		if browserRead {
-			code = httpx.CodeStorageFull
-		}
-
-		writeError(writer, logger, http.StatusInsufficientStorage, code, "history storage is full")
+		writeHistoryError(writer, logger, browserRead, http.StatusInsufficientStorage, httpx.CodeStorageFull, "history storage is full")
 	case errors.Is(err, store.ErrUnavailable), errors.Is(err, store.ErrClosed):
 		writeUnavailable(writer, logger, browserRead)
 	default:
-		writeError(writer, logger, http.StatusInternalServerError, httpx.CodeInternal, "history request failed")
+		writeHistoryError(writer, logger, browserRead, http.StatusInternalServerError, httpx.CodeInternal, "history request failed")
 	}
 }
 
-func writeError(writer http.ResponseWriter, logger *slog.Logger, status int, code, message string) {
+func (h *Handler) writeError(writer http.ResponseWriter, status int, code, message string) {
+	writeHistoryError(writer, h.logger, h.browserRead, status, code, message)
+}
+
+func writeHistoryError(writer http.ResponseWriter, logger *slog.Logger, browserRead bool, status int, code, message string) {
 	if logger == nil {
 		logger = slog.Default()
 	}
 
-	httpx.WriteError(writer, logger, httpx.NewError(status, code, message))
+	httpx.WriteError(writer, logger, httpx.NewError(status, historyResponseCode(browserRead, code), message))
+}
+
+func historyResponseCode(browserRead bool, code string) string {
+	if browserRead {
+		return code
+	}
+
+	switch code {
+	case httpx.CodeBadRequest:
+		return historyCodeBadRequest
+	case httpx.CodeBackendUnavailable, httpx.CodeTooManyRequests:
+		return historyCodeBusy
+	case httpx.CodeBodyTooLarge, httpx.CodeHistoryRangeTooLarge, httpx.CodeStorageFull:
+		return historyCodeLimit
+	case httpx.CodeInternal:
+		return historyCodeInternal
+	case historyCodeBadRequest, historyCodeNotPermitted, historyCodeBusy, historyCodeLimit, historyCodeInternal:
+		return code
+	default:
+		return historyCodeInternal
+	}
 }
 
 func parseStepValue(value string) int64 {

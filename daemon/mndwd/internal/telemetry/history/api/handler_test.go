@@ -149,6 +149,10 @@ func TestHistoryWriteCapsReturn413And429(t *testing.T) {
 		t.Fatalf("sample cap status = %d, want 413", response.Code)
 	}
 
+	if got := historyErrorCode(t, response.Result()); got != "limit" {
+		t.Fatalf("sample cap code = %q, want limit", got)
+	}
+
 	_, mux, _, _ = newAPIHarness(t, true)
 
 	for index := 0; index < 11; index++ {
@@ -165,6 +169,10 @@ func TestHistoryWriteCapsReturn413And429(t *testing.T) {
 
 		if response.Code != want {
 			t.Fatalf("request %d status = %d, want %d", index+1, response.Code, want)
+		}
+
+		if index == 10 && historyErrorCode(t, response.Result()) != "busy" {
+			t.Fatalf("rate cap code = %q, want busy", historyErrorCode(t, response.Result()))
 		}
 	}
 }
@@ -185,6 +193,14 @@ func TestHistoryEventRateCapReturns429(t *testing.T) {
 	if response.Code != http.StatusTooManyRequests {
 		t.Fatalf("event cap status = %d, want 429", response.Code)
 	}
+
+	if got := historyErrorCode(t, response.Result()); got != "busy" {
+		t.Fatalf("event cap code = %q, want busy", got)
+	}
+
+	if got := response.Header().Get("Retry-After"); got != "1" {
+		t.Fatalf("event cap Retry-After = %q, want 1", got)
+	}
 }
 
 func TestHistoryDisabledReturns503(t *testing.T) {
@@ -199,8 +215,8 @@ func TestHistoryDisabledReturns503(t *testing.T) {
 		t.Fatalf("status = %d, want 503", response.StatusCode)
 	}
 
-	if got := historyErrorCode(t, response); got != "HISTORY_DISABLED" {
-		t.Fatalf("disabled socket error code = %q, want HISTORY_DISABLED", got)
+	if got := historyErrorCode(t, response); got != "not_permitted" {
+		t.Fatalf("disabled socket error code = %q, want not_permitted", got)
 	}
 }
 
@@ -231,8 +247,8 @@ func TestHistoryUnavailableUsesSocketSpecificCode(t *testing.T) {
 		t.Fatalf("status = %d, want 503", response.StatusCode)
 	}
 
-	if got := historyErrorCode(t, response); got != "HISTORY_UNAVAILABLE" {
-		t.Fatalf("unavailable socket error code = %q, want HISTORY_UNAVAILABLE", got)
+	if got := historyErrorCode(t, response); got != "busy" {
+		t.Fatalf("unavailable socket error code = %q, want busy", got)
 	}
 
 	browserMux := http.NewServeMux()
@@ -362,76 +378,53 @@ func TestRemovePluginWithoutAStoreEverKeepsNoHistoryButQueuesTheDelete(t *testin
 	}
 }
 
-func TestHistoryFullUsesSocketSpecificCode(t *testing.T) {
-	service := NewService(filepath.Join(t.TempDir(), "runtime"), true, nil)
-
-	t.Cleanup(func() { _ = service.Close() })
-
-	series := testSeries()[:1]
-
-	if err := service.ConfigurePlugin(context.Background(), "plug", series, true); err != nil {
-		t.Fatalf("configure plugin history: %v", err)
-	}
-
-	if err := service.SetStore(context.Background(), fullHistoryDataStore{}); err != nil {
-		t.Fatalf("attach full history store: %v", err)
-	}
-
-	fromMs := testOffsetMs + testBootMs
-	toMs := fromMs + 60_000
-	socketPath := filepath.Join(service.socketRoot, "plug", "history.sock")
-	client := historySocketClient(t, socketPath)
-	socketResponse, err := client.Get(fmt.Sprintf("http://history/v1/series/wan?from=%d&to=%d&step=1m", fromMs, toMs))
-	if err != nil {
-		t.Fatalf("GET over history socket: %v", err)
-	}
-
-	if socketResponse.StatusCode != http.StatusInsufficientStorage {
-		t.Fatalf("socket status = %d, want 507", socketResponse.StatusCode)
-	}
-
-	if got := historyErrorCode(t, socketResponse); got != "HISTORY_FULL" {
-		t.Fatalf("socket full error code = %q, want HISTORY_FULL", got)
-	}
-
-	browserMux := http.NewServeMux()
-
-	service.RegisterBrowser(browserMux, nil)
-
-	browserResponse := httptest.NewRecorder()
-
-	browserMux.ServeHTTP(browserResponse, httptest.NewRequest(http.MethodGet,
-		fmt.Sprintf("/api/mndw/history/plug/series/wan?from=%d&to=%d&step=1m", fromMs, toMs), nil))
-
-	if browserResponse.Code != http.StatusInsufficientStorage {
-		t.Fatalf("browser status = %d, want 507", browserResponse.Code)
-	}
-
-	var browserBody struct {
-		Error struct {
-			Code string `json:"code"`
-		} `json:"error"`
-	}
-
-	if err := json.NewDecoder(browserResponse.Body).Decode(&browserBody); err != nil {
-		t.Fatalf("decode browser full response: %v", err)
-	}
-
-	if browserBody.Error.Code != "STORAGE_FULL" {
-		t.Fatalf("browser full error code = %q, want STORAGE_FULL", browserBody.Error.Code)
-	}
-}
-
-type fullHistoryDataStore struct {
+type failedQueryHistoryDataStore struct {
 	DataStore
+	queryErr error
 }
 
-func (fullHistoryDataStore) SetSeries(context.Context, []store.SeriesDeclaration) error {
-	return nil
+func (dataStore failedQueryHistoryDataStore) Query(context.Context, string, string, store.QueryOptions) (store.QueryResult, error) {
+	return store.QueryResult{}, dataStore.queryErr
 }
 
-func (fullHistoryDataStore) Query(context.Context, string, string, store.QueryOptions) (store.QueryResult, error) {
-	return store.QueryResult{}, store.ErrFull
+func TestBrowserHistoryErrorsKeepBrowserCodes(t *testing.T) {
+	service, _, browserMux, _ := newAPIHarness(t, true)
+	query := fmt.Sprintf("from=%d&to=%d&step=1m", testOffsetMs+testBootMs, testOffsetMs+testBootMs+60_000)
+
+	if err := service.SetStore(context.Background(), failedQueryHistoryDataStore{
+		DataStore: service.Store(),
+		queryErr:  fmt.Errorf("test store failure"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name   string
+		path   string
+		status int
+		code   string
+	}{
+		{name: "unknown plugin", path: "/api/mndw/history/missing/status", status: http.StatusNotFound, code: "NOT_FOUND"},
+		{name: "store failure", path: "/api/mndw/history/plug/series/wan?" + query, status: http.StatusInternalServerError, code: "INTERNAL"},
+		{name: "bad plugin ID", path: "/api/mndw/history/bad%5Cid/status", status: http.StatusBadRequest, code: "BAD_REQUEST"},
+		{name: "refused request", path: "/api/mndw/history/plug/series/missing?" + query, status: http.StatusBadRequest, code: "BAD_REQUEST"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			response := httptest.NewRecorder()
+
+			browserMux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, test.path, nil))
+
+			if response.Code != test.status {
+				t.Fatalf("browser status = %d, want %d", response.Code, test.status)
+			}
+
+			if got := historyErrorCode(t, response.Result()); got != test.code {
+				t.Fatalf("browser code = %q, want %q", got, test.code)
+			}
+		})
+	}
 }
 
 func TestBrowserReadsDoNotConsumePluginRequestLimit(t *testing.T) {

@@ -328,8 +328,6 @@ async function setTokenlessEnabled(event: Event): Promise<void> {
   }
 }
 
-// Offered whenever the switch is, also while it is off: the file stays on the device then (it is used again when the
-// features are turned back on), and whoever turns them off for privacy wants to be able to delete it.
 async function forgetClientLinks(): Promise<void> {
   if (forgettingClientLinks) {
     return;
@@ -704,24 +702,6 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
     {/if}
   </section>
 
-  {#snippet clientLinksHint()}
-    <p class="persistent-rci-hint client-links-hint">{hostT('settings.client-links-hint')}</p>
-  {/snippet}
-
-  <!-- The last thing of the block: the token field above it is what makes all of this work, and the button is not one of
-       its buttons, so it keeps its own row and the distance of two groups. -->
-  {#snippet clientLinksForget()}
-    <div class="persistent-rci-actions client-links-forget">
-      <mndw-button
-        variant="secondary"
-        disabled={forgettingClientLinks}
-        onclick={() => void forgetClientLinks()}
-      >
-        {hostT('settings.client-links-forget')}
-      </mndw-button>
-    </div>
-  {/snippet}
-
   <section
     id="mndw-background-router-access"
     aria-label={hostT('settings.persistent-rci-title')}
@@ -756,9 +736,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
           >
           </mndw-switch>
         </mndw-field>
-        {@render clientLinksHint()}
         <p>{hostT('settings.persistent-tokenless-description')}</p>
-        {@render clientLinksForget()}
       {:else}
         <mndw-field label={hostT('settings.configure-persistent')}>
           <mndw-switch
@@ -770,7 +748,6 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
           >
           </mndw-switch>
         </mndw-field>
-        {@render clientLinksHint()}
         {#if persistentCapability?.store.state === 'disabled'}
           <p role="status">{hostT('settings.persistent-storage-disabled')}</p>
         {:else if persistentCapability?.store.state === 'decrypt-failed'}
@@ -860,7 +837,6 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
             {/if}
           {/if}
         {/if}
-        {@render clientLinksForget()}
       {/if}
       {#if persistentCapability?.controller.support === 'supported' && noExtenderReasons.length > 0}
         <p
@@ -917,6 +893,23 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
             {/if}
           </mndw-accordion-item>
         </mndw-accordion>
+      {/if}
+      <!-- The last part of the block, after the extenders too: it is about a file on the device, not about the token or
+           the extenders above it. Offered whenever the switch is, also while it is off: the file stays on the device
+           then (it is used again when the features are turned back on), and whoever turns them off for privacy wants
+           to be able to delete it. -->
+      {#if persistentAuth !== 'unknown'}
+        <div class="client-links">
+          <h3>{hostT('settings.client-links-title')}</h3>
+          <p>{hostT('settings.client-links-description')}</p>
+          <mndw-button
+            variant="secondary"
+            disabled={forgettingClientLinks}
+            onclick={() => void forgetClientLinks()}
+          >
+            {hostT('settings.client-links-forget')}
+          </mndw-button>
+        </div>
       {/if}
     {/if}
   </section>
@@ -998,13 +991,20 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
   font: var(--mndw-type-caption);
 }
 
-.client-links-hint {
-  margin-block: 0.5rem;
+/* A group of its own at the end of the section: the line and the distance say it is not part of the token or the
+   extenders above. */
+.client-links {
+  margin-top: var(--mndw-space-5);
+  padding-top: var(--mndw-space-4);
+  border-top: var(--mndw-border-w) solid var(--mndw-border);
 }
 
-/* The distance between two groups of this section, as before the extenders. */
-.client-links-forget {
-  margin-top: 1.5rem;
+.client-links h3 {
+  margin-bottom: var(--mndw-space-2);
+}
+
+.client-links p {
+  margin-bottom: var(--mndw-space-3);
 }
 
 .persistent-rci-extenders {

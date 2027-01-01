@@ -232,8 +232,8 @@ func TestHistorySocketAnswersUnavailableWithoutABootClock(t *testing.T) {
 	} {
 		status, envelope := fixture.socketAnswer(t, call.method, call.path, call.body)
 
-		if status != http.StatusServiceUnavailable || envelope.Error.Code != httpx.CodeHistoryUnavailable {
-			t.Errorf("%s answer = %d %+v, want 503 %s", call.name, status, envelope, httpx.CodeHistoryUnavailable)
+		if status != http.StatusServiceUnavailable || envelope.Error.Code != "busy" {
+			t.Errorf("%s answer = %d %+v, want 503 busy", call.name, status, envelope)
 		}
 
 		if !strings.Contains(envelope.Error.Message, "needs Linux") {

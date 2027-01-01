@@ -17,6 +17,7 @@ import {
 import {firstValueFrom} from 'rxjs';
 import {SAVE_CONFIGURATION_QUERY} from '../../interfaces/interfaces-queries.js';
 import {abortError, isRecord, withSignal} from '../policies/policies-utils.js';
+import {WriteTurns} from '../host-calls.js';
 import {buildHostAccessQuery} from '../hotspot-host-queries.js';
 import {type HostAccessRow, type SavedHost, listShowsAccess, readAccess} from './clients-access.js';
 import {ipv4Number, isIpv4UsableHost, parseIpv4NetworkLabel} from './clients-ipv4.js';
@@ -57,7 +58,6 @@ const KIND_ORDER: readonly ClientChange['kind'][] = [
   'speed-limit',
   'wifi-nodes',
 ];
-const noop = (): void => undefined;
 
 /** The changes the device refuses for a MAC that is not a known host. */
 const NEEDS_NAME: readonly ClientChange['kind'][] = ['wifi-nodes', 'wifi-band', 'access', 'priority', 'speed-limit'];
@@ -447,7 +447,7 @@ function accessShownCertainly(state: SettingsState, access: ClientAccess): boole
 /** Reads and writes client settings; one write at a time for every plugin. */
 export class ClientsApply {
   private readonly memory: ClientsWriteMemory;
-  private tail: Promise<void> = Promise.resolve();
+  private readonly turns = new WriteTurns();
   /** Counts the starts and ends of writes, so a read that overlapped one can tell. */
   private writes = 0;
 
@@ -509,31 +509,11 @@ export class ClientsApply {
       return Promise.resolve({kind: 'unchanged'});
     }
 
-    return this.enqueue(() => this.applyAtTurn(mac, changes, session, signal), signal);
+    return this.turns.run(() => this.applyAtTurn(mac, changes, session, signal), session, signal);
   }
 
   public save(session: AbortSignal, signal?: AbortSignal): Promise<void> {
-    if (signal?.aborted === true || session.aborted) {
-      return Promise.reject(abortError());
-    }
-
-    return this.enqueue(() => this.saveAtTurn(session, signal), signal);
-  }
-
-  private enqueue<T>(work: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-    const result = this.tail.then(() => {
-      if (signal?.aborted === true) {
-        throw abortError();
-      }
-
-      return work();
-    });
-
-    this.tail = result.then(noop, noop);
-
-    result.catch(noop);
-
-    return withSignal(result, signal);
+    return this.turns.run(() => this.saveAtTurn(session, signal), session, signal);
   }
 
   private async readState(

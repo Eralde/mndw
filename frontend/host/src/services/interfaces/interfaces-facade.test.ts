@@ -1,8 +1,10 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {RciQuery} from '@rci-tools/core';
 import type {InterfaceReplies} from '@mndw/sdk';
+import {Subject} from 'rxjs';
 import {createPluginLifetime} from '../../runtime/plugin-lifetime.js';
 import {createInterfacesFacade} from './interfaces-facade.js';
+import type {InterfacesService} from './interfaces.service.js';
 import {
   type FakeDevice,
   type Harness,
@@ -122,6 +124,29 @@ describe('the interfaces facade of a plugin context', () => {
     await settle();
 
     expect((await applying).kind).toBe('written');
+  });
+});
+
+describe('interface facade options', () => {
+  it('passes interface options directly without joining the plugin signal', async () => {
+    const replies = {show: {}, sc: {}, configChecksum: null, readAt: 1} as InterfaceReplies;
+    const refresh = vi.fn(() => Promise.resolve(replies));
+    const apply = vi.fn(() => Promise.resolve({kind: 'unchanged'}));
+    const service = {
+      replies: null,
+      replies$: new Subject<InterfaceReplies>().asObservable(),
+      refresh,
+      apply,
+    } as unknown as InterfacesService;
+    const facade = createInterfacesFacade(service, createPluginLifetime(), new AbortController().signal);
+    const refreshOptions = {maxAgeMs: 123, signal: new AbortController().signal};
+    const applyOptions = {signal: new AbortController().signal};
+
+    await facade.refresh(refreshOptions);
+    await facade.apply([WRITE], applyOptions);
+
+    expect(refresh).toHaveBeenCalledWith(refreshOptions);
+    expect(apply).toHaveBeenCalledWith([WRITE], applyOptions);
   });
 });
 

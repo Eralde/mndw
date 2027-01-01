@@ -7,10 +7,11 @@ import {
   type PolicyChoice,
   type PolicySnapshot,
 } from '@mndw/sdk';
-import {Observable, Subject, Subscription} from 'rxjs';
+import {Observable, Subject, type Subscription} from 'rxjs';
 import {getAuthRunSignal} from '../../../state/app.svelte.js';
 import {deepFreeze} from '../../../runtime/device-info-context.js';
 import type {InterfaceConfigKey, InterfacesService} from '../../interfaces/interfaces.service.js';
+import {firstAnswer} from '../host-calls.js';
 import {createPoliciesApply} from './policies-apply.js';
 import {POLICY_READ_QUERIES, PolicyReadError, connectionsFrom, parsePolicySnapshot} from './policies-read.js';
 import {abortError, withSignal} from './policies-utils.js';
@@ -155,42 +156,21 @@ export class PoliciesService {
   }
 
   private executeWrites(session: AbortSignal, queries: readonly RciQuery[]): Promise<readonly unknown[]> {
-    return new Promise((resolve, reject) => {
-      if (session.aborted || this.currentSession !== session) {
-        reject(abortError());
+    if (this.currentSession !== session) {
+      return Promise.reject(abortError());
+    }
 
-        return;
-      }
-
-      const subscription = new Subscription();
-      let answered = false;
-      const cancel = (): void => {
-        subscription.unsubscribe();
-        reject(abortError());
-      };
-
-      session.addEventListener('abort', cancel, {once: true});
-      subscription.add(() => session.removeEventListener('abort', cancel));
-      subscription.add(
-        this.rci.execute<Record<string, unknown>, readonly RciQuery[]>(queries).subscribe({
-          next: (value) => {
-            answered = true;
-
-            resolve(value);
-            subscription.unsubscribe();
-          },
-          error: (error: unknown) => {
-            reject(error instanceof Error ? error : new Error('Policy write failed.', {cause: error}));
-            subscription.unsubscribe();
-          },
-          complete: () => {
-            if (!answered) {
-              reject(new Error('Policy write returned no result.'));
-            }
-          },
-        }),
-      );
-    });
+    return firstAnswer(
+      this.rci.execute<Record<string, unknown>, readonly RciQuery[]>(queries),
+      session,
+      {
+        onEmpty: () => new Error('Policy write returned no result.'),
+        onError: (error: unknown) =>
+          error instanceof Error
+            ? error
+            : new Error('Policy write failed.', {cause: error}),
+      },
+    );
   }
 
   private bindSession(): AbortSignal {
@@ -230,6 +210,10 @@ export class PoliciesService {
   private async runRead(session: AbortSignal): Promise<PolicySnapshot> {
     const result = await this.send(session);
 
+    if (!Array.isArray(result)) {
+      throw new PolicyReadError('show sc ip policy', 0);
+    }
+
     if (session.aborted || this.currentSession !== session) {
       throw abortError();
     }
@@ -250,50 +234,15 @@ export class PoliciesService {
     return snapshot;
   }
 
-  private send(session: AbortSignal): Promise<readonly unknown[]> {
-    return new Promise((resolve, reject) => {
-      if (session.aborted) {
-        reject(abortError());
-
-        return;
-      }
-
-      const subscription = new Subscription();
-      let answered = false;
-      const cancel = (): void => {
-        subscription.unsubscribe();
-        reject(abortError());
-      };
-
-      session.addEventListener('abort', cancel, {once: true});
-      subscription.add(() => session.removeEventListener('abort', cancel));
-      subscription.add(
-        this.rci.queue<Record<string, unknown>, readonly RciQuery[]>(POLICY_READ_QUERIES).subscribe({
-          next: (value) => {
-            if (!Array.isArray(value)) {
-              reject(new PolicyReadError('show sc ip policy', 0));
-              subscription.unsubscribe();
-
-              return;
-            }
-
-            answered = true;
-
-            resolve(value);
-            subscription.unsubscribe();
-          },
-          error: () => {
-            reject(new PolicyReadError('show sc ip policy', 0));
-            subscription.unsubscribe();
-          },
-          complete: () => {
-            if (!answered) {
-              reject(new PolicyReadError('show sc ip policy', 0));
-            }
-          },
-        }),
-      );
-    });
+  private send(session: AbortSignal): Promise<unknown> {
+    return firstAnswer<unknown>(
+      this.rci.queue<Record<string, unknown>, readonly RciQuery[]>(POLICY_READ_QUERIES),
+      session,
+      {
+        onEmpty: () => new PolicyReadError('show sc ip policy', 0),
+        onError: () => new PolicyReadError('show sc ip policy', 0),
+      },
+    );
   }
 
   private publish(snapshot: PolicySnapshot): void {

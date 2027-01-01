@@ -1,16 +1,9 @@
-import type {RciQuery} from '@rci-tools/core';
-import type {
-  InterfaceApplyOptions,
-  InterfaceApplyResult,
-  InterfaceRefreshOptions,
-  InterfaceReplies,
-  PluginInterfaceSource,
-} from '@mndw/sdk';
-import {type Observable, takeUntil} from 'rxjs';
+import type {PluginInterfaceSource} from '@mndw/sdk';
+import {takeUntil} from 'rxjs';
 import type {PluginLifetime} from '../../runtime/plugin-lifetime.js';
+import {hostFacade, valueUntilEnd} from '../domain/host-calls.js';
+import {abortError} from '../domain/policies/policies-utils.js';
 import type {InterfacesService} from './interfaces.service.js';
-
-const abortError = (): DOMException => new DOMException('The operation was aborted.', 'AbortError');
 
 /**
  * `device.interfaces` of one plugin context. It forwards to the shared service while the context lives. After the
@@ -23,41 +16,16 @@ export function createInterfacesFacade(
   lifetime: PluginLifetime,
   signal: AbortSignal,
 ): PluginInterfaceSource {
-  const isEnded = (): boolean => lifetime.ended || signal.aborted;
+  const live = <T>(call: () => Promise<T>): Promise<T> =>
+    lifetime.ended || signal.aborted ? Promise.reject(abortError()) : call();
+  const replies = valueUntilEnd(lifetime, () => service.replies);
 
-  let lastReplies: InterfaceReplies | null = null;
-
-  // Subscribed first, so the value is kept before any other listener of the end runs.
-  lifetime.ended$.subscribe(() => {
-    lastReplies = service.replies;
-  });
-
-  const facade = Object.create(null) as {
-    readonly replies: InterfaceReplies | null;
-    readonly replies$: Observable<InterfaceReplies>;
-    refresh: PluginInterfaceSource['refresh'];
-    apply: PluginInterfaceSource['apply'];
-  };
-
-  Object.defineProperties(
-    facade,
-    {
-      replies: {enumerable: true, get: (): InterfaceReplies | null => lifetime.ended ? lastReplies : service.replies},
-      replies$: {enumerable: true, value: service.replies$.pipe(takeUntil(lifetime.ended$))},
-      refresh: {
-        enumerable: true,
-        value: (options?: InterfaceRefreshOptions): Promise<InterfaceReplies> => {
-          return isEnded() ? Promise.reject(abortError()) : service.refresh(options);
-        },
-      },
-      apply: {
-        enumerable: true,
-        value: (queries: readonly RciQuery[], options?: InterfaceApplyOptions): Promise<InterfaceApplyResult> => {
-          return isEnded() ? Promise.reject(abortError()) : service.apply(queries, options);
-        },
-      },
+  return hostFacade<PluginInterfaceSource>({
+    get replies() {
+      return replies();
     },
-  );
-
-  return Object.freeze(facade);
+    replies$: service.replies$.pipe(takeUntil(lifetime.ended$)),
+    refresh: (options) => live(() => service.refresh(options)),
+    apply: (queries, options) => live(() => service.apply(queries, options)),
+  });
 }

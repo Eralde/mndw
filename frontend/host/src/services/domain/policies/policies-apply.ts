@@ -12,9 +12,8 @@ import {
 import {validate} from '@mndw/sdk/internal/policy-rules';
 import {SAVE_CONFIGURATION_QUERY} from '../../interfaces/interfaces-queries.js';
 import {buildPolicyChange} from './policies-queries.js';
-import {abortError, isRecord, withSignal} from './policies-utils.js';
-
-const noop = (): void => undefined;
+import {WriteTurns} from '../host-calls.js';
+import {abortError, isRecord} from './policies-utils.js';
 
 const UNKNOWN_INPUT_SNAPSHOT: PolicySnapshot = {
   policies: null,
@@ -262,7 +261,7 @@ export interface PoliciesApplyDeps {
 /** Serializes policy writes shared by every plugin context. */
 export class PoliciesApply {
   private readonly deps: PoliciesApplyDeps;
-  private tail: Promise<void> = Promise.resolve();
+  private readonly turns = new WriteTurns();
   private stale = false;
 
   constructor(deps: PoliciesApplyDeps) {
@@ -286,31 +285,11 @@ export class PoliciesApply {
       return Promise.resolve({kind: 'unchanged', snapshot: this.deps.getSnapshot()});
     }
 
-    return this.enqueue(() => this.applyAtTurn(changes, session, signal), signal);
+    return this.turns.run(() => this.applyAtTurn(changes, session, signal), session, signal);
   }
 
   public save(session: AbortSignal, signal?: AbortSignal): Promise<void> {
-    if (signal?.aborted === true || session.aborted) {
-      return Promise.reject(abortError());
-    }
-
-    return this.enqueue(() => this.saveAtTurn(session, signal), signal);
-  }
-
-  private enqueue<T>(work: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-    const result = this.tail.then(() => {
-      if (signal?.aborted === true) {
-        throw abortError();
-      }
-
-      return work();
-    });
-
-    this.tail = result.then(noop, noop);
-
-    result.catch(noop);
-
-    return withSignal(result, signal);
+    return this.turns.run(() => this.saveAtTurn(session, signal), session, signal);
   }
 
   private async applyAtTurn(

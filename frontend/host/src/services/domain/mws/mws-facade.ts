@@ -1,61 +1,28 @@
-import type {MwsSnapshot, MwsState, MwsSupport, PluginMws} from '@mndw/sdk';
-import {Observable, takeUntil} from 'rxjs';
+import type {PluginMws} from '@mndw/sdk';
+import {takeUntil} from 'rxjs';
 import type {PluginLifetime} from '../../../runtime/plugin-lifetime.js';
-import {abortError, withContextSignal} from '../policies/policies-utils.js';
+import {contextCalls, hostFacade, valueUntilEnd} from '../host-calls.js';
 import type {MwsService} from './mws.service.js';
 
 /** `device.domain.mws` of one plugin context, forwarding to the shared host read while that context lives. */
 export function createMwsFacade(
   service: MwsService,
   lifetime: PluginLifetime,
-  signal: AbortSignal,
+  contextSignal: AbortSignal,
 ): PluginMws {
-  const isEnded = (): boolean => lifetime.ended || signal.aborted;
-  let lastSnapshot: MwsSnapshot | null = null;
-  let lastSupport: MwsSupport = {kind: 'unknown'};
+  const call = contextCalls(lifetime, contextSignal);
+  const snapshot = valueUntilEnd(lifetime, () => service.snapshot);
+  const support = valueUntilEnd(lifetime, () => service.support);
 
-  lifetime.ended$.subscribe(() => {
-    lastSnapshot = service.snapshot;
-    lastSupport = service.support;
-  });
-
-  const facade = Object.create(null) as PluginMws;
-
-  Object.defineProperties(
-    facade,
-    {
-      support: {
-        enumerable: true,
-        get: (): MwsSupport => lifetime.ended ? lastSupport : service.support,
-      },
-      snapshot: {
-        enumerable: true,
-        get: (): MwsSnapshot | null => lifetime.ended ? lastSnapshot : service.snapshot,
-      },
-      snapshot$: {
-        enumerable: true,
-        value: service.snapshot$.pipe(takeUntil(lifetime.ended$)),
-      },
-      watch: {
-        enumerable: true,
-        value: (options?: Parameters<PluginMws['watch']>[0]): Observable<MwsState> => {
-          return service.watch(options).pipe(takeUntil(lifetime.ended$));
-        },
-      },
-      refresh: {
-        enumerable: true,
-        value: (options?: Parameters<PluginMws['refresh']>[0]): Promise<MwsSnapshot | null> => {
-          return isEnded()
-            ? Promise.reject(abortError())
-            : withContextSignal(
-              signal,
-              options?.signal,
-              (combinedSignal) => service.refresh({signal: combinedSignal}),
-            );
-        },
-      },
+  return hostFacade<PluginMws>({
+    get support() {
+      return support();
     },
-  );
-
-  return Object.freeze(facade);
+    get snapshot() {
+      return snapshot();
+    },
+    snapshot$: service.snapshot$.pipe(takeUntil(lifetime.ended$)),
+    watch: (options) => service.watch(options).pipe(takeUntil(lifetime.ended$)),
+    refresh: (options) => call(options, (signal) => service.refresh({signal})),
+  });
 }

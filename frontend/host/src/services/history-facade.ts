@@ -1,7 +1,7 @@
 import type {PluginHistory} from '@mndw/sdk';
 import type {PluginLifetime} from '../runtime/plugin-lifetime.js';
 import type {HistoryService} from './history.service.js';
-import {abortError, withContextSignal} from './domain/policies/policies-utils.js';
+import {contextCalls} from './domain/host-calls.js';
 
 /**
  * `history` of one plugin context. It reads the history of `pluginId` only: the id is fixed here and no argument can
@@ -13,30 +13,23 @@ export function createHistoryFacade(
   lifetime: PluginLifetime,
   signal: AbortSignal,
 ): PluginHistory {
-  const guarded = <T>(
-    optionsSignal: AbortSignal | undefined,
-    operation: (combined: AbortSignal | undefined) => Promise<T>,
-  ): Promise<T> => {
-    return lifetime.ended || signal.aborted
-      ? Promise.reject(abortError())
-      : withContextSignal(signal, optionsSignal, operation);
-  };
+  const call = contextCalls(lifetime, signal);
   const facade: PluginHistory = {
-    // `async`: a call with no options at all rejects, as a call with bad options does.
+    // Read required `options.signal` before `contextCalls` so calls without options still reject.
     query: async (series, options) => {
-      return await guarded(
-        options.signal,
+      return await call(
+        {signal: options.signal},
         (combined) => service.query(pluginId, series, {...options, signal: combined}),
       );
     },
     events: async (series, options) => {
-      return await guarded(
-        options.signal,
+      return await call(
+        {signal: options.signal},
         (combined) => service.events(pluginId, series, {...options, signal: combined}),
       );
     },
     status: async (options) => {
-      return await guarded(options?.signal, (combined) => service.status(pluginId, {signal: combined}));
+      return await call(options, (combined) => service.status(pluginId, {signal: combined}));
     },
   };
 

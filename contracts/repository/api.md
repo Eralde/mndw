@@ -22,7 +22,8 @@ address without a trailing slash is refused, never completed.
 - Unknown JSON fields are ignored at every index level. So is an unknown key in `archives`: a target this release does
   not know is skipped, and the rest of the index keeps working. A breaking change increments `formatVersion`.
 - Integers are written without a fraction or an exponent (`42`, not `42.0` or `4.2e1`). Field names are matched
-  exactly, with the case shown here.
+  exactly, with the case shown here. Duplicate object member names are invalid at every depth. The device Go parser
+  and the CLI strict JSON reader reject them; the CLI scans after `JSON.parse`, so last-member-wins does not apply.
 - Every time is `YYYY-MM-DDTHH:MM:SSZ`: UTC, whole seconds, a literal `Z`, and a real calendar time. No offset, no
   missing seconds, no fraction.
 - `plugins` may be empty and a plugin's `versions` may be empty; both are valid and mean "nothing to offer".

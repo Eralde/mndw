@@ -27,8 +27,10 @@ who has seen neither side can write a client or a service from this file and `fi
   first.
 - Integers have no fraction or exponent. A writer never sends `41.0`; Go refuses it, and a reader built on `JSON.parse`
   may accept it as `41`. Field names match exactly, with the case shown. Every time is `YYYY-MM-DDTHH:MM:SSZ` (UTC, whole
-  seconds, a real calendar time). A document is one JSON value in UTF-8 with nothing after it. A duplicate key is not an
-  error: the last wins, in Go and in `JSON.parse`; a writer never sends one.
+  seconds, a real calendar time). A document is one JSON value in UTF-8 with nothing after it. Duplicate object member
+  names are invalid at every depth. Go `ParseDraft` and `ParseIndex` reject them; the CLI strict JSON reader rejects
+  them in drafts and indexes too. It scans after `JSON.parse`, so last-member-wins does not apply. Writers send each
+  object member once.
 - **Equal** means equal as parsed JSON values: member order, spacing and `1.0` against `1` do not count.
 - "The index rules" means api.md and `fixtures/index/`. The draft's `index` is parsed by the same code, except that
   `publishedAt` may be `null` (see "Pending versions").

@@ -110,7 +110,8 @@ them after installation.
 All `@mndw/*` packages share the product version; while the product is `0.x`, breaking API, manifest, or protocol
 changes bump the minor version. See [package versioning](/guides/project-setup#package-versioning) for the coordinated
 upgrade rule. In `mndw.lock.json`, `mndw pack` records the exact SDK version and the version of each shared
-dependency that the bundle imports.
+dependency that the bundle imports. Later versions of mndw may add values to the unions and error codes of the SDK.
+Handle a value you do not know with a default branch.
 
 ## Updating a plugin
 

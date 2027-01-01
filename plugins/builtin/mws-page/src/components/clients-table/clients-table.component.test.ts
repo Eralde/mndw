@@ -3,7 +3,7 @@ import {signal, ɵresolveComponentResources as resolveComponentResources} from '
 import {TestBed} from '@angular/core/testing';
 import {type TestI18n, createTestI18n} from '@mndw/sdk/testing';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import type {MwsClient, MwsNode} from '../../domain/mws/mws.types';
+import type {MwsClient, MwsNode, MwsOfflineClient} from '../../domain/mws/mws.types';
 import {MwsClientsTableComponent} from './clients-table.component';
 import tableStyles from './clients-table.component.scss?raw';
 import tableTemplate from './clients-table.component.html?raw';
@@ -86,10 +86,14 @@ function slottedCellText(table: TableElement, row: HTMLTableRowElement | undefin
   return table.querySelector(`[slot="${slotName}"]`)?.textContent?.trim();
 }
 
-function render(roots: MwsNode[]): ReturnType<typeof TestBed.createComponent<MwsClientsTableComponent>> {
+function render(
+  roots: MwsNode[],
+  offline: MwsOfflineClient[] = [],
+): ReturnType<typeof TestBed.createComponent<MwsClientsTableComponent>> {
   const fixture = TestBed.createComponent(MwsClientsTableComponent);
 
   fixture.componentRef.setInput('roots', roots);
+  fixture.componentRef.setInput('offline', offline);
   fixture.detectChanges();
 
   return fixture;
@@ -148,7 +152,7 @@ describe('MwsClientsTableComponent', () => {
     expect(table.querySelector('.name-text')?.textContent).toContain('Alpha');
     expect(table.textContent).toContain('Node A');
     expect(table.shadowRoot.querySelector('caption')).toBeNull();
-    expect(table.shadowRoot.querySelector('table')?.getAttribute('aria-label')).toBe('All mesh clients');
+    expect(table.shadowRoot.querySelector('table')?.getAttribute('aria-label')).toBe('Clients');
     expect(table.getAttribute('aria-label')).toBeNull();
     expect(controls).not.toBeNull();
     expect(controls?.contains(table)).toBe(false);
@@ -298,6 +302,155 @@ describe('MwsClientsTableComponent', () => {
 
     expect((filteredFixture.nativeElement as HTMLElement).textContent).toContain('No clients match your search.');
   });
+
+  describe('clients that are not online', () => {
+    const away = (mac: string, name: string, remembered: MwsOfflineClient['remembered'] = null): MwsOfflineClient => ({
+      ...client(mac, name, null, null, false),
+      connection: 'unknown',
+      active: false,
+      remembered,
+    });
+    const offline = (): MwsOfflineClient[] => [
+      away('off-2', 'Zulu'),
+      away('off-1', 'Echo', {kind: 'wired', node: {kind: 'controller'}, ageSeconds: 3 * 86_400}),
+    ];
+    const names = (table: TableElement): (string | undefined)[] => {
+      return shadowRows(table).map((row) => slottedCellText(table, row, 0));
+    };
+
+    it('are rows of the same table: a gray dot, no node, "Offline" for the link, no address and no uptime', async () => {
+      const table = tableOf(render(fixtureRoots(), offline()));
+
+      await settle(table);
+
+      const last = shadowRows(table).at(-1);
+
+      expect(names(table)).toEqual(['Alpha', 'Beta', 'Gamma', 'Echo', 'Zulu']);
+      expect([0, 1, 2].map((index) => slottedCellText(table, last, index))).toEqual(['Zulu', '—', 'Offline']);
+      expect([...(last?.querySelectorAll('td') ?? [])].slice(3).map((cell) => cell.textContent?.trim())).toEqual([
+        '',
+        'off-2',
+        '',
+      ]);
+      expect(table.querySelectorAll('.status-dot.active')).toHaveLength(3);
+      expect(table.querySelectorAll('.status-dot')).toHaveLength(5);
+    });
+
+    it('tell the last connection in a tooltip on "Offline", only when the host remembers it', async () => {
+      const home = fixtureRoots().map((root, index) => ({...root, isController: index === 0}));
+      const table = tableOf(render(home, offline()));
+
+      await settle(table);
+
+      const tips = [...table.querySelectorAll<HTMLElement>('mndw-tooltip')].map((tip) =>
+        (tip as unknown as {text: string}).text
+      );
+
+      expect(tips).toEqual(['Last time: cable, node "Node A", 3 days ago']);
+      expect(table.querySelectorAll('.offline-link')).toHaveLength(2);
+    });
+
+    it('stay under the others when the table is sorted, in both directions and back', async () => {
+      const fixture = render(fixtureRoots(), offline());
+      const table = tableOf(fixture);
+
+      await settle(table);
+
+      for (let press = 0; press < 3; press += 1) {
+        table.shadowRoot.querySelector<HTMLButtonElement>('button[data-sort-column="name"]')?.click();
+        fixture.detectChanges();
+        await settle(table);
+
+        expect(
+          names(table).slice(3)
+            .sort(),
+        ).toEqual(['Echo', 'Zulu']);
+        expect(names(table).slice(0, 3)).toHaveLength(3);
+      }
+    });
+
+    it('keep the focus of a name button when the client goes offline and when it comes back', async () => {
+      const fixture = render(fixtureRoots());
+      const table = tableOf(fixture);
+
+      await settle(table);
+
+      const button = table.querySelector<HTMLButtonElement>('[data-client-mac="client-2"]');
+
+      button?.focus();
+
+      const gone = fixtureRoots();
+
+      gone[0]?.clients.splice(1, 1);
+      fixture.componentRef.setInput('roots', gone);
+      fixture.componentRef.setInput('offline', [away('client-2', 'Alpha')]);
+      fixture.detectChanges();
+      await settle(table);
+
+      expect(table.querySelector('[data-client-mac="client-2"]')).toBe(button);
+      expect(document.activeElement).toBe(button);
+      expect(names(table).at(-1)).toBe('Alpha');
+
+      fixture.componentRef.setInput('roots', fixtureRoots());
+      fixture.componentRef.setInput('offline', []);
+      fixture.detectChanges();
+      await settle(table);
+
+      expect(table.querySelector('[data-client-mac="client-2"]')).toBe(button);
+      expect(document.activeElement).toBe(button);
+    });
+
+    it('sort names by the language of the page and by case, as the table always did', async () => {
+      const mixed = [node(
+        'node-a',
+        'Node A',
+        [
+          client('m-1', 'iPhone', null, null, false),
+          client('m-2', 'Ваня', null, null, false),
+          client('m-3', 'iphone', null, null, false),
+        ],
+      )];
+
+      for (
+        const [locale, catalog, expected] of [
+          ['en', enCatalog, ['iphone', 'iPhone', 'Ваня']],
+          ['ru', ruCatalog, ['Ваня', 'iphone', 'iPhone']],
+        ] as const
+      ) {
+        testI18n.setLocale(locale, catalog);
+
+        const table = tableOf(render(mixed));
+
+        await settle(table);
+
+        expect(names(table)).toEqual(expected);
+        TestBed.resetTestingModule();
+        await TestBed.configureTestingModule({
+          imports: [MwsClientsTableComponent],
+          providers: [
+            {provide: TRANSLATOR, useValue: testI18n},
+            {provide: ClientZonesStore, useValue: {zones, refresh: refreshZones}},
+          ],
+        }).compileComponents();
+      }
+    });
+
+    it('are searched with the others', async () => {
+      const fixture = render(fixtureRoots(), offline());
+      const table = tableOf(fixture);
+      const input = fixture.nativeElement.querySelector<HTMLElement & {value: string}>('mndw-input');
+
+      input.value = 'ech';
+
+      input.dispatchEvent(new Event('input', {bubbles: true}));
+      fixture.detectChanges();
+      await settle(table);
+
+      expect(names(table)).toEqual(['Echo']);
+      expect(fixture.nativeElement.querySelector('.entries-count').textContent.trim()).toBe('Showing 1 of 5');
+    });
+  });
+
   describe('clients limited to chosen nodes', () => {
     const limitedRoots = (): MwsNode[] => [
       {...node('node-a', 'Node A', [client('client-1', 'Beta', '10.0.0.2', 20, false)]), cid: 'cid-a'},

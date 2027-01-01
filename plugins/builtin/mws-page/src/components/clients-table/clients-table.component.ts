@@ -12,7 +12,7 @@ import {
 import {type Column, type MndwInput, type MndwSortChangeDetail, type SortState, column} from '@mndw/ui';
 import {MndwCellDirective, MndwTableDirective} from '@mndw/ui-angular';
 import {connectionLabelKey, connectionSortRank} from '../../domain/mws/client-connection';
-import type {MwsNode} from '../../domain/mws/mws.types';
+import type {MwsNode, MwsOfflineClient} from '../../domain/mws/mws.types';
 import {ClientZonesStore} from '../../services/client-zones.store';
 import {TRANSLATOR} from '../../tokens';
 import {keepEntryFocus} from '../keep-entry-focus';
@@ -26,8 +26,10 @@ import {
   buildClientRows,
   filterRows,
   nodeNamesByCid,
+  sortRows,
   zoneNodeNames,
 } from './clients-rows';
+import {rememberedNodeNames, rememberedText} from '../remembered-link';
 
 @Component({
   selector: 'mws-clients-table',
@@ -43,6 +45,8 @@ export class MwsClientsTableComponent {
   private readonly clientZones = inject(ClientZonesStore);
 
   public readonly roots = input.required<MwsNode[]>();
+  /** Clients the device knows that are not online. They come after the online ones in both views. */
+  public readonly offline = input<MwsOfflineClient[]>([]);
   /** False while another tab is shown; the zone entries are read each time this turns true. */
   public readonly active = input(true);
   public readonly clientActivated = output<string>();
@@ -72,7 +76,7 @@ export class MwsClientsTableComponent {
     column<ClientRow>()({
       id: 'node',
       label: this.t('clients.node'),
-      accessor: (row) => row.node.name,
+      accessor: (row) => row.node?.name ?? '',
       sortable: true,
     }),
     column<ClientRow>()({
@@ -104,9 +108,28 @@ export class MwsClientsTableComponent {
     }),
   ] as Column<unknown>[];
 
-  protected readonly rowKey = (row: ClientRow): string => `${row.node.id}:${row.client.mac}`;
-  protected readonly allRows = computed<ClientRow[]>(() => buildClientRows(this.roots()));
+  protected readonly rowKey = (row: ClientRow): string => row.client.mac;
+  protected readonly allRows = computed<ClientRow[]>(() =>
+    buildClientRows(this.roots(), this.offline(), this.translator.locale)
+  );
   protected readonly rows = computed<ClientRow[]>(() => filterRows(this.allRows(), this.search()));
+  /** The table sorts nothing itself (`sort-mode="manual"`): the clients that are not online stay last in every sort. */
+  protected readonly tableRows = computed<ClientRow[]>(() =>
+    sortRows(this.rows(), this.sortKey(), this.sortDir(), this.translator.locale)
+  );
+  protected readonly countText = computed(() => {
+    const all = this.allRows();
+    const online = all.filter((row) => row.node !== null).length;
+
+    if (this.search().trim() !== '') {
+      return this.t('clients.showing', {shown: this.rows().length, total: all.length});
+    }
+
+    return all.length === online
+      ? this.t('clients.count-online', {count: online})
+      : this.t('clients.count-both', {online, offline: all.length - online});
+  });
+  private readonly nodeName = computed(() => rememberedNodeNames(this.roots()));
   protected readonly sort = computed<SortState>(() => ({columnId: this.sortKey(), direction: this.sortDir()}));
 
   /**
@@ -137,17 +160,29 @@ export class MwsClientsTableComponent {
 
   protected readonly cards = computed(() => {
     const search = this.search();
+    const nodeName = this.nodeName();
 
-    return orderClientRows(this.rows(), this.order()).map((row) => {
-      return buildClientCard(row, this.translator, search, this.limitTip(row));
+    return orderClientRows(this.rows(), this.order(), this.translator.locale).map((row) => {
+      return buildClientCard(row, this.translator, search, this.limitTip(row), nodeName);
     });
+  });
+  /** The online cards, then the others under their own heading; a group without a card is not there. */
+  protected readonly groups = computed(() => {
+    const cards = this.cards();
+    const groups = [
+      {id: 'online-clients', heading: null, cards: cards.filter((card) => card.online)},
+      {id: 'offline-clients', heading: this.t('status.offline'), cards: cards.filter((card) => !card.online)},
+    ];
+
+    return groups.filter((group) => group.cards.length > 0);
   });
 
   public constructor() {
-    // The ids in their order: the text of a card changing does not move any card. The wide table needs no cards.
+    // The ids in their order, and whether each is online: the text of a card changing does not move any card.
+    // The wide table needs no cards.
     const cardOrder = computed(() => {
       return this.narrow()
-        ? this.cards().map((card) => card.id)
+        ? this.cards().map((card) => `${card.online ? '' : '~'}${card.id}`)
           .join('\n')
         : '';
     });
@@ -185,6 +220,13 @@ export class MwsClientsTableComponent {
 
   protected activateClient(clientMac: string): void {
     this.clientActivated.emit(clientMac);
+  }
+
+  /** The last known connection of a client that is not online, for the tooltip of "Offline" in the table. */
+  protected rememberedTip(row: ClientRow): string | null {
+    return row.remembered === null
+      ? null
+      : rememberedText(this.translator, row.remembered, this.nodeName()(row.remembered.node));
   }
 
   protected limitTip(row: ClientRow): string | null {

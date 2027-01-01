@@ -255,6 +255,22 @@ describe('MwsDataService', () => {
     expect(service.roots()[0].clients).toHaveLength(7);
   });
 
+  it('keeps the clients that are not online in a list of their own, out of the map and its numbers', async () => {
+    const service = makeLiveService(goodApi());
+    const emitted: string[] = [];
+
+    // The window of an offline client reads the list when a map arrives, so the list must be there first.
+    service.snapshots$.subscribe((roots) => {
+      emitted.push(`${roots[0]?.clients.length}:${service.offlineClients().length}`);
+    });
+    service.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(service.offlineClients().map((client) => client.name)).toEqual(['Former Client A']);
+    expect(service.roots()[0].clients.map((client) => client.name)).toEqual(['Client A']);
+    expect(emitted).toEqual(['1:1']);
+  });
+
   it('keeps an extender dual-band across a poll that lists it without capabilities', async () => {
     const service = makeLiveService(goodApi());
     const mws = mwsRecording(service).test;

@@ -185,7 +185,7 @@
     "search": "Search clients",
     "no-connected": "No clients connected.",
     "no-match": "No clients match your search.",
-    "caption": "All mesh clients",
+    "caption": "Clients",
     "name": "Name",
     "open": "Open {name}",
     "node": "Connected node",
@@ -204,7 +204,14 @@
     "order-name": "By name",
     "order-node": "By node",
     "order-link": "By link",
-    "order-ip": "By IP address"
+    "order-ip": "By IP address",
+    "last-wired": "Last time: cable, {ago}",
+    "last-wired-node": "Last time: cable, node \"{node}\", {ago}",
+    "last-wifi": "Last time: Wi-Fi, {ago}",
+    "last-wifi-node": "Last time: Wi-Fi, node \"{node}\", {ago}",
+    "count-online": "Online: {count}",
+    "count-both": "Online: {online} · Offline: {offline}",
+    "showing": "Showing {shown} of {total}"
   },
   "nodes": {
     "search": "Filter nodes",
@@ -261,8 +268,6 @@
   "drawer": {
     "title": "Mesh node",
     "client-title": "Device",
-    "client-connected": "Connected",
-    "client-disconnected": "not connected now",
     "client-settings": "Client settings",
     "client-name-field": "Name",
     "client-name-too-long": "Name must be 64 characters or fewer.",

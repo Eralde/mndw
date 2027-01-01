@@ -1,6 +1,6 @@
 import type {Client, ClientsSnapshot} from '@mndw/sdk';
 import {describe, expect, it} from 'vitest';
-import {clientHosts} from './client-hosts';
+import {clientHosts, offlineClients} from './client-hosts';
 
 function testClient(overrides: Partial<Client> & Pick<Client, 'mac' | 'link'>): Client {
   return {
@@ -23,8 +23,8 @@ function testClient(overrides: Partial<Client> & Pick<Client, 'mac' | 'link'>): 
   };
 }
 
-function snapshot(clients: readonly Client[]): ClientsSnapshot {
-  return {clients, extenders: [], source: 'device-list', issues: [], memory: 'unavailable', readAt: 0};
+function snapshot(clients: readonly Client[], readAt = 0): ClientsSnapshot {
+  return {clients, extenders: [], source: 'device-list', issues: [], memory: 'on', readAt};
 }
 
 const CONTROLLER = {kind: 'controller'} as const;
@@ -129,5 +129,51 @@ describe('clientHosts', () => {
     ]));
 
     expect(hosts.map((host) => host.name)).toEqual(['Desktop PC']);
+  });
+});
+
+describe('offlineClients', () => {
+  const online = testClient({mac: '02:7d:4a:91:d0:01', displayName: 'Desktop PC',
+    link: {kind: 'wired', node: CONTROLLER, port: '2', speed: 1000}});
+
+  it('lists the clients that are not online, the way the Clients card does, and nothing else', () => {
+    const away = testClient({
+      mac: '02:7d:4a:91:d0:02',
+      displayName: 'Former Client',
+      registered: true,
+      online: false,
+      ipv4: '192.168.1.40',
+      lastSeen: 7,
+      link: {kind: 'unknown', node: null},
+    });
+
+    expect(offlineClients(snapshot([online, away]))).toEqual([
+      {
+        mac: '02:7d:4a:91:d0:02',
+        name: 'Former Client',
+        registered: true,
+        ip: null,
+        uptime: null,
+        lastSeen: 7,
+        connection: 'unknown',
+        port: null,
+        speed: null,
+        active: false,
+        remembered: null,
+      },
+    ]);
+    expect(offlineClients(null)).toEqual([]);
+  });
+
+  it('keeps the last known link and how long ago it was seen, never negative', () => {
+    const lastLink = {kind: 'wifi', node: EXTENDER, port: null, band: '5', seenAt: 1_000_000} as const;
+    const away = testClient({mac: '02:7d:4a:91:d0:03', online: false, link: {kind: 'unknown', node: null}, lastLink});
+
+    expect(offlineClients(snapshot([away], 1_000_000 + 7_300_000))[0]?.remembered).toEqual({
+      kind: 'wifi',
+      node: EXTENDER,
+      ageSeconds: 7300,
+    });
+    expect(offlineClients(snapshot([away], 500))[0]?.remembered?.ageSeconds).toBe(0);
   });
 });

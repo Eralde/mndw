@@ -108,6 +108,8 @@ A part with nothing in it is left out.
 - On a phone, only the entries of the MWS page's transition log scroll: the page header, the tabs, the buttons and the
   column headings stay. New entries no longer move the ones you are reading. "Filters" opens in a window, which shows
   how many entries match.
+- The Clients tab of the MWS page also lists the clients that are not online, below the online ones, with their last
+  connection when mndw remembers it. Tap one to open its settings. A line under the search counts both groups.
 - On a phone the Nodes and Clients tabs of the MWS page show each node and each client as a card instead of a table row.
   A card says in words what it stands for: "5 clients", "Via Living room · Cable 100 Mb/s", "Update available",
   "Internet via modem", "Offline", and for a client limited to some nodes, which ones. Nothing is cut off, and a whole

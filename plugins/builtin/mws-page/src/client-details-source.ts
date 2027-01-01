@@ -1,10 +1,13 @@
 import {NEVER, Observable, type Observable as ObservableType, fromEvent, map, scan, takeUntil} from 'rxjs';
-import type {MwsClient, MwsNode} from './domain/mws/mws.types';
+import type {MwsClient, MwsNode, MwsOfflineClient, MwsRememberedLink} from './domain/mws/mws.types';
 
 export interface ClientDetails {
   client: MwsClient;
-  node: MwsNode;
+  /** Null for a client the device lists as not online: it is attached to no node. */
+  node: MwsNode | null;
   connected: boolean;
+  /** How a client that is not online was last connected, when the host remembers it. */
+  remembered: MwsRememberedLink | null;
 }
 
 export interface ClientDetailsSource {
@@ -25,7 +28,11 @@ function abortedSignal(signal: AbortSignal): ObservableType<unknown> {
   return fromEvent(signal, 'abort');
 }
 
-function findClientByMac(roots: MwsNode[], clientMac: string): Omit<ClientDetails, 'connected'> | null {
+function findClientByMac(
+  roots: MwsNode[],
+  offline: readonly MwsOfflineClient[],
+  clientMac: string,
+): ClientDetails | null {
   const normalizedMac = clientMac.toLowerCase();
   const stack = [...roots];
 
@@ -39,7 +46,7 @@ function findClientByMac(roots: MwsNode[], clientMac: string): Omit<ClientDetail
     const client = node.clients.find((entry) => entry.mac.toLowerCase() === normalizedMac);
 
     if (client !== undefined) {
-      return {client, node};
+      return {client, node, connected: true, remembered: null};
     }
 
     for (const child of node.children) {
@@ -47,13 +54,23 @@ function findClientByMac(roots: MwsNode[], clientMac: string): Omit<ClientDetail
     }
   }
 
-  return null;
+  const known = offline.find((entry) => entry.mac.toLowerCase() === normalizedMac);
+
+  return known === undefined ? null : {client: known, node: null, connected: false, remembered: known.remembered};
+}
+
+/** The source of the client window for the live page: the map, and the clients that are not online. */
+export function clientDetailsOf(
+  data: {snapshots$: ObservableType<MwsNode[]>; offlineClients: () => readonly MwsOfflineClient[]},
+): ClientDetailsSource {
+  return new LiveMapClientDetailsSource(data.snapshots$, Date.now, () => data.offlineClients());
 }
 
 export class LiveMapClientDetailsSource implements ClientDetailsSource {
   public constructor(
     private readonly snapshots$: ObservableType<MwsNode[]>,
     private readonly now: () => number = Date.now,
+    private readonly offline: () => readonly MwsOfflineClient[] = () => [],
   ) {}
 
   public open(clientMac: string, signal: AbortSignal): ObservableType<ClientDetails | null> {
@@ -62,12 +79,12 @@ export class LiveMapClientDetailsSource implements ClientDetailsSource {
     }
 
     return this.snapshots$.pipe(
-      map((roots) => findClientByMac(roots, clientMac)),
+      map((roots) => findClientByMac(roots, this.offline(), clientMac)),
       scan(
         (state: ClientDetailsSnapshotState, current): ClientDetailsSnapshotState => {
           if (current !== null) {
             return {
-              details: {...current, connected: true},
+              details: current,
               lastPresentAt: this.now(),
               baseLastSeen: current.client.lastSeen,
             };

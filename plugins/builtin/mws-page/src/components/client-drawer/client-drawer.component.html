@@ -5,9 +5,12 @@
         <h3>{{ current.client.name }}</h3>
         <span class="client-state" [class.disconnected]="!current.connected" role="status">
           <span class="status-dot" [class.connected]="current.connected" aria-hidden="true"></span>
-          {{ current.connected ? t('drawer.client-connected') : t('drawer.client-disconnected') }}
+          {{ current.connected ? t('status.online') : t('status.offline') }}
         </span>
       </div>
+      @if (rememberedText(current); as last) {
+        <p class="last-link">{{ last }}</p>
+      }
       <dl class="details">
         <div class="detail-pair">
           <dt>{{ t('drawer.client-mac') }}</dt><dd>{{ current.client.mac }}</dd>
@@ -16,7 +19,7 @@
           <dt>{{ t('drawer.client-ip') }}</dt><dd>{{ value(current.client.ip) }}</dd>
         </div>
         <div class="detail-pair">
-          <dt>{{ t('clients.node') }}</dt><dd>{{ current.node.name }}</dd>
+          <dt>{{ t('clients.node') }}</dt><dd>{{ current.node?.name ?? t('clients.unknown') }}</dd>
         </div>
         <div class="detail-pair">
           <dt>{{ t('drawer.client-link') }}</dt>

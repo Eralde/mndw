@@ -1,3 +1,4 @@
+import type {ClientNode} from '@mndw/sdk';
 import type {ClientConnection, FwUpdateSandbox, MwsMemberPort} from '../../api/rci.types';
 import type {AirtimeLoadHistory} from './airtime-load';
 import type {NodeConnectionState} from './connection-state';
@@ -15,6 +16,23 @@ export interface MwsClient {
   /** Mb/s of that port; `null` when not reported. */
   speed: number | null;
   active: boolean;
+}
+
+/** How the host last saw a client that is not online connected. */
+export interface MwsRememberedLink {
+  kind: 'wired' | 'wifi';
+  /** Where the client was attached; an extender's `cid` matches `MwsNode.cid`. */
+  node: ClientNode;
+  /** Whole seconds between that moment and the client list read that shows it. */
+  ageSeconds: number;
+}
+
+/**
+ * A client the device knows but that is not online. It is kept apart from `MwsNode.clients`: the map, the counts on
+ * the nodes and the summary card count online clients only.
+ */
+export interface MwsOfflineClient extends MwsClient {
+  remembered: MwsRememberedLink | null;
 }
 
 export interface MwsLink {

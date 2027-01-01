@@ -24,13 +24,14 @@ import {
   of,
   timer,
 } from 'rxjs';
+import {offlineClients} from '../api/client-hosts';
 import {MwsApiService} from '../api/mws-api.service';
 import {mwsNodes} from '../api/mws-nodes';
 import type {ControllerTelemetry} from '../api/controller-telemetry';
 import type {BridgeInterfaceRecord, DeviceHostRecord, MwsMemberRecord, ShowVersionRecord} from '../api/rci.types';
 import {DualBandMemory} from '../domain/mws/dual-band-memory';
 import {buildMap} from '../domain/mws/map-builder';
-import type {ControllerInfo, MwsNode} from '../domain/mws/mws.types';
+import type {ControllerInfo, MwsNode, MwsOfflineClient} from '../domain/mws/mws.types';
 import {DEVICE_CLIENTS, DEVICE_INFO, DEVICE_MWS, MWSD_BACKEND, PLUGIN_TIMERS} from '../tokens';
 import {
   type ExtraFeaturesAvailability,
@@ -131,6 +132,8 @@ export class MwsDataService {
     return state.status === 'error' && state.data !== undefined;
   });
 
+  /** Clients the device knows that are not online; the map and its counts never see them. */
+  public readonly offlineClients = signal<MwsOfflineClient[]>([]);
   public readonly lastUpdatedAt = signal<number | null>(null);
   public readonly freshnessNow = signal(Date.now());
 
@@ -508,6 +511,7 @@ export class MwsDataService {
       roots = this.statusService.mergeInto(roots, Date.now());
     }
 
+    this.offlineClients.set(offlineClients(this.clients.snapshot));
     this.loadState.set({status: 'success', data: roots});
     this.snapshotSubject.next(roots);
     this.lastUpdatedAt.set(Date.now());

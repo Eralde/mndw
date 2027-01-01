@@ -19,45 +19,70 @@
   }
 </div>
 
+@if (allRows().length > 0) {
+  <p class="entries-count" [attr.role]="search().trim() === '' ? null : 'status'">{{ countText() }}</p>
+}
+
 @if (allRows().length === 0) {
   <p class="status" role="status">{{ t('clients.no-connected') }}</p>
 } @else if (rows().length === 0) {
   <p class="status" role="status">{{ t('clients.no-match') }}</p>
 } @else if (narrow()) {
-  <ul class="entries" role="list" [attr.aria-label]="t('clients.caption')">
-    @for (card of cards(); track card.id) {
-      <li>
-        <button class="entry" type="button" [attr.aria-label]="card.label" (click)="activateClient(card.id)">
-          <span class="entry-head">
-            <span class="entry-title">{{ card.name }}</span>
-            @if (card.side !== null) {
-              <span class="entry-side">{{ card.side }}</span>
-            }
-          </span>
-          <span class="entry-line">
-            @for (part of card.line; track $index) {
-              <span class="entry-part">{{ part }}</span>
-            }
-          </span>
-          @if (card.notes.length > 0) {
-            <span class="entry-notes">
-              @for (note of card.notes; track note.icon) {
-                <span class="entry-note" [class]="note.kind">
-                  <mndw-icon [name]="note.icon" aria-hidden="true"></mndw-icon>{{ note.text }}
-                </span>
+  @for (group of groups(); track group.id) {
+    @if (group.heading) {
+      <h2 class="entries-heading" [id]="group.id">{{ group.heading }}</h2>
+    }
+    <ul
+      class="entries"
+      role="list"
+      [attr.aria-label]="group.heading ? null : t('clients.caption')"
+      [attr.aria-labelledby]="group.heading ? group.id : null"
+    >
+      @for (card of group.cards; track card.id) {
+        <li>
+          <button
+            class="entry"
+            [class.offline]="!card.online"
+            type="button"
+            [attr.data-entry-id]="card.id"
+            [attr.aria-label]="card.label"
+            (click)="activateClient(card.id)"
+          >
+            <span class="entry-head">
+              <span class="status-dot" [class.active]="card.online"></span>
+              <span class="entry-title">{{ card.name }}</span>
+              @if (card.side !== null) {
+                <span class="entry-side">{{ card.side }}</span>
               }
             </span>
-          }
-        </button>
-      </li>
-    }
-  </ul>
+            @if (card.line.length > 0) {
+              <span class="entry-line">
+                @for (part of card.line; track $index) {
+                  <span class="entry-part">{{ part }}</span>
+                }
+              </span>
+            }
+            @if (card.notes.length > 0) {
+              <span class="entry-notes">
+                @for (note of card.notes; track note.icon) {
+                  <span class="entry-note" [class]="note.kind">
+                    <mndw-icon [name]="note.icon" aria-hidden="true"></mndw-icon>{{ note.text }}
+                  </span>
+                }
+              </span>
+            }
+          </button>
+        </li>
+      }
+    </ul>
+  }
 } @else {
   <mndw-table
     layout="auto"
     [columns]="columns"
-    [rows]="rows()"
+    [rows]="tableRows()"
     [rowKey]="rowKey"
+    sort-mode="manual"
     [sort]="sort()"
     [columnMenu]="false"
     [label]="t('clients.caption')"
@@ -69,15 +94,18 @@
           class="client-name"
           type="button"
           [attr.aria-label]="t('clients.open', {name: row.client.name})"
+          [attr.data-client-mac]="row.client.mac"
           (click)="activateClient(row.client.mac)"
         >
-          <span class="status-dot" [class.active]="row.client.active"></span>
+          <span class="status-dot" [class.active]="row.node !== null"></span>
           <span class="name-text">{{ row.client.name }}</span>
         </button>
       </span>
     </ng-template>
     <ng-template mndwCell="node" [mndwCellRows]="rows" let-row>
-      @if (limitTip(row); as tip) {
+      @if (row.node === null) {
+        <span class="node-name">{{ t('clients.unknown') }}</span>
+      } @else if (limitTip(row); as tip) {
         <mndw-tooltip [text]="tip" placement="bottom">
           <span class="limited-node" tabindex="0">{{ row.node.name }}</span>
         </mndw-tooltip>
@@ -86,9 +114,19 @@
       }
     </ng-template>
     <ng-template mndwCell="link" [mndwCellRows]="rows" let-row>
-      <span class="link-badge mndw-badge mndw-badge--plain">
-        {{ t(connectionLabelKey(row.client.connection)) }}
-      </span>
+      @if (row.node === null) {
+        @if (rememberedTip(row); as tip) {
+          <mndw-tooltip [text]="tip" placement="bottom">
+            <span class="offline-link" tabindex="0">{{ t('status.offline') }}</span>
+          </mndw-tooltip>
+        } @else {
+          <span class="offline-link">{{ t('status.offline') }}</span>
+        }
+      } @else {
+        <span class="link-badge mndw-badge mndw-badge--plain">
+          {{ t(connectionLabelKey(row.client.connection)) }}
+        </span>
+      }
     </ng-template>
   </mndw-table>
 }

@@ -1,7 +1,7 @@
 import {Subject} from 'rxjs';
 import {describe, expect, it} from 'vitest';
-import type {MwsClient, MwsNode} from './domain/mws/mws.types';
-import {LiveMapClientDetailsSource} from './client-details-source';
+import type {MwsClient, MwsNode, MwsOfflineClient} from './domain/mws/mws.types';
+import {LiveMapClientDetailsSource, clientDetailsOf} from './client-details-source';
 
 function client(name: string, mac = '02:7D:4A:91:C3:43'): MwsClient {
   return {
@@ -59,7 +59,7 @@ describe('LiveMapClientDetailsSource', () => {
       seen.push(
         details === null
           ? null
-          : {client: details.client.name, node: details.node.name, connected: details.connected},
+          : {client: details.client.name, node: details.node?.name ?? '', connected: details.connected},
       );
     });
 
@@ -72,6 +72,48 @@ describe('LiveMapClientDetailsSource', () => {
       {client: 'Phone renamed', node: 'Node B', connected: true},
       {client: 'Phone renamed', node: 'Node B', connected: false},
     ]);
+  });
+
+  it('opens a client the device lists as not online, and follows it going online and offline again', () => {
+    const REMEMBERED = {kind: 'wifi', node: {kind: 'controller'}, ageSeconds: 600} as const;
+    let offline: MwsOfflineClient[] = [{...client('Phone'), ip: null, active: false, connection: 'unknown',
+      remembered: REMEMBERED}];
+    const snapshots = new Subject<MwsNode[]>();
+    const source = new LiveMapClientDetailsSource(snapshots, Date.now, () => offline);
+    const seen: Array<{node: string | null; connected: boolean; remembered: unknown} | null> = [];
+
+    source.open('02:7d:4a:91:c3:43', new AbortController().signal).subscribe((details) => {
+      seen.push(
+        details === null
+          ? null
+          : {node: details.node?.name ?? null, connected: details.connected, remembered: details.remembered},
+      );
+    });
+
+    snapshots.next([node('Node A')]);
+
+    offline = [];
+
+    snapshots.next([node('Node A', [client('Phone')])]);
+
+    expect(seen).toEqual([
+      {node: null, connected: false, remembered: REMEMBERED},
+      {node: 'Node A', connected: true, remembered: null},
+    ]);
+  });
+
+  it('is built for the page from the list of clients that are not online that the page keeps', () => {
+    const snapshots = new Subject<MwsNode[]>();
+    const offline = [{...client('Phone'), ip: null, active: false, connection: 'unknown',
+      remembered: null}] as MwsOfflineClient[];
+    const seen: Array<boolean | null> = [];
+
+    clientDetailsOf({snapshots$: snapshots, offlineClients: () => offline})
+      .open('02:7d:4a:91:c3:43', new AbortController().signal)
+      .subscribe((details) => seen.push(details?.connected ?? null));
+    snapshots.next([node('Node A')]);
+
+    expect(seen).toEqual([false]);
   });
 
   it('advances last-seen age while the client remains disconnected', () => {

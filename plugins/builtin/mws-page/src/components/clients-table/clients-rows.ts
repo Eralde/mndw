@@ -1,9 +1,11 @@
 import {connectionSortRank} from '../../domain/mws/client-connection';
-import type {MwsClient, MwsNode} from '../../domain/mws/mws.types';
+import type {MwsClient, MwsNode, MwsOfflineClient, MwsRememberedLink} from '../../domain/mws/mws.types';
 
 export interface ClientRow {
   client: MwsClient;
-  node: MwsNode;
+  /** Null for a client that is not online: it is attached to no node. */
+  node: MwsNode | null;
+  remembered: MwsRememberedLink | null;
 }
 
 export type SortKey = 'name' | 'node' | 'link' | 'ip' | 'mac' | 'uptime';
@@ -11,12 +13,17 @@ export type SortDir = 'asc' | 'desc';
 
 type Ipv4 = readonly [number, number, number, number];
 
-export function buildClientRows(roots: MwsNode[]): ClientRow[] {
+/** The online clients in the order of the map, then the others by name. */
+export function buildClientRows(
+  roots: MwsNode[],
+  offline: readonly MwsOfflineClient[] = [],
+  locale?: string,
+): ClientRow[] {
   const rows: ClientRow[] = [];
 
   const visit = (node: MwsNode): void => {
     for (const client of node.clients) {
-      rows.push({client, node});
+      rows.push({client, node, remembered: null});
     }
 
     for (const child of node.children) {
@@ -26,6 +33,12 @@ export function buildClientRows(roots: MwsNode[]): ClientRow[] {
 
   for (const root of roots) {
     visit(root);
+  }
+
+  const byName = [...offline].sort((left, right) => compareText(left.name, right.name, locale));
+
+  for (const client of byName) {
+    rows.push({client, node: null, remembered: client.remembered});
   }
 
   return rows;
@@ -82,18 +95,23 @@ export function filterRows(rows: ClientRow[], query: string): ClientRow[] {
   }
 
   return rows.filter((row) => {
-    const values = [row.client.name, row.client.ip, row.client.mac, row.node.name];
+    const values = [row.client.name, row.client.ip, row.client.mac, row.node?.name];
 
     return values.some((value) => value?.toLowerCase().includes(normalizedQuery) ?? false);
   });
 }
 
-export function sortRows(rows: ClientRow[], key: SortKey, dir: SortDir): ClientRow[] {
+export function sortRows(rows: ClientRow[], key: SortKey, dir: SortDir, locale?: string): ClientRow[] {
   const direction = dir === 'asc' ? 1 : -1;
 
   return rows
     .map((row, index) => ({row, index}))
     .sort((left, right) => {
+      // Whatever the column and the direction, the clients that are not online stay under the others.
+      if ((left.row.node === null) !== (right.row.node === null)) {
+        return left.row.node === null ? 1 : -1;
+      }
+
       const leftIsNull = isNullSortValue(left.row, key);
       const rightIsNull = isNullSortValue(right.row, key);
 
@@ -105,7 +123,7 @@ export function sortRows(rows: ClientRow[], key: SortKey, dir: SortDir): ClientR
         return leftIsNull ? 1 : -1;
       }
 
-      const comparison = compareRows(left.row, right.row, key);
+      const comparison = compareRows(left.row, right.row, key, locale);
 
       return comparison === 0 ? left.index - right.index : comparison * direction;
     })
@@ -120,7 +138,7 @@ function isNullSortValue(row: ClientRow, key: SortKey): boolean {
   return key === 'uptime' && row.client.uptime === null;
 }
 
-function compareRows(left: ClientRow, right: ClientRow, key: SortKey): number {
+function compareRows(left: ClientRow, right: ClientRow, key: SortKey, locale?: string): number {
   if (key === 'ip') {
     const leftIp = parseIpv4(left.client.ip);
     const rightIp = parseIpv4(right.client.ip);
@@ -148,18 +166,20 @@ function compareRows(left: ClientRow, right: ClientRow, key: SortKey): number {
   }
 
   if (key === 'name') {
-    return compareText(left.client.name, right.client.name);
+    return compareText(left.client.name, right.client.name, locale);
   }
 
   if (key === 'node') {
-    return compareText(left.node.name, right.node.name);
+    return compareText(left.node?.name ?? '', right.node?.name ?? '', locale);
   }
 
-  return compareText(left.client.mac, right.client.mac);
+  return compareText(left.client.mac, right.client.mac, locale);
 }
 
-function compareText(left: string, right: string): number {
-  return left.localeCompare(right, undefined, {sensitivity: 'base'});
+/** As the table sorts text: by the letters first, then lower case before upper case, in the language of the page. */
+function compareText(left: string, right: string, locale?: string): number {
+  return left.localeCompare(right, locale, {sensitivity: 'base'})
+    || left.localeCompare(right, locale, {sensitivity: 'case'});
 }
 
 function compareNumbers(left: number, right: number): number {

@@ -49,6 +49,12 @@ h3 {
   }
 }
 
+.last-link {
+  margin: calc(-1 * var(--mndw-space-2)) 0 var(--mndw-space-3);
+  color: var(--mndw-text-subtle);
+  font: var(--mndw-type-caption);
+}
+
 .details {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);

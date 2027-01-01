@@ -185,7 +185,7 @@
     "search": "Поиск клиентов",
     "no-connected": "Нет подключённых клиентов.",
     "no-match": "Клиенты не найдены.",
-    "caption": "Все клиенты сети",
+    "caption": "Клиенты",
     "name": "Имя",
     "open": "Открыть {name}",
     "node": "Подключённый узел",
@@ -204,7 +204,14 @@
     "order-name": "По имени",
     "order-node": "По узлу",
     "order-link": "По связи",
-    "order-ip": "По IP-адресу"
+    "order-ip": "По IP-адресу",
+    "last-wired": "Последний раз: по кабелю, {ago}",
+    "last-wired-node": "Последний раз: по кабелю, узел «{node}», {ago}",
+    "last-wifi": "Последний раз: по Wi-Fi, {ago}",
+    "last-wifi-node": "Последний раз: по Wi-Fi, узел «{node}», {ago}",
+    "count-online": "В сети: {count}",
+    "count-both": "В сети: {online} · Не в сети: {offline}",
+    "showing": "Показано {shown} из {total}"
   },
   "nodes": {
     "search": "Фильтр узлов",
@@ -261,8 +268,6 @@
   "drawer": {
     "title": "Узел сети",
     "client-title": "Устройство",
-    "client-connected": "подключён",
-    "client-disconnected": "сейчас не подключён",
     "client-settings": "Настройки клиента",
     "client-name-field": "Имя",
     "client-name-too-long": "Имя должно содержать не более 64 символов.",

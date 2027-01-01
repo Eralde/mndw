@@ -5,7 +5,7 @@ import {createAngularPluginInstance, provideTranslator} from '@mndw/sdk/angular'
 import {MwsApiService} from './api/mws-api.service';
 import {AppComponent} from './app/app.component';
 import {ExtraFeaturesBadgeComponent} from './app/extra-features-badge.component';
-import {LiveMapClientDetailsSource} from './client-details-source';
+import {clientDetailsOf} from './client-details-source';
 import {LiveMapNodeDetailsSource} from './node-details-source';
 import {openClientDrawer} from './open-client-drawer';
 import {openNodeDrawer} from './open-node-drawer';
@@ -127,7 +127,7 @@ export function createMwsMapInstance(
       configure: ({appRef, injector, component}) => {
         const dataService = injector.get(MwsDataService);
         const detailsSource = new LiveMapNodeDetailsSource(dataService.snapshots$);
-        const clientDetailsSource = new LiveMapClientDetailsSource(dataService.snapshots$);
+        const clientDetailsSource = clientDetailsOf(dataService);
 
         if (ctx.kind === 'page') {
           const hostElement = ctx.page.useHeaderSlot('after-title');

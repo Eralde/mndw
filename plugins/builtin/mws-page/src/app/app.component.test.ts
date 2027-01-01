@@ -16,7 +16,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {MwsApiService} from '../api/mws-api.service';
 import type {ParentHistory} from '../api/parent-history-api';
 import {buildMap} from '../domain/mws/map-builder';
-import type {MwsNode} from '../domain/mws/mws.types';
+import type {MwsNode, MwsOfflineClient} from '../domain/mws/mws.types';
 import {ExtraFeaturesBannerStore} from '../services/extra-features-banner.store';
 import {
   type ExtraFeaturesAvailability,
@@ -72,6 +72,7 @@ interface FakeData {
   statusService: WritableStatusServiceDouble;
   phase: ReturnType<typeof signal<MwsViewPhase>>;
   roots: ReturnType<typeof signal<MwsNode[]>>;
+  offlineClients: ReturnType<typeof signal<MwsOfflineClient[]>>;
   pollError: ReturnType<typeof signal<boolean>>;
   extraFeaturesAvailability: Signal<ExtraFeaturesAvailability>;
   extraFeaturesPresentation: Signal<ExtraFeaturesPresentation>;
@@ -134,6 +135,7 @@ function fakeData(phase: MwsViewPhase, roots: MwsNode[] = []): FakeData {
     statusService,
     phase: signal<MwsViewPhase>(phase),
     roots: signal<MwsNode[]>(roots),
+    offlineClients: signal<MwsOfflineClient[]>([]),
     pollError: signal(false),
     extraFeaturesAvailability: statusService.extraFeaturesAvailability.asReadonly(),
     extraFeaturesPresentation: statusService.extraFeaturesPresentation.asReadonly(),
@@ -674,6 +676,36 @@ describe('AppComponent', () => {
     button?.click();
 
     expect(openClient).toHaveBeenCalledWith('02:7d:4a:91:c3:43', 'Device');
+  });
+
+  it('gives the clients table the clients that are not online that the data service keeps', async () => {
+    const data = fakeData('ready', fixtureRoots());
+
+    data.offlineClients.set([{
+      mac: '02:7d:4a:91:c3:77',
+      name: 'Phone Boris',
+      registered: true,
+      ip: null,
+      uptime: null,
+      lastSeen: null,
+      connection: 'unknown',
+      port: null,
+      speed: null,
+      active: false,
+      remembered: null,
+    }]);
+
+    const fixture = render(data);
+    const table = fixture.nativeElement.querySelector<HTMLElement & {updateComplete: Promise<unknown>}>(
+      'mws-clients-table mndw-table',
+    );
+
+    await table?.updateComplete;
+
+    const names = [...fixture.nativeElement.querySelectorAll<HTMLElement>('mws-clients-table .client-name')]
+      .map((button) => button.getAttribute('aria-label'));
+
+    expect(names).toContain('Open Phone Boris');
   });
 
   it('leaves the page title to the host frame', () => {

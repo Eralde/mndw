@@ -2,7 +2,7 @@ import {ApplicationRef, signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {type TestI18n, createTestI18n} from '@mndw/sdk/testing';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import type {MwsNode} from '../../domain/mws/mws.types';
+import type {MwsNode, MwsOfflineClient} from '../../domain/mws/mws.types';
 import {type ClientZones, ClientZonesStore} from '../../services/client-zones.store';
 import {dropFocusOnMove, testClient, testNode} from '../../test-support/entry-card-test-support';
 import {TRANSLATOR} from '../../tokens';
@@ -31,6 +31,10 @@ function roots(): MwsNode[] {
   ];
 }
 
+function away(mac: string, name: string, remembered: MwsOfflineClient['remembered'] = null): MwsOfflineClient {
+  return {...testClient(mac, name, {connection: 'unknown', active: false}), remembered};
+}
+
 describe('MwsClientsTableComponent on a narrow screen', () => {
   let i18n: TestI18n;
   let zones: ReturnType<typeof signal<ClientZones>>;
@@ -50,10 +54,11 @@ describe('MwsClientsTableComponent on a narrow screen', () => {
     }).compileComponents();
   });
 
-  function render(value: MwsNode[] = roots()): Fixture {
+  function render(value: MwsNode[] = roots(), offline: MwsOfflineClient[] = []): Fixture {
     const fixture = TestBed.createComponent(MwsClientsTableComponent);
 
     fixture.componentRef.setInput('roots', value);
+    fixture.componentRef.setInput('offline', offline);
     fixture.componentInstance.narrow.set(true);
     fixture.detectChanges();
 
@@ -221,5 +226,114 @@ describe('MwsClientsTableComponent on a narrow screen', () => {
 
     expect(cards(fixture)).toHaveLength(0);
     expect(fixture.nativeElement.textContent).toContain('No clients match your search.');
+  });
+
+  describe('with clients that are not online', () => {
+    const offline = (): MwsOfflineClient[] => [
+      away('02:00:00:00:00:12', 'Zulu'),
+      away('02:00:00:00:00:11', 'Echo', {kind: 'wifi', node: {kind: 'controller'}, ageSeconds: 7300}),
+    ];
+    // The node a client was last connected to is named from the map: here the controller is "Kitchen".
+    const home = (): MwsNode[] => roots().map((root, index) => ({...root, isController: index === 0}));
+    const lists = (fixture: Fixture): HTMLElement[] => [...fixture.nativeElement.querySelectorAll('ul.entries')];
+    const count = (fixture: Fixture): string | undefined => {
+      return fixture.nativeElement.querySelector('.entries-count')?.textContent?.trim();
+    };
+
+    it('shows them in a group of their own under the others, with a heading and what the device remembers', () => {
+      const fixture = render(home(), offline());
+      const [online, offlineGroup] = lists(fixture);
+
+      expect(names(fixture)).toEqual(['Alpha', 'Beta', 'Gamma', 'Echo', 'Zulu']);
+      expect(online?.getAttribute('aria-label')).toBe('Clients');
+      expect(fixture.nativeElement.querySelectorAll('.entries-heading')).toHaveLength(1);
+      expect(offlineGroup?.getAttribute('aria-labelledby')).toBe(
+        fixture.nativeElement.querySelector('.entries-heading').id,
+      );
+      expect(fixture.nativeElement.querySelector('h2.entries-heading').textContent.trim()).toBe('Offline');
+      expect(cards(fixture)[3]?.getAttribute('aria-label')).toBe(
+        'Echo, Offline, Last time: Wi-Fi, node "Kitchen", 2 hours ago',
+      );
+      expect(cards(fixture)[4]?.getAttribute('aria-label')).toBe('Zulu, Offline');
+      expect(cards(fixture)[3]?.querySelector('.status-dot.active')).toBeNull();
+      expect(cards(fixture)[0]?.querySelector('.status-dot.active')).not.toBeNull();
+    });
+
+    it('count both groups, and only the online ones when nobody is offline', () => {
+      expect(count(render(roots(), offline()))).toBe('Online: 3 · Offline: 2');
+      expect(count(render())).toBe('Online: 3');
+    });
+
+    it('announce the count only while the person searches, not at every read of the device', () => {
+      const fixture = render(roots(), offline());
+      const line = (): Element | null => fixture.nativeElement.querySelector('.entries-count');
+
+      expect(line()?.getAttribute('role')).toBeNull();
+
+      type(fixture, 'zul');
+
+      expect(line()?.getAttribute('role')).toBe('status');
+
+      type(fixture, '');
+
+      expect(line()?.getAttribute('role')).toBeNull();
+    });
+
+    it('are searched with the others: the count says how many of all, a group without a match goes with its heading', () => {
+      const fixture = render(roots(), offline());
+
+      type(fixture, 'zul');
+
+      expect(names(fixture)).toEqual(['Zulu']);
+      expect(count(fixture)).toBe('Showing 1 of 5');
+      expect(lists(fixture)).toHaveLength(1);
+
+      type(fixture, 'gamma');
+
+      expect(names(fixture)).toEqual(['Gamma']);
+      expect(fixture.nativeElement.querySelectorAll('.entries-heading')).toHaveLength(0);
+    });
+
+    it('follow the chosen order like the others, and go by name where they have no value for it', () => {
+      const fixture = render(roots(), offline());
+
+      choose(fixture, 'ip');
+
+      expect(names(fixture)).toEqual(['Beta', 'Gamma', 'Alpha', 'Echo', 'Zulu']);
+    });
+
+    it('move to the other group with the focus when a client goes offline, and back when it returns', () => {
+      const restore = dropFocusOnMove();
+
+      try {
+        const fixture = render();
+
+        // The last one by name: going offline it keeps its place in the order, and changes only the group.
+        cards(fixture)[2]?.focus();
+
+        const fewer = roots();
+
+        fewer[1]?.clients.shift();
+        fixture.componentRef.setInput('roots', fewer);
+        fixture.componentRef.setInput('offline', [away('02:00:00:00:00:03', 'Gamma')]);
+        fixture.detectChanges();
+        TestBed.inject(ApplicationRef).tick();
+
+        expect(names(fixture)).toEqual(['Alpha', 'Beta', 'Gamma']);
+        expect(lists(fixture)).toHaveLength(2);
+        expect(document.activeElement).toBe(cards(fixture)[2]);
+        expect(document.activeElement?.getAttribute('aria-label')).toBe('Gamma, Offline');
+
+        fixture.componentRef.setInput('roots', roots());
+        fixture.componentRef.setInput('offline', []);
+        fixture.detectChanges();
+        TestBed.inject(ApplicationRef).tick();
+
+        expect(lists(fixture)).toHaveLength(1);
+        expect(document.activeElement?.getAttribute('aria-label')).toContain('Gamma, Wi-Fi');
+      } finally {
+        restore();
+      }
+    });
   });
 });

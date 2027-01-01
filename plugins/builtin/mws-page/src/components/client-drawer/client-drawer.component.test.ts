@@ -162,7 +162,7 @@ function makeDetails(
     ...nodeOverrides,
   };
 
-  return {client, node, connected};
+  return {client, node, connected, remembered: null};
 }
 
 function makeController(): MwsNode {
@@ -2331,7 +2331,7 @@ describe('ClientDrawerComponent', () => {
       expect(text(fixture)).not.toContain('Applies when the client connects over Wi-Fi.');
     });
 
-    it('uses the owner wording for both Russian connection states', () => {
+    it('says "Online" and "Offline" as the cards do, and tells the last connection of a client that is not online', () => {
       const fixture = TestBed.createComponent(ClientDrawerComponent);
 
       roots.set([makeController()]);
@@ -2339,12 +2339,23 @@ describe('ClientDrawerComponent', () => {
       testI18n.setLocale('ru', ruCatalog);
       fixture.detectChanges();
 
-      expect(element(fixture, '.client-state')?.textContent).toContain('подключён');
+      expect(element(fixture, '.client-state')?.textContent?.trim()).toBe('В сети');
+      expect(element(fixture, '.last-link')).toBeNull();
 
-      fixture.componentRef.setInput('details', makeDetails(false));
+      const offline = {
+        ...makeDetails(false, {ip: null, connection: 'unknown', uptime: null, lastSeen: null}),
+        node: null,
+        remembered: {kind: 'wifi', node: {kind: 'controller'}, ageSeconds: 7300},
+      } as const;
+
+      fixture.componentRef.setInput('details', offline);
       fixture.detectChanges();
 
-      expect(element(fixture, '.client-state')?.textContent).toContain('сейчас не подключён');
+      expect(element(fixture, '.client-state')?.textContent?.trim()).toBe('Не в сети');
+      expect(element(fixture, '.last-link')?.textContent?.trim()).toBe(
+        'Последний раз: по Wi-Fi, узел «Controller», 2 часа назад',
+      );
+      expect(text(fixture)).toContain('—');
     });
   });
 });

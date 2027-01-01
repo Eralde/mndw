@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import type {MwsClient, MwsNode} from '../../domain/mws/mws.types';
+import type {MwsClient, MwsNode, MwsOfflineClient} from '../../domain/mws/mws.types';
 import {buildClientRows, filterRows, nodeNamesByCid, sortRows, zoneNodeNames} from './clients-rows';
 
 function client(
@@ -63,12 +63,61 @@ describe('client row construction', () => {
   it('emits clients in recursive pre-order without reversing siblings', () => {
     const rows = buildClientRows(fixtureRoots());
 
-    expect(rows.map((row) => `${row.node.id}:${row.client.mac}`)).toEqual([
+    expect(rows.map((row) => `${row.node?.id}:${row.client.mac}`)).toEqual([
       'root-a:client-1',
       'root-a:client-2',
       'child-a:client-3',
       'root-b:client-4',
     ]);
+  });
+});
+
+function away(mac: string, name: string, overrides: Partial<MwsOfflineClient> = {}): MwsOfflineClient {
+  return {...client(mac, name, null, null, false), connection: 'unknown', active: false, remembered: null,
+    ...overrides};
+}
+
+describe('clients that are not online', () => {
+  const offline = [away('off-2', 'Zulu'), away('off-1', 'Echo'), away('off-3', 'alpha')];
+  const all = (): ReturnType<typeof buildClientRows> => buildClientRows(fixtureRoots(), offline);
+
+  it('come after every online client, by name, and belong to no node', () => {
+    const rows = all();
+
+    expect(rows.map((row) => row.client.mac)).toEqual([
+      'client-1',
+      'client-2',
+      'client-3',
+      'client-4',
+      'off-3',
+      'off-1',
+      'off-2',
+    ]);
+    expect(rows.slice(4).map((row) => row.node)).toEqual([null, null, null]);
+  });
+
+  it.each(['name', 'node', 'link', 'ip', 'mac', 'uptime'] as const)(
+    'stay under the online clients when sorting by %s, in both directions',
+    (key) => {
+      for (const dir of ['asc', 'desc'] as const) {
+        const macs = sortRows(all(), key, dir).map((row) => row.client.mac);
+
+        expect(macs.slice(4).sort()).toEqual(['off-1', 'off-2', 'off-3']);
+        expect(macs.slice(0, 4).sort()).toEqual(['client-1', 'client-2', 'client-3', 'client-4']);
+      }
+    },
+  );
+
+  it('keep the order by name where the column has nothing to say about them', () => {
+    for (const key of ['ip', 'uptime', 'node', 'link'] as const) {
+      expect(sortRows(all(), key, 'desc').slice(4).map((row) => row.client.name)).toEqual(['alpha', 'Echo', 'Zulu']);
+    }
+  });
+
+  it('are searched by the same fields as the others', () => {
+    expect(filterRows(all(), 'ALP').map((row) => row.client.mac)).toEqual(['client-1', 'off-3']);
+    expect(filterRows(all(), 'off-2').map((row) => row.client.mac)).toEqual(['off-2']);
+    expect(filterRows(all(), 'root-b').map((row) => row.client.mac)).toEqual(['client-4']);
   });
 });
 
@@ -102,7 +151,7 @@ describe('client row sorting', () => {
       'Delta',
       'Gamma',
     ]);
-    expect(sortRows(rows, 'node', 'desc').map((row) => row.node.name)).toEqual([
+    expect(sortRows(rows, 'node', 'desc').map((row) => row.node?.name)).toEqual([
       'Root-B',
       'Root-A',
       'Root-A',

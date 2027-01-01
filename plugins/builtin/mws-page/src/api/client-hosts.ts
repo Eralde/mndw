@@ -1,4 +1,5 @@
 import type {Client, ClientsSnapshot} from '@mndw/sdk';
+import type {MwsOfflineClient} from '../domain/mws/mws.types';
 import type {DeviceHostRecord} from './rci.types';
 
 function toDeviceHost(client: Client): DeviceHostRecord {
@@ -26,4 +27,36 @@ export function clientHosts(snapshot: ClientsSnapshot | null): DeviceHostRecord[
   }
 
   return snapshot.clients.filter((client) => client.online).map(toDeviceHost);
+}
+
+/**
+ * The clients the device knows that are not online, as the Clients card of the dashboard lists them with "Show
+ * offline" on. Not part of `clientHosts`: the map counts online clients only.
+ */
+export function offlineClients(snapshot: ClientsSnapshot | null): MwsOfflineClient[] {
+  if (snapshot === null) {
+    return [];
+  }
+
+  return snapshot.clients
+    .filter((client) => !client.online)
+    .map((client) => ({
+      mac: client.mac,
+      name: client.displayName,
+      registered: client.registered,
+      ip: null,
+      uptime: null,
+      lastSeen: client.lastSeen,
+      connection: 'unknown',
+      port: null,
+      speed: null,
+      active: false,
+      remembered: client.lastLink === null
+        ? null
+        : {
+          kind: client.lastLink.kind,
+          node: client.lastLink.node,
+          ageSeconds: Math.max(0, Math.floor((snapshot.readAt - client.lastLink.seenAt) / 1000)),
+        },
+    }));
 }

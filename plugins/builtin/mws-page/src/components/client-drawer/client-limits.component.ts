@@ -62,7 +62,7 @@ export class ClientLimitsComponent {
   protected nodeConnectedNow(node: ClientLimitNode): boolean {
     const current = this.details();
 
-    return current.connected && node.rowMac !== null && current.node.mac.toLowerCase() === node.rowMac;
+    return current.connected && node.rowMac !== null && current.node?.mac.toLowerCase() === node.rowMac;
   }
 
   protected showControls(): boolean {

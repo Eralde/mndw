@@ -1,6 +1,6 @@
 import type {OverlayLayer, OverlayOpenOptions, PluginContext} from '@mndw/sdk';
 import {Subject} from 'rxjs';
-import {afterAll, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {ClientDetailsSource} from './client-details-source';
 
 const mountComponentInOverlay = vi.fn();
@@ -96,5 +96,52 @@ describe('openClientDrawer', () => {
     expect(setInput).toHaveBeenCalledWith('details', null);
     cleanup();
     expect(snapshots.observed).toBe(false);
+  });
+
+  describe('when the window closes', () => {
+    const closeWith = (): () => void => {
+      let listener: () => void = () => undefined;
+      const open = vi.fn(() => ({onClose: (callback: () => void) => void (listener = callback)}));
+
+      openClientDrawer(context(open), {} as never, {open: vi.fn(() => new Subject())}, '02:7d:4a:91:c3:43', 'Device');
+
+      return () => listener();
+    };
+
+    afterEach(() => {
+      document.body.replaceChildren();
+    });
+
+    it.each([['data-entry-id'], ['data-client-mac']])(
+      'gives the focus to the card or the button of the client (%s), when the focus is on the page',
+      async (attribute) => {
+        const other = document.createElement('button');
+        const target = document.createElement('button');
+
+        other.setAttribute(attribute, '02:7d:4a:91:c3:99');
+        target.setAttribute(attribute, '02:7d:4a:91:c3:43');
+        document.body.append(other, target);
+
+        closeWith()();
+        await new Promise((done) => setTimeout(done, 0));
+
+        expect(document.activeElement).toBe(target);
+      },
+    );
+
+    it('leaves the focus where it is when it is not on the page', async () => {
+      const field = document.createElement('input');
+      const target = document.createElement('button');
+
+      target.dataset.entryId = '02:7d:4a:91:c3:43';
+
+      document.body.append(field, target);
+      field.focus();
+
+      closeWith()();
+      await new Promise((done) => setTimeout(done, 0));
+
+      expect(document.activeElement).toBe(field);
+    });
   });
 });

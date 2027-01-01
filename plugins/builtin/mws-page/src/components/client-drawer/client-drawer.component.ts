@@ -35,6 +35,7 @@ import {connectionLabelKey} from '../../domain/mws/client-connection';
 import {DASH, formatUptime} from '../../format';
 import {ClientZonesStore} from '../../services/client-zones.store';
 import {MwsDataService} from '../../services/mws-data.service';
+import {rememberedNodeNames, rememberedText as formatRemembered} from '../remembered-link';
 import {DEVICE_CLIENTS, OVERLAY, PLUGIN_TOASTS, TRANSLATOR} from '../../tokens';
 
 type ChangedField = 'name' | 'fixed-ip' | 'access' | 'priority' | 'speed-limit' | 'wifi';
@@ -244,6 +245,15 @@ export class ClientDrawerComponent implements OnDestroy {
     return duration === DASH ? DASH : this.t('drawer.last-seen-value', {duration});
   }
 
+  /** How a client that is not online was last connected; null when the host does not remember it. */
+  protected rememberedText(details: ClientDetails): string | null {
+    const {remembered} = details;
+
+    return remembered === null
+      ? null
+      : formatRemembered(this.translator, remembered, rememberedNodeNames(this.data.roots())(remembered.node));
+  }
+
   protected value(value: string | null): string {
     return value ?? DASH;
   }
@@ -429,7 +439,7 @@ export class ClientDrawerComponent implements OnDestroy {
   private async confirmChanges(changes: readonly ClientChange[], current: ClientDetails): Promise<boolean> {
     const nodes = changes.find((change) => change.kind === 'wifi-nodes')?.nodes;
     const here = current.connected
-      ? this.limits.nodes().find(({rowMac}) => rowMac === current.node.mac.toLowerCase())
+      ? this.limits.nodes().find(({rowMac}) => rowMac === current.node?.mac.toLowerCase())
       : undefined;
 
     if (

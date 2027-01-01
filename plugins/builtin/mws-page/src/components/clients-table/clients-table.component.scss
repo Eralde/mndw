@@ -74,6 +74,38 @@
   outline-offset: 0.125rem;
 }
 
+.entries-count {
+  margin: 0 0 var(--mndw-space-2);
+  color: var(--mndw-text-subtle);
+  font: var(--mndw-type-caption);
+}
+
+// The tab panel pads its content by one space-3; the count starts at the left edge of the title and the cards.
+:host(.narrow) .entries-count {
+  margin: calc(-1 * var(--mndw-space-1)) calc(-1 * var(--mndw-space-3)) var(--mndw-space-3);
+}
+
+// Only in the narrow view, so it has the same left edge as the count and the cards.
+.entries-heading {
+  margin: var(--mndw-space-4) calc(-1 * var(--mndw-space-3)) var(--mndw-space-2);
+  color: var(--mndw-text-subtle);
+  font: var(--mndw-type-caption);
+}
+
+// "Not online" is long. Where the name would be squeezed to a few letters (large text), it goes under the name.
+.entry.offline .entry-head {
+  flex-wrap: wrap;
+}
+
+.entry.offline .entry-title {
+  flex-basis: 6rem;
+  color: var(--mndw-text-muted);
+}
+
+.offline-link {
+  color: var(--mndw-text-subtle);
+}
+
 .status {
   margin: auto;
   color: var(--mndw-text-subtle);

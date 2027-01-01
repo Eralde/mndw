@@ -7,12 +7,15 @@ import {
 } from '@mndw/sdk';
 import {createApp} from 'vue';
 import ClientSettingsDialog from '../components/ClientSettingsDialog.vue';
+import {NO_NODE_NAMES, type NodeNames, rememberedText} from '../components/remembered-link.js';
 import type {ClientRecord} from './clients.js';
 
 export interface ClientSettingsDialogOptions {
   clients: PluginClients;
   client: ClientRecord;
   translator: Translator;
+  /** Names of the mesh nodes, for the node of a remembered connection. */
+  nodeNames?: NodeNames;
   onClosed?: () => void;
 }
 
@@ -20,6 +23,9 @@ export function openClientSettingsDialog(ctx: PluginContext, options: ClientSett
   const {client, clients, translator} = options;
   const policies = domainService(ctx, 'policies') ?? null;
   const mac = client.mac;
+  const lastLink = client.remembered === null
+    ? null
+    : rememberedText(translator, client.remembered, options.nodeNames ?? NO_NODE_NAMES);
   const toastKey = `client-settings-${mac}`;
   const notify = (tone: 'success' | 'warning' | 'error', message: string): void => {
     if (tone === 'success') {
@@ -39,6 +45,7 @@ export function openClientSettingsDialog(ctx: PluginContext, options: ClientSett
         ClientSettingsDialog,
         {
           client,
+          lastLink,
           clients,
           policies,
           translator,

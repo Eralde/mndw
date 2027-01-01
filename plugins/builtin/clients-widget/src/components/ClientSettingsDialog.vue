@@ -29,6 +29,8 @@ import {
 
 interface Props {
   client: ClientRecord;
+  /** How a client that is not online was last connected, as one sentence; null when nothing is remembered. */
+  lastLink?: string | null;
   clients: PluginClients;
   policies?: PluginPolicies | null;
   translator: Translator;
@@ -368,6 +370,7 @@ function close(): void {
     <header class="client-settings__header">
       <h3 class="client-settings__name" tabindex="-1" data-overlay-initial-focus>{{ props.client.displayName }}</h3>
       <p class="client-settings__identity">{{ props.client.mac }} · {{ headerIp }}</p>
+      <p v-if="props.lastLink" class="client-settings__last-link">{{ props.lastLink }}</p>
     </header>
 
     <p v-if="loadStatus === 'loading'" class="client-settings__state" role="status">
@@ -513,6 +516,12 @@ function close(): void {
   font: var(--mndw-type-caption);
   font-family: var(--mndw-font-mono);
   overflow-wrap: anywhere;
+}
+
+.client-settings__last-link {
+  margin: 0;
+  color: var(--mndw-text-subtle);
+  font: var(--mndw-type-caption);
 }
 
 .client-settings__state {

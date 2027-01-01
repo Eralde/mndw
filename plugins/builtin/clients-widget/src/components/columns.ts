@@ -15,6 +15,7 @@ import {
   type TitledText,
   type WakeActionView,
 } from './cell-views.js';
+import {type NodeNames, rememberedIcon, rememberedText} from './remembered-link.js';
 import {type RssiQuality, type RssiThresholds, rssiQuality} from './rssi.js';
 
 function speedText(translator: Translator, mbps: number): string {
@@ -103,11 +104,18 @@ function rssiText(rssi: number | null): string {
   return rssi === null || !Number.isFinite(rssi) ? DASH : String(rssi);
 }
 
-function connectionView(translator: Translator, row: ClientRecord, thresholds: RssiThresholds): ConnectionView {
-  const {connection, connectionType} = row;
+function connectionView(
+  translator: Translator,
+  row: ClientRecord,
+  thresholds: RssiThresholds,
+  names: NodeNames,
+): ConnectionView {
+  const {connection, connectionType, remembered} = row;
 
   if (connectionType === 'unknown' || connection === null) {
-    return {kind: 'none'};
+    return remembered === null
+      ? {kind: 'none'}
+      : {kind: 'remembered', icon: rememberedIcon(remembered), text: rememberedText(translator, remembered, names)};
   }
 
   if ('accessPointId' in connection) {
@@ -147,6 +155,7 @@ function durationView(
 export function buildColumns(
   translator: Translator,
   thresholds: RssiThresholds,
+  nodeNames: NodeNames,
   wake?: WakeHandlers,
   open?: OpenHandlers,
 ): Column<ClientRecord>[] {
@@ -170,7 +179,7 @@ export function buildColumns(
     column<ClientRecord>()({
       id: 'connection',
       label: translator.t('column.connection'),
-      accessor: (row) => connectionView(translator, row, thresholds),
+      accessor: (row) => connectionView(translator, row, thresholds, nodeNames),
       renderer: vueCell<ClientRecord, ConnectionView>()(ConnectionCell),
       hideable: true,
     }),

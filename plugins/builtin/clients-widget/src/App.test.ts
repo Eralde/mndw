@@ -6,6 +6,7 @@ import {
   ClientsReadError,
   type ClientsSnapshot,
   type ClientsState,
+  type MwsSnapshot,
   type PluginClients,
   type PluginContext,
   type PluginI18n,
@@ -15,6 +16,7 @@ import type {MndwTable} from '@mndw/ui';
 import {
   type TestClients,
   type TestClientsOptions,
+  type TestMwsOptions,
   type TestPluginContext,
   createTestI18n,
   createTestPluginContext,
@@ -176,6 +178,7 @@ function storageInstance(): PluginStorage {
 }
 
 interface MountOptions {
+  mws?: TestMwsOptions;
   clients?: TestClientsOptions | false;
   withoutSettings?: boolean;
 }
@@ -189,7 +192,9 @@ function mountWidget(i18n: PluginI18n = createTestI18n(enCatalog), options: Moun
   const fixtureContext = createTestPluginContext({
     i18n,
     storage: {instance: storageInstance()},
-    device: clientsOption === false ? {domain: false} : {domain: {clients: clientsOption}},
+    device: clientsOption === false
+      ? {domain: false}
+      : {domain: {clients: clientsOption, ...(options.mws === undefined ? {} : {mws: options.mws})}},
   });
 
   pluginContextFixtures.push(fixtureContext);
@@ -1492,5 +1497,138 @@ describe('wake on LAN', () => {
     expect(toasts()).toEqual([
       expect.objectContaining({type: 'error', message: 'Could not send the wake-up packet to Former Client A'}),
     ]);
+  });
+});
+
+describe('remembered connections of offline clients', () => {
+  const SEEN_AT = Date.UTC(2026, 11, 20, 12);
+  const THREE_DAYS_LATER = SEEN_AT + 3 * 86_400_000;
+  const KITCHEN = 'cid-kitchen';
+  const kitchenMesh: MwsSnapshot = {
+    controller: null,
+    extenders: [{cid: KITCHEN, name: 'Kitchen', model: 'Mesh node'} as MwsSnapshot['extenders'][number]],
+    issues: [],
+    readAt: THREE_DAYS_LATER,
+  };
+
+  function remembered(overrides: Partial<Client> = {}): Client {
+    return offlineClient({
+      lastLink: {kind: 'wifi', node: {kind: 'extender', cid: KITCHEN}, port: null, band: '5', seenAt: SEEN_AT},
+      ...overrides,
+    });
+  }
+
+  async function showOffline(client: Client, mws: TestMwsOptions | null = {snapshot: kitchenMesh}): Promise<void> {
+    mountWidget(
+      undefined,
+      {
+        clients: {snapshot: makeSnapshot([makeClient(), client], {memory: 'on', readAt: THREE_DAYS_LATER})},
+        ...(mws === null ? {} : {mws}),
+      },
+    );
+    await flush();
+    setOffline(true);
+    await flush();
+  }
+
+  function rememberedIcons(): HTMLElement[] {
+    return [...host.querySelectorAll<HTMLElement>('.connection-cell__remembered')];
+  }
+
+  it('shows the icon of the link with the sentence as its name, for the client that is offline', async () => {
+    await showOffline(remembered());
+
+    const [icon, ...others] = rememberedIcons();
+
+    expect(others).toEqual([]);
+    expect(icon?.getAttribute('aria-label')).toBe('Last time: Wi-Fi, node "Kitchen", 3 days ago');
+    expect(icon?.getAttribute('role')).toBe('img');
+    expect(icon?.querySelector('mndw-icon')?.getAttribute('name')).toBe('wifi');
+    expect(host.querySelector<HTMLElement & {text: string}>('mndw-tooltip')?.text).toBe(
+      icon?.getAttribute('aria-label'),
+    );
+  });
+
+  it('shows the cable icon and leaves the node out when the node has no name', async () => {
+    await showOffline(
+      remembered({
+        lastLink: {kind: 'wired', node: {kind: 'extender', cid: 'cid-unknown'}, port: '1', band: null, seenAt: SEEN_AT},
+      }),
+    );
+
+    const icon = rememberedIcons()[0];
+
+    expect(icon?.getAttribute('aria-label')).toBe('Last time: cable, 3 days ago');
+    expect(icon?.querySelector('mndw-icon')?.getAttribute('name')).toBe('ethernet-port');
+  });
+
+  it('keeps the online row as it is, with its speed and port', async () => {
+    await showOffline(remembered());
+
+    expect(text().replace(/\s+/g, ' ')).toContain('1,000 Mb/s Port 2');
+  });
+
+  it('shows no remembered icon for an offline client the memory has no entry for', async () => {
+    await showOffline(offlineClient());
+
+    expect(rememberedIcons()).toEqual([]);
+  });
+
+  it('takes the node name from the MWS service when it is there, and works without that service', async () => {
+    await showOffline(remembered(), null);
+
+    expect(rememberedIcons()[0]?.getAttribute('aria-label')).toBe('Last time: Wi-Fi, 3 days ago');
+  });
+
+  it('names the node with a later name of it, without reading the client list again', async () => {
+    await showOffline(remembered(), {snapshot: {...kitchenMesh, extenders: []}});
+
+    expect(rememberedIcons()[0]?.getAttribute('aria-label')).toBe('Last time: Wi-Fi, 3 days ago');
+
+    pluginContextFixtures.at(-1)?.mws?.setSnapshot(kitchenMesh);
+    await flush();
+
+    expect(rememberedIcons()[0]?.getAttribute('aria-label')).toBe('Last time: Wi-Fi, node "Kitchen", 3 days ago');
+    expect(currentClients?.refreshCalls).toEqual([]);
+  });
+
+  it('shows the same sentence in the dialog of the offline client', async () => {
+    mountWidget(
+      undefined,
+      {
+        clients: {
+          snapshot: makeSnapshot([makeClient(), remembered()], {memory: 'on', readAt: THREE_DAYS_LATER}),
+          settings: () => clientSettings(),
+        },
+        mws: {snapshot: kitchenMesh},
+      },
+    );
+    await flush();
+    setOffline(true);
+    await flush();
+
+    clickRow(OFFLINE_MAC);
+    await flush();
+
+    expect(openClientDialog()?.contentElement.querySelector('.client-settings__last-link')?.textContent)
+      .toBe('Last time: Wi-Fi, node "Kitchen", 3 days ago');
+  });
+
+  it('is in Russian with the accepted sentence', async () => {
+    mountWidget(
+      createTestI18n(ruCatalog, 'ru'),
+      {
+        clients: {snapshot: makeSnapshot([makeClient(), remembered()], {memory: 'on', readAt: THREE_DAYS_LATER})},
+        mws: {
+          snapshot: {...kitchenMesh,
+            extenders: [{...kitchenMesh.extenders[0], name: 'Кухня'} as MwsSnapshot['extenders'][number]]},
+        },
+      },
+    );
+    await flush();
+    setOffline(true);
+    await flush();
+
+    expect(rememberedIcons()[0]?.getAttribute('aria-label')).toBe('Последний раз: по Wi-Fi, узел «Кухня», 3 дня назад');
   });
 });

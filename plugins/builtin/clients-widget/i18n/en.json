@@ -79,6 +79,14 @@
     "message": "Data may be out of date — last updated at {time}.",
     "retry": "Retry"
   },
+  "connection": {
+    "last": {
+      "wired": "Last time: cable, {ago}",
+      "wired-node": "Last time: cable, node \"{node}\", {ago}",
+      "wifi": "Last time: Wi-Fi, {ago}",
+      "wifi-node": "Last time: Wi-Fi, node \"{node}\", {ago}"
+    }
+  },
   "elapsed": {"ago": "{duration} ago"},
   "port": "Port",
   "rssi": "RSSI",

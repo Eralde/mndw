@@ -22,7 +22,14 @@ const QUALITY_CLASS: Record<RssiQuality, string> = {
 </script>
 
 <template>
+  <!-- A remembered connection: the sentence is the tooltip and the accessible name, and the icon only draws. A finger
+       has no tooltip, so the client's dialog shows the same sentence. -->
   <template v-if="props.value.kind === 'none'">{{ DASH }}</template>
+  <mndw-tooltip v-else-if="props.value.kind === 'remembered'" :text="props.value.text">
+    <span class="connection-cell__remembered" role="img" tabindex="0" :aria-label="props.value.text">
+      <mndw-icon :name="props.value.icon" size="md" aria-hidden="true"></mndw-icon>
+    </span>
+  </mndw-tooltip>
   <template v-else-if="props.value.kind === 'wireless'">
     {{ props.value.label }}: <span
       class="connection-cell__rssi"
@@ -37,6 +44,18 @@ const QUALITY_CLASS: Record<RssiQuality, string> = {
 </template>
 
 <style scoped>
+/* The subtlest text color alone is as dark as the text beside it. Mixed 70 % with the surface it reads as dimmed and
+   stays above the 3:1 an icon needs in both default themes; an opacity on the icon would not be tied to the palette. */
+.connection-cell__remembered {
+  display: inline-flex;
+  color: color-mix(in srgb, var(--mndw-text-subtle) 70%, var(--mndw-surface));
+}
+
+.connection-cell__remembered:focus-visible {
+  outline: var(--mndw-focus-w) solid var(--mndw-focus-ring);
+  outline-offset: 0.125rem;
+}
+
 .connection-cell__rssi--good {
   color: var(--mndw-success);
 }

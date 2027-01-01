@@ -1,4 +1,4 @@
-import type {Client, ClientLink} from '@mndw/sdk';
+import type {Client, ClientLink, ClientNode} from '@mndw/sdk';
 
 export interface WiredConnectionInfo {
   speed: number | null;
@@ -14,6 +14,14 @@ export interface WirelessConnectionInfo {
   txss: number;
 }
 
+/** How a client that is not online was last connected, as `mndwd` remembers it. */
+export interface RememberedConnection {
+  kind: 'wired' | 'wifi';
+  node: ClientNode;
+  /** Whole seconds between that moment and the client list read that shows it. */
+  ageSeconds: number;
+}
+
 export interface ClientRecord {
   mac: string;
   displayName: string;
@@ -26,6 +34,8 @@ export interface ClientRecord {
   uptime: number | null;
   lastSeen: number | null;
   traffic: {rx: number; tx: number} | null;
+  /** Null for a client that is online and for one the device has no memory of. */
+  remembered: RememberedConnection | null;
 }
 
 function wiredConnection(link: Extract<ClientLink, {kind: 'wired'}>): WiredConnectionInfo {
@@ -41,7 +51,18 @@ function wirelessConnection(link: Extract<ClientLink, {kind: 'wifi'}>): Wireless
   };
 }
 
-export function toClientRecord(client: Client): ClientRecord {
+function rememberedOf(client: Client, readAt: number): RememberedConnection | null {
+  const last = client.lastLink;
+
+  if (client.online || last === null) {
+    return null;
+  }
+
+  return {kind: last.kind, node: last.node, ageSeconds: Math.max(0, Math.floor((readAt - last.seenAt) / 1000))};
+}
+
+/** `readAt` is when the client list was read; the age of a remembered connection counts up to it. */
+export function toClientRecord(client: Client, readAt: number): ClientRecord {
   const {link} = client;
   let connectionType: HostConnectionType = 'unknown';
   let connection: ClientRecord['connection'] = null;
@@ -66,6 +87,7 @@ export function toClientRecord(client: Client): ClientRecord {
     uptime: client.uptime,
     lastSeen: client.lastSeen,
     traffic: client.traffic === null ? null : {rx: client.traffic.rx, tx: client.traffic.tx},
+    remembered: rememberedOf(client, readAt),
   };
 }
 

@@ -2,6 +2,12 @@ import type {Client} from '@mndw/sdk';
 import {describe, expect, it} from 'vitest';
 import {type ClientRecord, filterVisibleClients, toClientRecord} from './clients.js';
 
+const READ_AT = Date.UTC(2026, 11, 26, 12);
+
+function recordOf(source: Client): ClientRecord {
+  return toClientRecord(source, READ_AT);
+}
+
 function client(overrides: Partial<Client> = {}): Client {
   return {
     mac: '02:7d:4a:91:c3:43',
@@ -46,7 +52,7 @@ function names(records: ClientRecord[]): string[] {
 
 describe('toClientRecord — wired and Wi-Fi views', () => {
   it('maps a wired client with its port and speed', () => {
-    expect(toClientRecord(client())).toEqual({
+    expect(recordOf(client())).toEqual({
       mac: '02:7d:4a:91:c3:43',
       displayName: 'Client A',
       hostname: 'client-a',
@@ -58,11 +64,12 @@ describe('toClientRecord — wired and Wi-Fi views', () => {
       uptime: 1483,
       lastSeen: 12,
       traffic: {rx: 1000, tx: 500},
+      remembered: null,
     });
   });
 
   it('keeps missing wired details null', () => {
-    const record = toClientRecord(client({
+    const record = recordOf(client({
       link: {kind: 'wired', node: {kind: 'controller'}, port: null, speed: null},
     }));
 
@@ -70,7 +77,7 @@ describe('toClientRecord — wired and Wi-Fi views', () => {
   });
 
   it('maps a Wi-Fi client with its access point, rate, streams, and RSSI', () => {
-    const record = toClientRecord(client({
+    const record = recordOf(client({
       link: {
         kind: 'wifi',
         node: {kind: 'extender', cid: 'cid-1'},
@@ -93,7 +100,7 @@ describe('toClientRecord — wired and Wi-Fi views', () => {
   });
 
   it('keeps zero values reported for a Wi-Fi client, including RSSI 0', () => {
-    const record = toClientRecord(client({
+    const record = recordOf(client({
       link: {
         kind: 'wifi',
         node: {kind: 'controller'},
@@ -115,7 +122,7 @@ describe('toClientRecord — wired and Wi-Fi views', () => {
   });
 
   it('defaults missing Wi-Fi counters and keeps a missing RSSI null', () => {
-    const record = toClientRecord(client({
+    const record = recordOf(client({
       link: {
         kind: 'wifi',
         node: {kind: 'controller'},
@@ -134,7 +141,7 @@ describe('toClientRecord — wired and Wi-Fi views', () => {
 
 describe('toClientRecord — unknown and offline views', () => {
   it('shows an online host with neither port nor access point as unknown, not wired', () => {
-    const record = toClientRecord(client({link: {kind: 'unknown', node: {kind: 'controller'}}}));
+    const record = recordOf(client({link: {kind: 'unknown', node: {kind: 'controller'}}}));
 
     expect(record.connectionType).toBe('unknown');
     expect(record.connection).toBeNull();
@@ -143,7 +150,7 @@ describe('toClientRecord — unknown and offline views', () => {
   });
 
   it('marks an offline client inactive and down', () => {
-    const record = toClientRecord(offline());
+    const record = recordOf(offline());
 
     expect(record.active).toBe(false);
     expect(record.link).toBe('down');
@@ -152,20 +159,52 @@ describe('toClientRecord — unknown and offline views', () => {
   });
 });
 
+describe('toClientRecord — remembered connection', () => {
+  const lastLink: Client['lastLink'] = {
+    kind: 'wifi',
+    node: {kind: 'extender', cid: 'cid-kitchen'},
+    port: null,
+    band: '5',
+    seenAt: READ_AT - 90_500,
+  };
+
+  it('counts the age of a link of an offline client up to the read, in whole seconds', () => {
+    expect(recordOf(offline({lastLink})).remembered).toEqual({
+      kind: 'wifi',
+      node: {kind: 'extender', cid: 'cid-kitchen'},
+      ageSeconds: 90,
+    });
+  });
+
+  it('never shows a remembered link on a client that is online', () => {
+    expect(recordOf(client({lastLink})).remembered).toBeNull();
+  });
+
+  it('has none for an offline client the memory does not know', () => {
+    expect(recordOf(offline()).remembered).toBeNull();
+  });
+
+  it('keeps the age at zero when the link was seen after the read', () => {
+    const later = {...lastLink, seenAt: READ_AT + 5_000};
+
+    expect(recordOf(offline({lastLink: later})).remembered?.ageSeconds).toBe(0);
+  });
+});
+
 describe('toClientRecord — traffic counters', () => {
   it('keeps rx and tx as the device reports them without swapping them', () => {
-    const record = toClientRecord(client({traffic: {rx: 1200, tx: 340}}));
+    const record = recordOf(client({traffic: {rx: 1200, tx: 340}}));
 
     expect(record.traffic).toEqual({rx: 1200, tx: 340});
   });
 
   it('keeps missing traffic counters null', () => {
-    expect(toClientRecord(client({traffic: null})).traffic).toBeNull();
+    expect(recordOf(client({traffic: null})).traffic).toBeNull();
   });
 });
 
 describe('filterVisibleClients', () => {
-  const records = [toClientRecord(client()), toClientRecord(offline())];
+  const records = [recordOf(client()), recordOf(offline())];
 
   it('hides inactive clients when showOffline is false', () => {
     expect(names(filterVisibleClients(records, false))).toEqual(['Client A']);

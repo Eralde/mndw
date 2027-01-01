@@ -20,6 +20,7 @@ function record(overrides: Partial<ClientRecord> = {}): ClientRecord {
     uptime: null,
     lastSeen: null,
     traffic: null,
+    remembered: null,
     ...overrides,
   };
 }

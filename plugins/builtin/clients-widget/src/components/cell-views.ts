@@ -52,7 +52,15 @@ export interface WirelessConnectionView {
   title?: string;
 }
 
+/** An offline client's last known connection: the icon of the link, and the sentence a person reads for it. */
+export interface RememberedConnectionView {
+  kind: 'remembered';
+  icon: 'wifi' | 'ethernet-port';
+  text: string;
+}
+
 export type ConnectionView =
   | {kind: 'none'}
+  | RememberedConnectionView
   | WirelessConnectionView
   | {kind: 'wired'; speed: string; port: string};

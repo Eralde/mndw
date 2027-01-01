@@ -4,6 +4,7 @@ import {createTestI18n} from '@mndw/sdk/testing';
 import type {ClientRecord, WirelessConnectionInfo} from '../services/clients.js';
 import type {ClientNameView, ConnectionView, TitledText} from './cell-views.js';
 import {type WakeHandlers, buildColumns} from './columns.js';
+import {NO_NODE_NAMES} from './remembered-link.js';
 import {DEFAULT_RSSI_THRESHOLDS} from './rssi.js';
 
 const translator = createTestI18n({
@@ -23,6 +24,8 @@ const translator = createTestI18n({
   'rssi-level.weak': 'Signal: weak',
   'port': 'Port',
   'elapsed.ago': '{duration} ago',
+  'connection.last.wifi': 'Last time: Wi-Fi, {ago}',
+  'connection.last.wifi-node': 'Last time: Wi-Fi, node "{node}", {ago}',
   'client-dialog.open': 'Client settings: {name}',
 });
 
@@ -41,12 +44,13 @@ function client(overrides: Partial<ClientRecord> = {}): ClientRecord {
     uptime: null,
     lastSeen: null,
     traffic: null,
+    remembered: null,
     ...overrides,
   };
 }
 
 function accessorOf(id: string): (row: ClientRecord) => unknown {
-  const col = buildColumns(translator, DEFAULT_RSSI_THRESHOLDS).find((candidate) => candidate.id === id);
+  const col = buildColumns(translator, DEFAULT_RSSI_THRESHOLDS, NO_NODE_NAMES).find((candidate) => candidate.id === id);
 
   if (col === undefined || typeof col.accessor !== 'function') {
     throw new Error(`no function accessor for ${id}`);
@@ -57,13 +61,13 @@ function accessorOf(id: string): (row: ClientRecord) => unknown {
 
 describe('buildColumns', () => {
   it('produces the expected column ids in order', () => {
-    expect(buildColumns(translator, DEFAULT_RSSI_THRESHOLDS).map((column) => column.id))
+    expect(buildColumns(translator, DEFAULT_RSSI_THRESHOLDS, NO_NODE_NAMES).map((column) => column.id))
       .toEqual(['name', 'address', 'connection', 'uptime', 'lastSeen']);
   });
 
   it('marks only address/connection/uptime/lastSeen hideable; name explicitly not', () => {
     const byId = new Map(
-      buildColumns(translator, DEFAULT_RSSI_THRESHOLDS).map((column) => [column.id, column.hideable]),
+      buildColumns(translator, DEFAULT_RSSI_THRESHOLDS, NO_NODE_NAMES).map((column) => [column.id, column.hideable]),
     );
 
     expect(byId.get('name')).toBe(false);
@@ -72,7 +76,9 @@ describe('buildColumns', () => {
   });
 
   it('pins the name column and marks uptime/lastSeen nowrap', () => {
-    const byId = new Map(buildColumns(translator, DEFAULT_RSSI_THRESHOLDS).map((column) => [column.id, column]));
+    const byId = new Map(
+      buildColumns(translator, DEFAULT_RSSI_THRESHOLDS, NO_NODE_NAMES).map((column) => [column.id, column]),
+    );
 
     expect(byId.get('name')?.sticky).toBe('start');
     expect(byId.get('name')?.width).toBe('12rem');
@@ -94,7 +100,7 @@ describe('buildColumns', () => {
     wake?: WakeHandlers,
     open?: {onOpen: (client: ClientRecord) => void},
   ): ClientNameView {
-    const col = buildColumns(translator, DEFAULT_RSSI_THRESHOLDS, wake, open).find((candidate) =>
+    const col = buildColumns(translator, DEFAULT_RSSI_THRESHOLDS, NO_NODE_NAMES, wake, open).find((candidate) =>
       candidate.id === 'name'
     );
 
@@ -194,6 +200,18 @@ describe('buildColumns', () => {
       );
   });
 
+  it('connection accessor shows the remembered connection of an offline client, and a dash without one', () => {
+    const offline = {active: false, link: 'down'} as const;
+    const remembered = {kind: 'wifi', node: {kind: 'controller'}, ageSeconds: 3 * 86_400} as const;
+    const named = buildColumns(translator, DEFAULT_RSSI_THRESHOLDS, {controller: 'Router', extenders: new Map()})
+      .find((candidate) => candidate.id === 'connection')?.accessor as (row: ClientRecord) => unknown;
+
+    expect(named(client({...offline, remembered}))).toEqual(
+      {kind: 'remembered', icon: 'wifi', text: 'Last time: Wi-Fi, node "Router", 3 days ago'} satisfies ConnectionView,
+    );
+    expect(accessorOf('connection')(client({...offline, remembered: null}))).toEqual({kind: 'none'});
+  });
+
   it('connection accessor is none for unknown', () => {
     expect(accessorOf('connection')(client())).toEqual({kind: 'none'} satisfies ConnectionView);
   });
@@ -233,7 +251,7 @@ describe('buildColumns', () => {
   });
 
   it('formats durations, speeds and the "ago" message in Russian', () => {
-    const columns = buildColumns(russianTranslator, DEFAULT_RSSI_THRESHOLDS);
+    const columns = buildColumns(russianTranslator, DEFAULT_RSSI_THRESHOLDS, NO_NODE_NAMES);
     const accessor = (id: string): (row: ClientRecord) => unknown =>
       columns.find((candidate) => candidate.id === id)?.accessor as (row: ClientRecord) => unknown;
     const wireless: WirelessConnectionInfo = {accessPointId: 'ap0', txrate: 300, rssi: -50, txss: 2};

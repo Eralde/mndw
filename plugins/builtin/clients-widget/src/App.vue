@@ -13,6 +13,7 @@ import type {MndwSwitch} from '@mndw/ui';
 import {type Subscription} from 'rxjs';
 import {computed, onMounted, onUnmounted, ref, watchEffect} from 'vue';
 import ClientsTable from './components/ClientsTable.vue';
+import {NO_NODE_NAMES, type NodeNames, nodeNamesOf, sameNodeNames} from './components/remembered-link.js';
 import {DEFAULT_RSSI_THRESHOLDS, isValidRssiThresholds, type RssiThresholds} from './components/rssi.js';
 import {type ClientRecord, filterVisibleClients, toClientRecord} from './services/clients.js';
 import {openClientSettingsDialog} from './services/open-client-settings.js';
@@ -32,6 +33,7 @@ type ClientLoadError = string;
 const translator = useTranslator(props.ctx.i18n);
 const t = (key: string, values?: Record<string, unknown>): string => translator.t(key, values);
 const clients = domainService(props.ctx, 'clients');
+const mws = domainService(props.ctx, 'mws');
 const clientSettingsAvailable = typeof clients?.settings === 'function';
 const widget = ref<HTMLElement | null>(null);
 const loadState = ref<LoadState<ClientRecord[], ClientLoadError>>(
@@ -43,6 +45,7 @@ const showOffline = ref(false);
 const refreshIntervalSeconds = ref(DEFAULT_INTERVAL_SECONDS);
 const wakeSending = ref<string[]>([]);
 const rssiThresholds = ref<RssiThresholds>({...DEFAULT_RSSI_THRESHOLDS});
+const nodeNames = ref<NodeNames>(NO_NODE_NAMES);
 const columnVisibility = ref<Record<string, boolean>>(
   Object.fromEntries(COLUMN_KEYS.map((key) => [key, key !== 'lastSeen'])),
 );
@@ -54,13 +57,14 @@ const unsubscribeLocale = bindLocale(props.ctx.i18n, () => {
 });
 
 let watchSubscription: Subscription | null = null;
+let mwsSubscription: Subscription | null = null;
 let lastReportedError: ClientsState['error'] = null;
 const wakeAbort = new AbortController();
 const WAKE_SENT_TOAST_MS = 4000;
 
 function recordsOf(snapshot: ClientsSnapshot): ClientRecord[] {
   return snapshot.clients
-    .map(toClientRecord)
+    .map((client) => toClientRecord(client, snapshot.readAt))
     .sort((left, right) => left.displayName.localeCompare(right.displayName));
 }
 
@@ -105,6 +109,16 @@ function startWatching(): void {
 
   watchSubscription = next;
   previous?.unsubscribe();
+}
+
+// The names come from what the MWS service already reads for the client list: this starts no read of its own. A new
+// object is stored only when a name changed, because the table is rebuilt for every new one.
+function takeNodeNames(): void {
+  const next = nodeNamesOf(mws?.snapshot ?? null);
+
+  if (!sameNodeNames(next, nodeNames.value)) {
+    nodeNames.value = next;
+  }
 }
 
 function stopWatching(): void {
@@ -212,6 +226,7 @@ function openClientSettings(client: ClientRecord): void {
     clients,
     client,
     translator,
+    nodeNames: nodeNames.value,
     onClosed: () => focusClientSettingsButton(client.mac),
   });
 }
@@ -358,6 +373,9 @@ function restore(key: string, apply: (raw: string) => void): void {
 
 onMounted(() => {
   startWatching();
+  takeNodeNames();
+
+  mwsSubscription = mws?.snapshot$.subscribe(takeNodeNames) ?? null;
 
   restore(KEY_COLUMNS, applyStoredColumns);
   restore(KEY_OFFLINE, applyStoredOffline);
@@ -369,6 +387,7 @@ onUnmounted(() => {
   unsubscribeLocale();
   wakeAbort.abort();
   stopWatching();
+  mwsSubscription?.unsubscribe();
 });
 </script>
 
@@ -397,6 +416,7 @@ onUnmounted(() => {
       :column-visibility="columnVisibility"
       :error="tableError"
       :loading="loadState.status === 'loading'"
+      :node-names="nodeNames"
       :rssi-thresholds="rssiThresholds"
       :show-offline="showOffline"
       :translator="translator"

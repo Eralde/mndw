@@ -27,6 +27,7 @@ function row(): ClientRecord {
     uptime: null,
     lastSeen: null,
     traffic: null,
+    remembered: null,
   };
 }
 
@@ -113,6 +114,20 @@ describe('ConnectionCell through vueCell', () => {
     expect(node.querySelector('br')).not.toBeNull();
     expect(node.textContent).toContain('1000 Mbps');
     expect(node.textContent).toContain('Port 3');
+    destroy();
+  });
+
+  it('draws a remembered connection as an icon that is named and described by the sentence', () => {
+    const {node, destroy} = mount({kind: 'remembered', icon: 'wifi', text: 'Last time: Wi-Fi, 3 days ago'});
+    const trigger = node.querySelector<HTMLElement>('.connection-cell__remembered');
+
+    expect(node.querySelector<HTMLElement & {text: string}>('mndw-tooltip')?.text).toBe('Last time: Wi-Fi, 3 days ago');
+    expect(trigger?.getAttribute('role')).toBe('img');
+    expect(trigger?.getAttribute('aria-label')).toBe('Last time: Wi-Fi, 3 days ago');
+    expect(trigger?.getAttribute('tabindex')).toBe('0');
+    expect(trigger?.querySelector<HTMLElement & {name: string}>('mndw-icon')?.name).toBe('wifi');
+    expect(trigger?.querySelector('mndw-icon')?.getAttribute('aria-hidden')).toBe('true');
+    expect(node.textContent?.trim()).toBe('');
     destroy();
   });
 });

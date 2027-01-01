@@ -4,6 +4,7 @@ import type {Translator} from '@mndw/sdk';
 import type {MndwRowActivateDetail} from '@mndw/ui';
 import type {ClientRecord} from '../services/clients.js';
 import {buildColumns} from './columns.js';
+import type {NodeNames} from './remembered-link.js';
 import type {RssiThresholds} from './rssi.js';
 
 interface Props {
@@ -11,6 +12,8 @@ interface Props {
   columnVisibility: Record<string, boolean>;
   error: string | null;
   loading: boolean;
+  /** Names of the mesh nodes, for the node of a remembered connection. */
+  nodeNames: NodeNames;
   rssiThresholds: RssiThresholds;
   showOffline: boolean;
   translator: Translator;
@@ -29,6 +32,7 @@ const columns = computed(() =>
   buildColumns(
     props.translator,
     props.rssiThresholds,
+    props.nodeNames,
     {
       // The getter reads the prop when the cell renders. Reading it here would make every press rebuild the columns.
       isSending: (mac) => props.wakeSending?.includes(mac) ?? false,

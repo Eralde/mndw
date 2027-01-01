@@ -31,6 +31,9 @@ A part with nothing in it is left out.
 - The Clients card: click a client's row to change its name, fixed IP address, internet access, traffic priority and
   speed limit. Access and the speed limit can follow a schedule, and download and upload can have different limits. The
   dialog asks before it removes a name, and says when the device refused the change, did not save it or did not answer.
+- The Clients card shows how an offline client was connected the last time: a pale cable or Wi-Fi icon, with a tooltip
+  such as "Last time: Wi-Fi, node "Kitchen", 3 days ago". The window of the client shows the same line, so a phone has
+  it too. This needs Background device access.
 - With Background device access on, mndw remembers for 90 days how each client was connected. Settings says so under
   the switch, and **Forget remembered connections** below it deletes this memory.
 - You can select and copy the text next to a switch, a checkbox and a radio button. Selecting it does not change the

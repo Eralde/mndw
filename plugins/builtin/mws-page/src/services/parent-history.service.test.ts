@@ -282,6 +282,21 @@ describe('ParentHistoryService', () => {
       expect(reads).toBe(3);
     });
 
+    it('leaves no follow-up pending once the service is destroyed', async () => {
+      const service = makeService();
+
+      service.watch('drawer');
+      await settle();
+      service.nodeChanged();
+      await settle();
+
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+      TestBed.resetTestingModule();
+
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
     it('skips the follow-up when the page became hidden meanwhile', async () => {
       const service = makeService();
 

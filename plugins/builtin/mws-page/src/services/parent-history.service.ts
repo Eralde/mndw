@@ -56,6 +56,7 @@ export class ParentHistoryService {
       this.destroyed = true;
 
       this.leases.clear();
+      this.clearFollowUps();
       document.removeEventListener('visibilitychange', onVisibility);
       this.abortController?.abort();
       this.ticker.destroy();
@@ -112,9 +113,7 @@ export class ParentHistoryService {
 
     this.refresh();
 
-    for (const timer of this.followUps) {
-      clearTimeout(timer);
-    }
+    this.clearFollowUps();
 
     // `refresh` looks again at the lease and the backend, so a follow-up after the drawer closed reads nothing.
     this.followUps = PARENT_HISTORY_FOLLOW_UPS_MS.map((delay) => {
@@ -127,6 +126,18 @@ export class ParentHistoryService {
         delay,
       );
     });
+  }
+
+  /**
+   * Only a new change or the end of the service clears the waits. `stop` must not: a drawer that closes and opens again
+   * within the waits still needs the later read.
+   */
+  private clearFollowUps(): void {
+    for (const timer of this.followUps) {
+      clearTimeout(timer);
+    }
+
+    this.followUps = [];
   }
 
   private syncTicker(readNow: boolean): void {

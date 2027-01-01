@@ -1,3 +1,6 @@
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+
 import {describe, expect, it} from 'vitest';
 
 import {selectTestScope} from './ci-test-scope';
@@ -31,6 +34,11 @@ describe('selectTestScope', () => {
     {changedFiles: ['contracts/tokens.json'], expected: 'full', name: 'uses full scope for contracts'},
     {changedFiles: ['.github/workflows/ci-ts.yml'], expected: 'full', name: 'uses full scope for CI workflows'},
     {
+      changedFiles: ['daemon/mndwd/internal/svgcheck/check.go'],
+      expected: 'full',
+      name: 'uses full scope for daemon Go changes outside workspace packages',
+    },
+    {
       changedFiles: ['docs/ai/testing.md', 'README.md', 'frontend/ui/CHANGELOG.md'],
       expected: 'affected',
       name: 'ignores documentation and Markdown files',
@@ -39,5 +47,14 @@ describe('selectTestScope', () => {
     {changedFiles: [], expected: 'affected', name: 'uses affected scope when no files remain'},
   ])('$name', ({changedFiles, expected}) => {
     expect(selectTestScope(changedFiles, packageDirs)).toBe(expected);
+  });
+
+  it('starts CI TS for daemon SVG checker Go changes', () => {
+    const workflow = readFileSync(resolve(import.meta.dirname, '../../.github/workflows/ci-ts.yml'), 'utf8');
+    const goExclusion = workflow.indexOf('- \'!**/*.go\'');
+    const svgcheckInclusion = workflow.indexOf('- \'daemon/mndwd/internal/svgcheck/**\'');
+
+    expect(goExclusion).toBeGreaterThanOrEqual(0);
+    expect(svgcheckInclusion).toBeGreaterThan(goExclusion);
   });
 });

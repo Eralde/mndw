@@ -6,6 +6,7 @@ on:
     paths:
       - '**'
       - '!**/*.go'
+      - 'daemon/mndwd/internal/svgcheck/**'
       - '!**/go.mod'
       - '!**/go.sum'
       - '!go.work'

@@ -35,10 +35,14 @@ export interface ClientSegment {
   readonly description: string | null;
 }
 
+/** How `mndwd` last saw a client connected. It keeps this for 90 days, for at most 500 clients. */
 export interface RememberedLink {
   readonly kind: 'wired' | 'wifi';
+  /** Where the client was attached; an extender's `cid` matches `MwsExtender.cid`. */
   readonly node: ClientNode;
+  /** The cable port when the device named it; null for Wi-Fi and when it did not. */
   readonly port: string | null;
+  /** The band of the access point for Wi-Fi; null for a cable and when the device did not say. */
   readonly band: '2.4' | '5' | '6' | null;
   /** Epoch ms of the last read that saw this link. */
   readonly seenAt: number;
@@ -70,7 +74,10 @@ export interface Client {
   readonly lastSeen: number | null;
   /** Byte counters as the device reports them (`rxbytes`, `txbytes`); null when not reported. */
   readonly traffic: {readonly rx: number; readonly tx: number} | null;
-  /** How mndwd last saw it connected. Never mixed into `link`. */
+  /**
+   * How `mndwd` last saw a client that is not online connected. Null for a client that is online, for one the memory
+   * has no entry for, and whenever `ClientsSnapshot.memory` is not `on`. Never mixed into `link`.
+   */
   readonly lastLink: RememberedLink | null;
 }
 
@@ -80,7 +87,14 @@ export interface ClientsSnapshot {
   /** Which command answered: `show device-list`, or `show ip hotspot` on firmware without it. */
   readonly source: 'device-list' | 'hotspot';
   readonly issues: readonly {readonly index: number; readonly reason: 'not-an-object' | 'invalid-mac'}[];
-  /** `on`: lastLink filled; `off`: memory or extra features off; `unavailable`: mndwd did not answer. */
+  /**
+   * `on`: `lastLink` is filled where the memory has an entry. `off`: the extra features are off, so nothing is shown.
+   * `unavailable`: `mndwd` did not answer, or has not yet. The host reads the memory when a plugin first calls
+   * `watch()`, every 5 minutes while watched (after 30 seconds when a read failed) and when the tab comes back.
+   * `refresh()` does not read it: it gets what the last `watch()` read, and `unavailable` before the first one. A
+   * change of the memory, also a deletion by the person in Settings, reaches `watch()` and `snapshot` at once, not
+   * `snapshot$`.
+   */
   readonly memory: 'on' | 'off' | 'unavailable';
   readonly readAt: number;
 }

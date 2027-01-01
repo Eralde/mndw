@@ -91,6 +91,7 @@ export const SELF_UPDATE_STATUS_URL = '/api/mgmt/self-update/status';
 export const SELF_UPDATE_CHECK_URL = '/api/mgmt/self-update/check';
 export const SELF_UPDATE_APPLY_URL = '/api/mgmt/self-update/apply';
 export const SELF_UPDATE_REVERT_URL = '/api/mgmt/self-update/revert';
+export const CLIENT_LINKS_URL = '/api/mndw/client-links';
 export const SERVICE_LIST_URL = '/api/mgmt/service/list';
 export const SERVICE_STATUS_URL = '/api/mgmt/service/status';
 export const SERVICE_START_URL = '/api/mgmt/service/start';

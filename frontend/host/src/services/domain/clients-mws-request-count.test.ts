@@ -2,6 +2,7 @@ import {type BaseHttpResponse, type HttpTransport, RciManager} from '@rci-tools/
 import {of} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {ClientsService} from './clients/clients.service.js';
+import {createFakeClientLinks} from '../../testing/client-links.js';
 import {createMwsService} from './mws/mws.service.js';
 
 const CLIENT_MAC = '02:00:00:00:00:01';
@@ -169,9 +170,15 @@ class FakeDevice {
 function makeServices(device: FakeDevice) {
   const session = new AbortController();
   const mws = createMwsService({rci: device.rci, getSessionSignal: () => session.signal});
-  const clients = new ClientsService({rci: device.rci, mws, getSessionSignal: () => session.signal});
+  const links = createFakeClientLinks();
+  const clients = new ClientsService({
+    rci: device.rci,
+    mws,
+    links,
+    getSessionSignal: () => session.signal,
+  });
 
-  return {mws, clients, destroy: (): void => device.rci.destroy()};
+  return {mws, clients, links, destroy: (): void => device.rci.destroy()};
 }
 
 function countsOf(device: FakeDevice): RequestCounts {
@@ -212,6 +219,21 @@ async function afterCount(scenario: Scenario): Promise<RequestCounts> {
   return counts;
 }
 
+async function memoryReadCount(minutes: number): Promise<{device: number; mndwd: number}> {
+  const device = new FakeDevice();
+  const services = makeServices(device);
+  const subscription = services.clients.watch({intervalMs: 3_000}).subscribe();
+
+  await vi.advanceTimersByTimeAsync(minutes * 60_000 - 1);
+  subscription.unsubscribe();
+
+  const counts = {device: countsOf(device).byPath['show.device-list'] ?? 0, mndwd: services.links.reads()};
+
+  services.destroy();
+
+  return counts;
+}
+
 async function settingsCount(supportKnown: boolean): Promise<RequestCounts> {
   const device = new FakeDevice();
   const services = makeServices(device);
@@ -244,6 +266,11 @@ describe('device request counts for client and MWS readers', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('asks mndwd for the remembered connections once in 5 minutes, beside the client list reads', async () => {
+    expect(await memoryReadCount(1)).toEqual({device: 20, mndwd: 1});
+    expect(await memoryReadCount(11)).toEqual({device: 220, mndwd: 3});
   });
 
   it.each([

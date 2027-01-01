@@ -21,6 +21,7 @@ import {
 import {type RciService, createRciService} from './services/rci.service.js';
 import {type InterfacesService, createInterfacesService} from './services/interfaces/interfaces.service.js';
 import {type PoliciesService, createPoliciesService} from './services/domain/policies/policies.service.js';
+import {createClientLinksClient} from './services/domain/clients/client-links-client.js';
 import {type ClientsService, createClientsService} from './services/domain/clients/clients.service.js';
 import {type MwsService, createMwsService} from './services/domain/mws/mws.service.js';
 import {type HistoryService, createHistoryService} from './services/history.service.js';
@@ -168,7 +169,12 @@ export function createHostServices(env: HostEnv = {}): HostServices {
   const rci = createRciService();
   const interfaces = createInterfacesService({rci: rci.driver});
   const mws = createMwsService({rci: rci.driver, document: env.document});
-  const clients = createClientsService({rci: rci.driver, mws, document: env.document});
+  const clients = createClientsService({
+    rci: rci.driver,
+    mws,
+    links: createClientLinksClient(fetchImpl, restOptions),
+    document: env.document,
+  });
   // Both services write a client's `ip hotspot host` row; the saved configuration can lag behind either.
   const policies = createPoliciesService({
     rci: rci.driver,

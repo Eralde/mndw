@@ -88,8 +88,45 @@ export async function refreshClients(
 `ClientsSnapshot.clients` contains regular clients and `extenders` contains mesh nodes. Device order is preserved.
 `uptime` is seconds since the connection started. `firstSeen` and `lastSeen` are seconds ago counted at `readAt`;
 `traffic.rx` and `traffic.tx` are byte counts. `readAt` is epoch milliseconds. A wired or Wi-Fi `link` describes the
-current connection; it is `unknown` when the device reports no current link. `lastLink` comes from optional connection
-memory and can be `null`; `memory` says whether that data is on, off, or unavailable.
+current connection; it is `unknown` when the device reports no current link.
+
+### Remembered connections
+
+A client that is not online has no port and no access point, so its `link` is `unknown`. With the extra features on,
+`mndwd` remembers for 90 days (500 clients at most) how each client was last connected, and the host puts that into
+`lastLink` of a client that is not online. `lastLink` is `null` for a client that is online, for one the device has no
+entry for, and whenever `memory` is not `on`. It is never mixed into `link`.
+
+| `memory` | Meaning |
+| --- | --- |
+| `on` | The memory answered; `lastLink` is filled where there is an entry. |
+| `off` | The extra features are off. The file stays on the device but is not current, so `lastLink` is `null`. |
+| `unavailable` | `mndwd` has not answered yet, or failed to. The client list itself is not affected. |
+
+The host reads the memory when a plugin first calls `watch()`, then every 5 minutes while any plugin watches and when
+the tab comes back, and not with every client list read. After a read that failed it tries again after 30 seconds. The
+memory is not read for `refresh()`: a `refresh()` gets what the last `watch()` read, and `unavailable` before the first
+one. A change of the memory (an answer, or a deletion by the person in Settings) reaches the `watch()` streams and
+`snapshot` at once, but not `snapshot$`, which emits with client list reads only.
+`RememberedLink.node` says where the client was attached (`{kind: 'extender', cid}` matches `MwsExtender.cid`), `port`
+is the cable port when the device named it, `band` the band of the access point for a Wi-Fi link, and `seenAt` is epoch
+milliseconds.
+
+```ts
+import type {Client} from '@mndw/sdk';
+
+export function lastConnection(client: Client): string | null {
+  const last = client.lastLink;
+
+  if (client.online || last === null) {
+    return null;
+  }
+
+  const how = last.kind === 'wired' ? 'cable' : 'Wi-Fi';
+
+  return `${how}, last seen ${new Date(last.seenAt).toISOString()}`;
+}
+```
 
 ## Wake a client
 

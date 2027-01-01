@@ -136,7 +136,10 @@ const fixtureMappings: readonly FixtureMapping[] = [
   },
   {
     source: 'contracts/clients/fixtures',
-    destinations: ['daemon/mndwd/internal/clientlinks/fixtures'],
+    destinations: [
+      'daemon/mndwd/internal/clientlinks/fixtures',
+      'frontend/host/src/services/domain/clients/fixtures/links',
+    ],
   },
   {
     source: 'contracts/csp',

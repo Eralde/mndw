@@ -75,6 +75,11 @@ export class SharedPollingService<Value, State> {
     return this.watchers.size > 0;
   }
 
+  /** Sends the current state to the watchers, for a change that did not come from a read. */
+  public publish(): void {
+    this.publishState();
+  }
+
   public bindSession(): AbortSignal {
     const signal = this.getSessionSignal();
 

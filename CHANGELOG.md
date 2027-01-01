@@ -31,6 +31,8 @@ A part with nothing in it is left out.
 - The Clients card: click a client's row to change its name, fixed IP address, internet access, traffic priority and
   speed limit. Access and the speed limit can follow a schedule, and download and upload can have different limits. The
   dialog asks before it removes a name, and says when the device refused the change, did not save it or did not answer.
+- With Background device access on, mndw remembers for 90 days how each client was connected. Settings says so under
+  the switch, and **Forget remembered connections** below it deletes this memory.
 - You can select and copy the text next to a switch, a checkbox and a radio button. Selecting it does not change the
   setting.
 - The window of an extender on the MWS page says through which node it is connected and how: the speed, the duplex mode
@@ -457,6 +459,10 @@ A part with nothing in it is left out.
   `speedLimit` in `settings()` (no limit, or a download rate, an upload rate and the schedule it works by), the
   `priority` and `speed-limit` changes in `apply()` (a part left out of a speed limit change stays as the device has
   it), and the choices in `priorities` and `speedLimitRange`.
+- `ctx.device.domain.clients` says how a client that is not online was connected the last time: `lastLink` has the kind
+  (cable or Wi-Fi), the node and the time, and `snapshot.memory` says whether mndw remembers it (`on`, `off` or
+  `unavailable`). It is read while a plugin uses `watch()`; `refresh()` alone does not read it. A person can delete it
+  in Settings. See [Remembered connections](https://eralde.github.io/mndw/guides/clients#remembered-connections).
 - `ctx.device.domain.policies`: `bind-host` with a policy, the default policy or no internet now also removes the
   client's schedule. "As the segment" keeps it.
 - `ctx.device.domain.mws` gives a plugin the extenders of a Mesh Wi-Fi system and the controller, read once for all

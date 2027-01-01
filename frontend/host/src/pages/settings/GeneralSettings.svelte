@@ -30,6 +30,7 @@ const CONTROLLER_TEST_TOAST_KEY = 'settings.controller.test';
 const CONTROLLER_SAVE_TOAST_KEY = 'settings.controller.save';
 const CONTROLLER_CLEAR_TOAST_KEY = 'settings.controller.clear';
 const CONTROLLER_RECHECK_TOAST_KEY = 'settings.controller.recheck';
+const CLIENT_LINKS_FORGET_TOAST_KEY = 'settings.client-links.forget';
 
 let {onCapabilityStateChange}: Props = $props();
 const services = getHostServices();
@@ -70,6 +71,7 @@ $effect(() =>
 let persistentEnabled = $state(false);
 let persistentLoading = $state(true);
 let persistentActionLoading = $state(false);
+let forgettingClientLinks = $state(false);
 let controllerToken = $state('');
 let controllerResult = $state<ControllerTestResult | null>(null);
 let capabilityPollController: AbortController | null = null;
@@ -322,6 +324,46 @@ async function setTokenlessEnabled(event: Event): Promise<void> {
   } finally {
     if (!destroyed) {
       persistentActionLoading = false;
+    }
+  }
+}
+
+// Offered whenever the switch is, also while it is off: the file stays on the device then (it is used again when the
+// features are turned back on), and whoever turns them off for privacy wants to be able to delete it.
+async function forgetClientLinks(): Promise<void> {
+  if (forgettingClientLinks) {
+    return;
+  }
+
+  // Disabled from the click on, so that a second click does not open a second confirmation.
+  forgettingClientLinks = true;
+
+  try {
+    const confirmed = await confirmHost(
+      services.hostOverlay,
+      {
+        title: hostT('settings.client-links-forget'),
+        message: hostT('settings.client-links-forget-confirm'),
+        danger: true,
+      },
+    );
+
+    if (destroyed || !confirmed) {
+      return;
+    }
+
+    try {
+      await services.clients.forgetRememberedLinks();
+
+      // Also when the page was left: the person asked for the deletion and wants to know it happened.
+      toast.success(hostT('settings.client-links-forgotten'), {key: CLIENT_LINKS_FORGET_TOAST_KEY});
+    } catch {
+      // Also when the page was left: the deletion is for privacy, and the toast does not need the page.
+      toast.error(hostT('settings.persistent-request-failed'), {key: CLIENT_LINKS_FORGET_TOAST_KEY});
+    }
+  } finally {
+    if (!destroyed) {
+      forgettingClientLinks = false;
     }
   }
 }
@@ -662,6 +704,24 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
     {/if}
   </section>
 
+  {#snippet clientLinksHint()}
+    <p class="persistent-rci-hint client-links-hint">{hostT('settings.client-links-hint')}</p>
+  {/snippet}
+
+  <!-- The last thing of the block: the token field above it is what makes all of this work, and the button is not one of
+       its buttons, so it keeps its own row and the distance of two groups. -->
+  {#snippet clientLinksForget()}
+    <div class="persistent-rci-actions client-links-forget">
+      <mndw-button
+        variant="secondary"
+        disabled={forgettingClientLinks}
+        onclick={() => void forgetClientLinks()}
+      >
+        {hostT('settings.client-links-forget')}
+      </mndw-button>
+    </div>
+  {/snippet}
+
   <section
     id="mndw-background-router-access"
     aria-label={hostT('settings.persistent-rci-title')}
@@ -696,7 +756,9 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
           >
           </mndw-switch>
         </mndw-field>
+        {@render clientLinksHint()}
         <p>{hostT('settings.persistent-tokenless-description')}</p>
+        {@render clientLinksForget()}
       {:else}
         <mndw-field label={hostT('settings.configure-persistent')}>
           <mndw-switch
@@ -708,6 +770,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
           >
           </mndw-switch>
         </mndw-field>
+        {@render clientLinksHint()}
         {#if persistentCapability?.store.state === 'disabled'}
           <p role="status">{hostT('settings.persistent-storage-disabled')}</p>
         {:else if persistentCapability?.store.state === 'decrypt-failed'}
@@ -797,6 +860,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
             {/if}
           {/if}
         {/if}
+        {@render clientLinksForget()}
       {/if}
       {#if persistentCapability?.controller.support === 'supported' && noExtenderReasons.length > 0}
         <p
@@ -932,6 +996,15 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
 .persistent-rci-hint {
   color: var(--mndw-text-muted);
   font: var(--mndw-type-caption);
+}
+
+.client-links-hint {
+  margin-block: 0.5rem;
+}
+
+/* The distance between two groups of this section, as before the extenders. */
+.client-links-forget {
+  margin-top: 1.5rem;
 }
 
 .persistent-rci-extenders {

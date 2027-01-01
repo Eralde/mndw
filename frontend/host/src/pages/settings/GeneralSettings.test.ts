@@ -15,6 +15,15 @@ import {
 } from '../../services/persistent-rci-session.service.js';
 import GeneralSettings from './GeneralSettings.svelte';
 
+const confirmHost = vi.hoisted(() =>
+  vi.fn<(overlay: unknown, options: {title: string; message: string; danger?: boolean}) => Promise<boolean>>()
+);
+
+vi.mock('../../services/overlay/host-overlay.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../services/overlay/host-overlay.js')>(),
+  confirmHost,
+}));
+
 const {services: localeServices, setLocale} = createTestLocaleController();
 
 const getCapability = vi.fn<() => Promise<PersistentRciCapability>>();
@@ -37,6 +46,7 @@ const subscribeTelemetryGathering = vi.fn((listener: () => void): () => void => 
   };
 });
 const refreshPalette = vi.fn<() => Promise<void>>();
+const forgetRememberedLinks = vi.fn<() => Promise<void>>();
 
 const disabledCapability: PersistentRciCapability = {
   store: {state: 'empty'},
@@ -66,6 +76,7 @@ function createServices(): HostServices {
   vi.spyOn(services.persistentRci, 'getCapability').mockImplementation(getCapability);
   vi.spyOn(services.persistentRci, 'testController').mockImplementation(testController);
   vi.spyOn(services.persistentRci, 'recheckController').mockImplementation(recheckController);
+  vi.spyOn(services.clients, 'forgetRememberedLinks').mockImplementation(forgetRememberedLinks);
 
   return {
     ...services,
@@ -155,6 +166,8 @@ beforeEach(() => {
   });
   subscribeTelemetryGathering.mockClear();
   refreshPalette.mockReset().mockResolvedValue(undefined);
+  forgetRememberedLinks.mockReset().mockResolvedValue(undefined);
+  confirmHost.mockReset().mockResolvedValue(true);
 });
 
 afterEach(async () => {
@@ -867,5 +880,282 @@ describe('GeneralSettings controller-test results', () => {
     } finally {
       await setLocale('en');
     }
+  });
+});
+
+describe('GeneralSettings remembered client connections', () => {
+  const FORGET = 'Forget remembered connections';
+
+  function forgetButton(): HTMLElement | undefined {
+    return [...target.querySelectorAll<HTMLElement>('mndw-button')].find((button) =>
+      button.textContent?.trim() === FORGET
+    );
+  }
+
+  async function renderWith(capability: PersistentRciCapability): Promise<void> {
+    getCapability.mockResolvedValue(capability);
+    render();
+
+    await vi.waitFor(() => {
+      expect(getCapability).toHaveBeenCalled();
+      expect(target.querySelector('#mndw-background-router-access mndw-spinner')).toBeNull();
+    });
+  }
+
+  it('says under the switch that it also remembers how clients connect, and offers the button', async () => {
+    await renderWith(enabledCapability);
+
+    const section = target.querySelector<HTMLElement>('#mndw-background-router-access');
+
+    expect(section?.textContent).toContain('Also remembers how clients connect (cable or Wi-Fi)');
+    expect(forgetButton()).toBeDefined();
+  });
+
+  it('offers them also while the features are off, and with a controller token', async () => {
+    await renderWith(disabledCapability);
+
+    expect(forgetButton()).toBeDefined();
+
+    await unmount(component as ReturnType<typeof mount>);
+
+    component = undefined;
+
+    document.body.innerHTML = '';
+
+    await renderWith({...enabledCapability, controller: {support: 'supported', auth: 'token', enabled: true}});
+
+    expect(forgetButton()).toBeDefined();
+  });
+
+  function sectionText(): string {
+    return target.querySelector<HTMLElement>('#mndw-background-router-access')?.textContent ?? '';
+  }
+
+  function positions(...parts: string[]): number[] {
+    const text = sectionText();
+
+    return parts.map((part) => text.indexOf(part));
+  }
+
+  function expectInOrder(...parts: string[]): void {
+    const found = positions(...parts);
+
+    expect(found.every((position) => position > -1), `${parts.join(' | ')} at ${found.join(', ')}`).toBe(true);
+    expect([...found].sort((left, right) => left - right)).toEqual(found);
+  }
+
+  it('without a token: the switch, the hint, the sentence about the token, then the button', async () => {
+    await renderWith({...enabledCapability, controller: {support: 'supported', auth: 'none', enabled: true}});
+
+    expectInOrder(
+      'Controller and extender access',
+      'Also remembers how clients connect',
+      'No controller token is needed on this firmware.',
+      'Forget remembered connections',
+      'Extenders (',
+    );
+  });
+
+  it('with a token: the hint under the switch and the button below the token field, its buttons and the extenders', async () => {
+    await renderWith({...enabledCapability, controller: {support: 'supported', auth: 'token', enabled: true}});
+
+    expectInOrder(
+      'Configure background device access',
+      'Also remembers how clients connect',
+      'Controller token',
+      'Test',
+      'Save',
+      'Clear controller access',
+      'Forget remembered connections',
+      'Extenders (',
+    );
+  });
+
+  it('with the features off there is no token field: the hint, then the button', async () => {
+    await renderWith({...disabledCapability, controller: {support: 'supported', auth: 'token', enabled: false}});
+
+    expect(sectionText()).not.toContain('Controller token');
+    expectInOrder('Also remembers how clients connect', 'Forget remembered connections', 'Extenders (');
+  });
+
+  it('keeps the button on its own row, away from the buttons of the token', async () => {
+    await renderWith({...enabledCapability, controller: {support: 'supported', auth: 'token', enabled: true}});
+
+    const forgetRow = forgetButton()?.parentElement;
+
+    expect(forgetRow?.classList.contains('client-links-forget')).toBe(true);
+    expect(forgetRow?.querySelectorAll('mndw-button')).toHaveLength(1);
+  });
+
+  it('offers nothing while the state of the features is unknown', async () => {
+    await renderWith({...enabledCapability, controller: {support: 'unknown', auth: 'unknown', enabled: false}});
+
+    expect(forgetButton()).toBeUndefined();
+    expect(target.textContent).not.toContain('remembers how clients connect');
+  });
+
+  it('asks first with the accepted text and deletes nothing when the person declines', async () => {
+    confirmHost.mockResolvedValue(false);
+
+    await renderWith(enabledCapability);
+
+    forgetButton()?.click();
+
+    await vi.waitFor(() => expect(confirmHost).toHaveBeenCalledTimes(1));
+
+    expect(confirmHost.mock.calls[0]?.[1]).toMatchObject({
+      title: FORGET,
+      message: 'The device will forget how clients connected. Continue?',
+      danger: true,
+    });
+
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    expect(forgetRememberedLinks).not.toHaveBeenCalled();
+  });
+
+  it('deletes once the person confirms, and says so', async () => {
+    await renderWith(enabledCapability);
+
+    forgetButton()?.click();
+
+    await vi.waitFor(() => expect(forgetRememberedLinks).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() =>
+      expect(toast.toasts[0]).toMatchObject({variant: 'success', message: 'Remembered connections forgotten'})
+    );
+  });
+
+  it('says so also when the page was left before the deletion ended', async () => {
+    let done: () => void = () => undefined;
+
+    forgetRememberedLinks.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        done = resolve;
+      }),
+    );
+
+    await renderWith(enabledCapability);
+
+    forgetButton()?.click();
+
+    await vi.waitFor(() => expect(forgetRememberedLinks).toHaveBeenCalledTimes(1));
+
+    await unmount(component as ReturnType<typeof mount>);
+
+    component = undefined;
+
+    done();
+
+    await vi.waitFor(() =>
+      expect(toast.toasts[0]).toMatchObject({variant: 'success', message: 'Remembered connections forgotten'})
+    );
+  });
+
+  it('shows no success message when the person declines or the deletion fails', async () => {
+    confirmHost.mockResolvedValueOnce(false);
+
+    await renderWith(enabledCapability);
+
+    forgetButton()?.click();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    expect(toast.toasts).toHaveLength(0);
+
+    forgetRememberedLinks.mockRejectedValueOnce(new Error('disk'));
+
+    flushSync();
+    forgetButton()?.click();
+
+    await vi.waitFor(() => expect(toast.toasts[0]?.variant).toBe('error'));
+
+    expect(toast.toasts.filter((entry) => entry.variant === 'success')).toHaveLength(0);
+  });
+
+  it('shows the existing request-failed text when the deletion fails, and lets the person try again', async () => {
+    forgetRememberedLinks.mockRejectedValueOnce(new Error('disk'));
+
+    await renderWith(enabledCapability);
+
+    forgetButton()?.click();
+
+    await vi.waitFor(() =>
+      expect(toast.toasts[0]).toMatchObject({
+        variant: 'error',
+        message: 'Background device access request failed',
+      })
+    );
+
+    flushSync();
+
+    expect(forgetButton()?.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('opens one confirmation for two clicks in a row, and none is left disabled after a decline', async () => {
+    confirmHost.mockResolvedValue(false);
+
+    await renderWith(enabledCapability);
+
+    forgetButton()?.click();
+    forgetButton()?.click();
+
+    await vi.waitFor(() => expect(confirmHost).toHaveBeenCalledTimes(1));
+
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    flushSync();
+
+    expect(confirmHost).toHaveBeenCalledTimes(1);
+    expect(forgetButton()?.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('shows the failure also when the page was left before the deletion ended', async () => {
+    let fail: (error: Error) => void = () => undefined;
+
+    forgetRememberedLinks.mockReturnValueOnce(
+      new Promise<void>((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+
+    await renderWith(enabledCapability);
+
+    forgetButton()?.click();
+
+    await vi.waitFor(() => expect(forgetRememberedLinks).toHaveBeenCalledTimes(1));
+
+    await unmount(component as ReturnType<typeof mount>);
+
+    component = undefined;
+
+    fail(new Error('disk'));
+
+    await vi.waitFor(() =>
+      expect(toast.toasts[0]).toMatchObject({
+        variant: 'error',
+        message: 'Background device access request failed',
+      })
+    );
+  });
+
+  it('is in Russian with the accepted texts', async () => {
+    await setLocale('ru');
+    await renderWith(enabledCapability);
+
+    expect(target.textContent).toContain('Также запоминает, как подключаются клиенты (по кабелю или Wi-Fi)');
+
+    const button = [...target.querySelectorAll<HTMLElement>('mndw-button')].find((candidate) =>
+      candidate.textContent?.trim() === 'Забыть запомненные подключения'
+    );
+
+    button?.click();
+
+    await vi.waitFor(() => expect(confirmHost).toHaveBeenCalledTimes(1));
+
+    expect(confirmHost.mock.calls[0]?.[1]).toMatchObject({
+      title: 'Забыть запомненные подключения',
+      message: 'Устройство забудет, как подключались клиенты. Продолжить?',
+    });
+
+    await vi.waitFor(() => expect(toast.toasts[0]?.message).toBe('Запомненные подключения забыты'));
   });
 });

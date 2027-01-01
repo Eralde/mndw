@@ -17,7 +17,10 @@ import {deepFreeze} from '../../../runtime/device-info-context.js';
 import {type HostAccessRow, parseHostAccessRows} from './clients-access.js';
 import {ClientsApply} from './clients-apply.js';
 import {ClientsCommand} from './clients-command.js';
+import type {ClientLinksClient} from './client-links-client.js';
+import {ClientLinksMemory} from './client-links-memory.js';
 import {parseClientsSnapshot} from './clients-read.js';
+import {withRememberedLinks} from './clients-remembered-links.js';
 import {abortError, combineSignals, isRecord, withSignal} from '../policies/policies-utils.js';
 import {SharedPollingService} from '../shared-polling.service.js';
 import type {MwsService} from '../mws/mws.service.js';
@@ -29,6 +32,8 @@ type RecordValue = Record<string, unknown>;
 export interface ClientsServiceDeps {
   readonly rci: RciManager;
   readonly mws: MwsService;
+  /** `mndwd`'s memory of how clients were connected. */
+  readonly links: ClientLinksClient;
   readonly document?: Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>;
   readonly getSessionSignal?: () => AbortSignal;
   readonly now?: () => number;
@@ -65,6 +70,7 @@ export class ClientsService {
   private readonly mws: MwsService;
   private readonly writer: ClientsApply;
   private readonly polling: SharedPollingService<ClientsSnapshot, ClientsState>;
+  private readonly memory: ClientLinksMemory;
   private readonly snapshots = new Subject<ClientsSnapshot>();
   /** The access fields of each client list read, kept next to its snapshot: the snapshot itself does not carry them. */
   private readonly accessRows = new WeakMap<ClientsSnapshot, ReadonlyMap<string, HostAccessRow>>();
@@ -90,6 +96,12 @@ export class ClientsService {
       hostListQuery: async () => (await this.commandOf().select()).query,
       hostAccessRow: (snapshot, mac) => this.accessRows.get(snapshot)?.get(mac),
     });
+    this.memory = new ClientLinksMemory({
+      client: deps.links,
+      document: deps.document,
+      getSessionSignal: deps.getSessionSignal ?? getAuthRunSignal,
+      onChange: () => this.memoryChanged(),
+    });
     this.polling = new SharedPollingService({
       document: deps.document,
       getSessionSignal: deps.getSessionSignal ?? getAuthRunSignal,
@@ -100,7 +112,10 @@ export class ClientsService {
       onReadStart: () => {
         this.refreshing = true;
       },
-      onReadSuccess: (snapshot) => {
+      onReadSuccess: (read) => {
+        // The memory may have answered, or been deleted, since the read merged it a few steps ago.
+        const snapshot = this.withLatestMemory(read);
+
         this.current = snapshot;
         this.currentError = null;
 
@@ -128,7 +143,26 @@ export class ClientsService {
   }
 
   public watch(options: {readonly intervalMs?: number} = {}): Observable<ClientsState> {
-    return this.polling.watch(options);
+    const states = this.polling.watch(options);
+
+    return new Observable<ClientsState>((subscriber) => {
+      const inner = states.subscribe(subscriber);
+      // After the subscription: it binds the session, and a new one drops what the memory has read.
+      const release = this.memory.hold();
+
+      return () => {
+        inner.unsubscribe();
+        release();
+      };
+    });
+  }
+
+  /**
+   * Deletes what `mndwd` remembers about how clients were connected; every client shows no `lastLink` from now on.
+   * Host only: plugins cannot delete it. Rejects when `mndwd` could not delete.
+   */
+  public forgetRememberedLinks(): Promise<void> {
+    return this.memory.forget();
   }
 
   public async wake(mac: string, options: {readonly signal?: AbortSignal} = {}): Promise<void> {
@@ -203,6 +237,7 @@ export class ClientsService {
 
   private resetSessionState(): void {
     this.writer.reset();
+    this.memory.reset();
 
     this.current = null;
     this.currentError = null;
@@ -227,7 +262,11 @@ export class ClientsService {
       }
 
       const snapshot = deepFreeze(
-        parseClientsSnapshot(result.reply, result.source, this.now(), memberMacs, 'unavailable'),
+        withRememberedLinks(
+          parseClientsSnapshot(result.reply, result.source, this.now(), memberMacs, 'unavailable'),
+          this.memory.state,
+          this.memory.entries,
+        ),
       );
 
       this.accessRows.set(snapshot, parseHostAccessRows(result.reply));
@@ -240,6 +279,43 @@ export class ClientsService {
 
       throw readError(error);
     }
+  }
+
+  /** The memory answered or lost what it had: the snapshot in use shows it now, not with the next list read. */
+  private memoryChanged(): void {
+    const current = this.current;
+
+    if (current === null) {
+      return;
+    }
+
+    const snapshot = this.withLatestMemory(current);
+
+    if (snapshot === current) {
+      return;
+    }
+
+    this.current = snapshot;
+
+    this.polling.publish();
+  }
+
+  /** The same snapshot when the memory has nothing new for it; else a frozen copy that keeps the access rows. */
+  private withLatestMemory(snapshot: ClientsSnapshot): ClientsSnapshot {
+    const merged = withRememberedLinks(snapshot, this.memory.state, this.memory.entries);
+
+    if (merged === snapshot) {
+      return snapshot;
+    }
+
+    const frozen = deepFreeze(merged);
+    const access = this.accessRows.get(snapshot);
+
+    if (access !== undefined) {
+      this.accessRows.set(frozen, access);
+    }
+
+    return frozen;
   }
 
   private commandOf(): ClientsCommand {

@@ -2,6 +2,7 @@ import type {RciManager, RciQuery} from '@rci-tools/core';
 import {Subject, firstValueFrom, of} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {ClientsService} from './clients/clients.service.js';
+import {createFakeClientLinks} from '../../testing/client-links.js';
 import {createMwsService} from './mws/mws.service.js';
 
 const CONTROLLER_MAC = '02:aa:00:00:00:10';
@@ -102,7 +103,12 @@ describe('clients and MWS session changes', () => {
     });
     const rci = {queue} as unknown as RciManager;
     const mws = createMwsService({rci, getSessionSignal: () => activeSession.signal});
-    const clients = new ClientsService({rci, mws, getSessionSignal: () => activeSession.signal});
+    const clients = new ClientsService({
+      rci,
+      mws,
+      links: createFakeClientLinks(),
+      getSessionSignal: () => activeSession.signal,
+    });
     const mwsWatch = mws.watch({intervalMs: 3_000}).subscribe();
     const clientsWatch = clients.watch({intervalMs: 3_000}).subscribe();
 

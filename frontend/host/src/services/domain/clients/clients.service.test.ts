@@ -1,9 +1,12 @@
 // @vitest-environment happy-dom
 import {type RciManager, type RciQuery} from '@rci-tools/core';
-import {ClientsReadError} from '@mndw/sdk';
+import {ClientsReadError, type RememberedLink} from '@mndw/sdk';
 import {Subject, of, switchMap, take, throwError} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {createFakeClientLinks} from '../../../testing/client-links.js';
 import {createMwsService} from '../mws/mws.service.js';
+import type {ClientLinksClient, ClientLinksReading} from './client-links-client.js';
+import type {ClientLinksMemory} from './client-links-memory.js';
 import {ClientsService} from './clients.service.js';
 
 const START = Date.UTC(2026, 11, 26);
@@ -29,6 +32,7 @@ function createHarness(options: {
   readonly mode?: string;
   readonly components?: readonly string[];
   readonly document?: Document;
+  readonly links?: ClientLinksClient;
 } = {}): Harness {
   const calls: string[] = [];
   const requests: Array<RciQuery | readonly RciQuery[]> = [];
@@ -100,6 +104,7 @@ function createHarness(options: {
   const service = new ClientsService({
     rci,
     mws,
+    links: options.links ?? createFakeClientLinks(),
     document: options.document,
     getSessionSignal: () => session.signal,
     now: () => Date.now(),
@@ -588,5 +593,229 @@ describe('client settings', () => {
     harness.newSession();
 
     await expect(harness.service.settings(CLIENT_MAC)).resolves.toMatchObject({name: 'Desk'});
+  });
+});
+
+describe('remembered connections', () => {
+  const ONLINE_MAC = '02:00:00:00:00:01';
+  const OFFLINE_MAC = '02:00:00:00:00:02';
+  const LINK: RememberedLink = {
+    kind: 'wifi',
+    node: {kind: 'controller'},
+    port: null,
+    band: '5',
+    seenAt: START - 3_600_000,
+  };
+  const REMEMBERED: ClientLinksReading = {state: 'on', updatedAt: START, entries: new Map([[OFFLINE_MAC, LINK]])};
+
+  function twoClients(harness: Harness): void {
+    const host = [{mac: ONLINE_MAC, active: true, port: 1}, {mac: OFFLINE_MAC, active: false}];
+
+    harness.reply('show.device-list', {host});
+  }
+
+  function linksOf(answer: () => Promise<ClientLinksReading>): ClientLinksClient & {
+    readonly read: ReturnType<typeof vi.fn<() => Promise<ClientLinksReading>>>;
+    readonly forget: ReturnType<typeof vi.fn<() => Promise<void>>>;
+  } {
+    return {read: vi.fn(answer), forget: vi.fn(() => Promise.resolve())};
+  }
+
+  async function lastSnapshot(answer: () => Promise<ClientLinksReading>) {
+    const links = linksOf(answer);
+    const watched = createHarness({links});
+
+    twoClients(watched);
+
+    const subscription = watched.service.watch({intervalMs: 60_000}).subscribe();
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    subscription.unsubscribe();
+
+    return {harness: watched, links};
+  }
+
+  it('gives the client that is not online its remembered link and sets memory on', async () => {
+    const {harness} = await lastSnapshot(() => Promise.resolve(REMEMBERED));
+    const snapshot = harness.service.snapshot;
+    const byMac = new Map(snapshot?.clients.map((client) => [client.mac, client]));
+
+    expect(snapshot?.memory).toBe('on');
+    expect(byMac.get(OFFLINE_MAC)?.lastLink).toEqual(LINK);
+    expect(byMac.get(ONLINE_MAC)?.lastLink).toBeNull();
+    expect(byMac.get(ONLINE_MAC)?.link.kind).toBe('wired');
+  });
+
+  it('reads the memory with the first watch and not with every client list read', async () => {
+    const links = linksOf(() => Promise.resolve(REMEMBERED));
+    const harness = createHarness({links});
+
+    twoClients(harness);
+
+    const subscription = harness.service.watch({intervalMs: 3000}).subscribe();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    subscription.unsubscribe();
+
+    expect(count(harness.calls, 'show.device-list')).toBeGreaterThanOrEqual(10);
+    expect(links.read).toHaveBeenCalledTimes(1);
+  });
+
+  it('merges the memory again when the list read ends, if it changed while the read was finishing', async () => {
+    const harness = createHarness({links: linksOf(() => Promise.resolve(REMEMBERED))});
+
+    twoClients(harness);
+
+    const subscription = harness.service.watch({intervalMs: 60_000}).subscribe();
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    const {memory} = harness.service as unknown as {memory: ClientLinksMemory};
+
+    expect(memory.state).toBe('on');
+
+    // The list read merged what the memory held a moment before the memory answered.
+    vi.spyOn(memory, 'state', 'get').mockReturnValueOnce('unavailable');
+    vi.spyOn(memory, 'entries', 'get').mockReturnValueOnce(new Map());
+
+    await harness.service.refresh();
+
+    subscription.unsubscribe();
+
+    expect(harness.service.snapshot?.memory).toBe('on');
+    expect(harness.service.snapshot?.clients.find((client) => client.mac === OFFLINE_MAC)?.lastLink).toEqual(LINK);
+  });
+
+  it('shows a memory that answers after the list without reading the list again', async () => {
+    let answer: (reading: ClientLinksReading) => void = () => undefined;
+    const links = linksOf(() =>
+      new Promise((resolve) => {
+        answer = resolve;
+      })
+    );
+    const harness = createHarness({links});
+
+    twoClients(harness);
+
+    const lastLinks: Array<RememberedLink | null | undefined> = [];
+    const subscription = harness.service.watch({intervalMs: 60_000}).subscribe((state) => {
+      lastLinks.push(state.snapshot?.clients.find((client) => client.mac === OFFLINE_MAC)?.lastLink);
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(harness.service.snapshot?.memory).toBe('unavailable');
+
+    const listReads = count(harness.calls, 'show.device-list');
+
+    answer(REMEMBERED);
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    subscription.unsubscribe();
+
+    expect(lastLinks.at(-1)).toEqual(LINK);
+    expect(harness.service.snapshot?.memory).toBe('on');
+    expect(count(harness.calls, 'show.device-list')).toBe(listReads);
+  });
+
+  it('shows memory off and no link when the extra features are off', async () => {
+    const {harness} = await lastSnapshot(
+      () => Promise.resolve({state: 'off', updatedAt: null, entries: new Map()}),
+    );
+
+    expect(harness.service.snapshot?.memory).toBe('off');
+    expect(harness.service.snapshot?.clients.every((client) => client.lastLink === null)).toBe(true);
+  });
+
+  it('keeps the client list working when mndwd does not answer', async () => {
+    const {harness} = await lastSnapshot(() => Promise.reject(new Error('mndwd is down')));
+
+    expect(harness.service.snapshot?.memory).toBe('unavailable');
+    expect(harness.service.snapshot?.clients).toHaveLength(2);
+  });
+
+  it('does not wait for a memory that never answers when it reads the list', async () => {
+    const links = linksOf(() => new Promise(() => undefined));
+    const harness = createHarness({links});
+
+    twoClients(harness);
+
+    const subscription = harness.service.watch({intervalMs: 60_000}).subscribe();
+    const snapshot = await harness.service.refresh();
+
+    subscription.unsubscribe();
+
+    expect(snapshot.clients).toHaveLength(2);
+    expect(snapshot.memory).toBe('unavailable');
+  });
+
+  it('forgets the remembered links at once, with no client list read', async () => {
+    const links = linksOf(() => Promise.resolve(REMEMBERED));
+    const harness = createHarness({links});
+
+    twoClients(harness);
+
+    const subscription = harness.service.watch({intervalMs: 60_000}).subscribe();
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    const listReads = count(harness.calls, 'show.device-list');
+
+    links.read.mockResolvedValue({state: 'on', updatedAt: START, entries: new Map()});
+
+    await harness.service.forgetRememberedLinks();
+
+    subscription.unsubscribe();
+
+    expect(links.forget).toHaveBeenCalledTimes(1);
+    expect(harness.service.snapshot?.clients.find((client) => client.mac === OFFLINE_MAC)?.lastLink).toBeNull();
+    expect(count(harness.calls, 'show.device-list')).toBe(listReads);
+  });
+
+  it('leaves the remembered links when mndwd could not delete them', async () => {
+    const links = linksOf(() => Promise.resolve(REMEMBERED));
+    const harness = createHarness({links});
+
+    twoClients(harness);
+
+    const subscription = harness.service.watch({intervalMs: 60_000}).subscribe();
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    links.forget.mockRejectedValueOnce(new Error('disk'));
+
+    await expect(harness.service.forgetRememberedLinks()).rejects.toThrow('disk');
+
+    subscription.unsubscribe();
+
+    expect(harness.service.snapshot?.clients.find((client) => client.mac === OFFLINE_MAC)?.lastLink).toEqual(LINK);
+  });
+
+  it('drops the memory with the session and reads it again for the next one', async () => {
+    const answers: ClientLinksReading[] = [REMEMBERED, {state: 'off', updatedAt: null, entries: new Map()}];
+    const links = linksOf(() => Promise.resolve(answers.shift() ?? REMEMBERED));
+    const harness = createHarness({links});
+
+    twoClients(harness);
+
+    const subscription = harness.service.watch({intervalMs: 60_000}).subscribe();
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    harness.newSession();
+
+    expect(harness.service.snapshot).toBeNull();
+
+    await harness.service.refresh();
+    await vi.advanceTimersByTimeAsync(0);
+
+    subscription.unsubscribe();
+
+    expect(links.read).toHaveBeenCalledTimes(2);
+    expect(harness.service.snapshot?.memory).toBe('off');
+    expect(harness.service.snapshot?.clients.find((client) => client.mac === OFFLINE_MAC)?.lastLink).toBeNull();
   });
 });

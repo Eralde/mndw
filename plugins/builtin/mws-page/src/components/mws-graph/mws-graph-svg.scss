@@ -72,6 +72,8 @@
       stroke-width: var(--mndw-focus-w);
     }
 
+    // Two fonts in a block: the name, and every other line in the caption size and the subtle gray. The word
+    // "controller" above the block is in the caption font too.
     text {
       font: var(--mndw-type-caption);
       fill: var(--mndw-text);
@@ -81,23 +83,10 @@
         fill: var(--mndw-text);
       }
 
-      &.model {
-        fill: var(--mndw-text-subtle);
-      }
-
-      &.status-line {
-        fill: var(--mndw-text-subtle);
-      }
-
+      &.status-line,
       &.load-line {
         fill: var(--mndw-text-subtle);
       }
-
-      &.load-heading {
-        font-weight: var(--mndw-weight-semibold);
-        fill: var(--mndw-text-subtle);
-      }
-
     }
 
     .node-icon {
@@ -121,8 +110,8 @@
       }
 
       text.name,
-      text.model,
-      text.status-line {
+      text.status-line,
+      text.load-line {
         fill: var(--mndw-text-subtle);
         fill: color-mix(in srgb, var(--mndw-text-subtle) 72%, var(--mndw-surface-raised));
       }

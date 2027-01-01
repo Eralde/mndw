@@ -4,8 +4,8 @@ type Rgb = [number, number, number];
 
 const THEMES = ['light', 'dark'] as const;
 
-const open = async (page: Page, theme: string): Promise<void> => {
-  await page.goto(`/mws-graph-frame.html?theme=${theme}`);
+const open = async (page: Page, theme: string, scale = 1): Promise<void> => {
+  await page.goto(`/mws-graph-frame.html?theme=${theme}&scale=${scale}`);
   await page.locator('g.node[data-case="offline"]').waitFor();
 };
 
@@ -108,7 +108,7 @@ for (const theme of THEMES) {
 
       const fill = await resolved(page, {selector: part('offline', 'rect.node-body'), property: 'fill'});
 
-      for (const line of ['text.name', 'text.model', 'text.status-line']) {
+      for (const line of ['text.name', 'text.status-line']) {
         const text = await resolved(page, {selector: part('offline', line), property: 'fill'});
 
         expect(contrast(text, fill), line).toBeGreaterThanOrEqual(4.5);
@@ -147,5 +147,95 @@ for (const theme of THEMES) {
       expect(near(ring, accent)).toBe(true);
       expect(near(path, accent)).toBe(true);
     });
+  });
+}
+
+for (const theme of THEMES) {
+  test.describe(`the text of a node block, ${theme}`, () => {
+    test('uses two fonts: the name, and every other line in one size and one gray', async ({page}) => {
+      await open(page, theme);
+
+      const fonts = await page.evaluate(() => {
+        const read = (selector: string): string[] =>
+          [...document.querySelectorAll(`g.node ${selector}`)].map((element) => {
+            const style = getComputedStyle(element);
+
+            return `${style.fontSize} ${style.fontWeight} ${style.fontFamily}`;
+          });
+
+        return {
+          name: read('text.name'),
+          lines: read('text.status-line, text.load-line, text.controller-badge'),
+        };
+      });
+
+      expect(new Set(fonts.name)).toEqual(new Set([expect.stringMatching(/^14px 600 /)]));
+      expect(new Set(fonts.lines)).toEqual(new Set([expect.stringMatching(/^12px 400 /)]));
+      expect(new Set([...fonts.name, ...fonts.lines].map((font) => font.replace(/^\S+ \S+ /, ''))).size).toBe(1);
+
+      const subtle = await resolved(page, {token: '--mndw-text-subtle'});
+      const online = part('online', 'text.status-line');
+
+      expect(near(await resolved(page, {selector: online, property: 'fill'}), subtle)).toBe(true);
+      expect(near(await resolved(page, {selector: part('online', 'text.load-line'), property: 'fill'}), subtle))
+        .toBe(true);
+    });
+
+    for (const scale of [1, 1.25, 1.5, 2]) {
+      test(`keeps the short load line whole inside the block at ${scale * 100} % text`, async ({page}) => {
+        await open(page, theme, scale);
+
+        const free = await page.evaluate(() => {
+          const line = document.querySelector('g.node[data-case="online"] text.load-line') as SVGTextContentElement;
+          const body = (line.closest('g.node')?.querySelector('rect.node-body') as SVGGraphicsElement).getBBox();
+          const start = (line as unknown as SVGGraphicsElement).getBBox().x;
+
+          // The longest short lines of the two languages, with the room left up to the inset of the block, 12 px.
+          return ['2,4 ГГц: 100%', '2.4 GHz: 100%', '2,4 ГГц: 86%'].map((text) => {
+            line.textContent = text;
+
+            return {text, free: body.x + body.width - 12 - start - line.getComputedTextLength()};
+          });
+        });
+
+        for (const {text, free: room} of free) {
+          expect(room, text).toBeGreaterThanOrEqual(0);
+        }
+      });
+    }
+
+    for (const scale of [1, 2]) {
+      test(`keeps the lines and the marks apart and inside the block at ${scale * 100} % text`, async ({page}) => {
+        await open(page, theme, scale);
+
+        const layout = await page.evaluate(() =>
+          [...document.querySelectorAll('g.node')].map((node) => {
+            const box = (element: Element): {top: number; bottom: number} => {
+              const {y, height} = (element as SVGGraphicsElement).getBBox();
+
+              return {top: y, bottom: y + height};
+            };
+            const body = node.querySelector('rect.node-body');
+
+            return {
+              id: node.getAttribute('data-case'),
+              height: Number(body?.getAttribute('height')),
+              lines: [...node.querySelectorAll('text.name, text.status-line, text.load-line')].map(box),
+              icon: box(node.querySelector('svg.node-icon') as Element),
+            };
+          })
+        );
+
+        for (const block of layout) {
+          expect(block.lines[0]?.top, block.id ?? '').toBeGreaterThanOrEqual(0);
+          expect(block.lines.at(-1)?.bottom, block.id ?? '').toBeLessThanOrEqual(block.height);
+          expect(block.icon.bottom, block.id ?? '').toBeLessThanOrEqual(block.height);
+
+          block.lines.slice(1).forEach((line, index) => {
+            expect(line.top, `${block.id} line ${index + 1}`).toBeGreaterThanOrEqual(block.lines[index]?.bottom ?? 0);
+          });
+        }
+      });
+    }
   });
 }

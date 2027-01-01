@@ -1,4 +1,12 @@
 import '@mndw/sdk/tokens.css';
+import {layoutConfigFor} from '../../../plugins/builtin/mws-page/src/components/mws-graph/graph-layout';
+import {
+  NODE_TEXT_INSET,
+  nodeBodyHeight,
+  nodeIconBox,
+  nodeLineY,
+  nodeNameY,
+} from '../../../plugins/builtin/mws-page/src/components/mws-graph/node-card-geometry';
 import graphStyles from '../../../plugins/builtin/mws-page/src/components/mws-graph/mws-graph-svg.scss?inline';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -8,9 +16,19 @@ const CASES = [
   ['offline-selected', 'node offline selected'],
   ['offline-on-path', 'node offline on-path'],
   ['load-high', 'node load-high'],
+  ['controller', 'node controller'],
 ] as const;
+const BLOCK_GAP = 24;
+const LOAD_SLOTS = 2;
+const query = new URLSearchParams(location.search);
+// The text size of the page: the text of a block is in rem and its geometry is multiplied with the same factor.
+const scale = Number(query.get('scale') ?? '1');
+// The width the map draws a block with at this text size.
+const BLOCK_WIDTH = layoutConfigFor(scale).nodeWidth;
+const TEXT_LEFT = -BLOCK_WIDTH / 2 + NODE_TEXT_INSET;
 
-document.documentElement.dataset.theme = new URLSearchParams(location.search).get('theme') ?? 'light';
+document.documentElement.dataset.theme = query.get('theme') ?? 'light';
+document.documentElement.style.fontSize = `${16 * scale}px`;
 
 const style = document.createElement('style');
 
@@ -42,21 +60,49 @@ const svgElement = <K extends keyof SVGElementTagNameMap>(
 // The elements and classes that the graph draws for a node (`mws-graph.component.ts`), in the page wrapper of the
 // plugin, so that the rules of the global sheet apply as they do on the page.
 const root = document.createElement('div');
-const svg = svgElement('svg', 'class=mws-graph;width=900;height=160');
+const height = nodeBodyHeight(LOAD_SLOTS, scale);
+const svg = svgElement(
+  'svg',
+  `class=mws-graph;width=${CASES.length * (BLOCK_WIDTH + BLOCK_GAP) + BLOCK_GAP};height=${height + 60 * scale}`,
+);
 
 root.className = 'mws-page';
 
 CASES.forEach(([id, className], index) => {
-  const node = svgElement('g', `class=${className};data-case=${id};transform=translate(${100 + index * 170} 80)`);
+  const offline = className.includes('offline');
+  const left = BLOCK_GAP + index * (BLOCK_WIDTH + BLOCK_GAP);
+  const node = svgElement(
+    'g',
+    `class=${className};data-case=${id};transform=translate(${left + BLOCK_WIDTH / 2} ${30 * scale})`,
+  );
+  const icon = nodeIconBox(0, BLOCK_WIDTH, scale);
 
   node.append(
-    svgElement('rect', 'class=selection-ring;x=-75;y=-45;width=150;height=90;rx=11'),
-    svgElement('rect', 'class=node-body;x=-70;y=-40;width=140;height=80;rx=6'),
-    svgElement('text', 'class=name;x=-60;y=-15', 'Kitchen'),
-    svgElement('text', 'class=model;x=-60;y=3', 'Hopper'),
-    svgElement('text', 'class=status-line;x=-60;y=21', 'Offline'),
-    svgElement('svg', 'class=node-icon;x=44;y=-36;width=16;height=16;style=color: var(--mndw-warning)'),
+    svgElement(
+      'rect',
+      `class=selection-ring;x=${-BLOCK_WIDTH / 2 - 5};y=-5;width=${BLOCK_WIDTH + 10};height=${height + 10};rx=11`,
+    ),
+    svgElement('rect', `class=node-body;x=${-BLOCK_WIDTH / 2};y=0;width=${BLOCK_WIDTH};height=${height};rx=6`),
+    svgElement('text', 'class=controller-badge;text-anchor=middle;y=-6', id === 'controller' ? '(controller)' : ''),
+    svgElement('text', `class=name;x=${TEXT_LEFT};y=${nodeNameY(scale)}`, 'Kitchen'),
+    svgElement(
+      'text',
+      `class=client-count status-line;x=${TEXT_LEFT};y=${nodeLineY(0, scale)}`,
+      offline ? 'Offline' : '3 clients',
+    ),
+    svgElement(
+      'svg',
+      `class=node-icon;x=${icon.x};y=${icon.y};width=${icon.size};height=${icon.size};style=color: var(--mndw-warning)`,
+    ),
   );
+
+  if (!offline) {
+    node.append(
+      svgElement('text', `class=load-line;x=${TEXT_LEFT};y=${nodeLineY(1, scale)}`, '2,4 ГГц: 100%'),
+      svgElement('text', `class=load-line;x=${TEXT_LEFT};y=${nodeLineY(2, scale)}`, '5 ГГц: 100%'),
+    );
+  }
+
   svg.append(node);
 });
 

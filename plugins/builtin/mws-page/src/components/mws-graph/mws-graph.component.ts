@@ -26,42 +26,52 @@ import {RssiThresholdsStore} from '../../services/rssi-thresholds.store';
 import {LoadThresholdsStore} from '../../services/load-thresholds.store';
 import {NodeLoadService} from '../../services/node-load.service';
 import {
+  COLUMN_GAP,
   COLUMN_MARGIN,
   COLUMN_MAX_WIDTH,
   DEFAULT_LAYOUT_CONFIG,
   type GraphLayout,
+  type GraphLayoutConfig,
+  NODE_ROW_CLEARANCE,
   type PositionedEdge,
   type PositionedNode,
   layoutColumn,
+  layoutConfigFor,
   layoutForest,
   topologySignature,
 } from './graph-layout';
-import {bandLoadLine, edgeLinkValue, edgeTooltip, edgeType, higherLoadLine, linkQuality} from './link-quality';
+import {
+  type LoadLine,
+  bandLoadLine,
+  busierBand,
+  edgeLinkValue,
+  edgeTooltip,
+  edgeType,
+  higherLoadLine,
+  linkQuality,
+  loadLine,
+} from './link-quality';
 import {OVERLAY, TRANSLATOR} from '../../tokens';
 import {getNodeStatusLabels} from '../../status-labels';
 import {type MndwIconName, mndwIconHref, subscribeMndwIconSprite} from '@mndw/ui';
 import {dragPosition, isClickWithinSlop} from './graph-interaction';
 import {
   type GraphSelectionState,
-  LOAD_LINE_HEIGHT,
-  NODE_MODEL_Y,
-  NODE_NAME_Y,
-  NODE_STATUS_Y,
+  NODE_CARD_TOP,
   columnEdgePath,
   columnTrunkPath,
   edgeLabelPosition,
   edgePath,
   effectivePosition,
-  firstLoadLineY,
-  nodeBodyHeight,
   nodeClass,
   pathSelectionClass,
 } from './graph-rendering';
+import {NODE_TEXT_INSET, nodeBodyHeight, nodeIconBox, nodeIconsWidth, nodeLineY, nodeNameY} from './node-card-geometry';
 import {openMapSettingsDialog} from '../../open-map-settings-dialog';
 
 export const FIT_PADDING = 40;
 export const CLICK_SLOP = 4;
-/** Room above the first block of a column for the word "controller", before the buttons are measured. */
+/** Room above the first block of a column for the word "controller" at the normal text size. */
 const COLUMN_TOP_MIN = 24;
 /** Room under the last block of a column for the zoom buttons, before they are measured. */
 const COLUMN_BOTTOM_MIN = 64;
@@ -71,6 +81,8 @@ const MAX_TEXT_FIT_RETRIES = 2;
 const NAME_AVERAGE_GLYPH_WIDTH = 8.5;
 const DETAIL_AVERAGE_GLYPH_WIDTH = 7.5;
 const LOAD_AVERAGE_GLYPH_WIDTH = 6;
+/** The root font size the sizes of a block are written for. */
+const BASE_FONT_SIZE = 16;
 
 interface Position {
   x: number;
@@ -135,6 +147,26 @@ function truncateTextByEstimatedWidth(value: string, maxWidth: number, averageGl
   }
 
   return `${value.slice(0, maxCharacters - 1)}…`;
+}
+
+/** The first wording that fits whole; the last one, cut with "…" if need be, when none does. */
+function fitSvgTextChoice(
+  element: SVGTextElement,
+  wordings: string[],
+  maxWidth: number,
+  averageGlyphWidth: number,
+): {text: string; pending: boolean} {
+  let fit = {text: '', pending: false};
+
+  for (const wording of wordings) {
+    fit = truncateSvgText(element, wording, maxWidth, averageGlyphWidth);
+
+    if (fit.text === wording) {
+      return fit;
+    }
+  }
+
+  return fit;
 }
 
 function truncateSvgText(
@@ -317,6 +349,8 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
   private resizeObserver: ResizeObserver | null = null;
   private unsubscribeIconSprite: (() => void) | null = null;
   private pendingNodeTextFit = false;
+  /** Root font size over 16 px (1 at the normal size): the text of a block is in rem, its geometry grows with it. */
+  private textScale = 1;
   private textFitFrame: number | null = null;
   private textFitRetryCount = 0;
   private destroyed = false;
@@ -492,6 +526,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       const {width, height} = this.geometry(host, svgElement);
 
       this.svg?.attr('width', width).attr('height', height);
+      this.followTextScale();
       this.followSize(width);
 
       if (this.pendingFit && width > 0 && height > 0) {
@@ -518,6 +553,20 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
 
     this.svg?.attr('width', width).attr('height', height);
     this.narrow.set(isNarrow(width));
+  }
+
+  /** A larger or smaller text size changes the room a block needs; the map is drawn again for it. */
+  private followTextScale(): void {
+    if (this.layout !== null && this.readTextScale() !== this.textScale) {
+      this.render();
+    }
+  }
+
+  private readTextScale(): number {
+    const root = this.svgRef?.nativeElement.ownerDocument.documentElement;
+    const size = root === undefined ? Number.NaN : Number.parseFloat(getComputedStyle(root).fontSize);
+
+    return Number.isFinite(size) && size > BASE_FONT_SIZE ? size / BASE_FONT_SIZE : 1;
   }
 
   /**
@@ -557,15 +606,23 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     }
 
     const column = this.column();
+
+    this.textScale = this.readTextScale();
+
     // In a hidden tab the map has no width; new data is then laid out for the width it had.
     const width = column ? this.viewport().width || this.columnWidth : 0;
-    const signature = this.layoutSignature(column, width);
+    const signature = this.layoutSignature(width);
     const topologyChanged = signature !== this.lastTopologySignature;
 
     if (topologyChanged || this.layout === null) {
       this.layout = column
-        ? layoutColumn(this.roots(), width, (node) => this.bodyHeight(node))
-        : layoutForest(this.roots(), DEFAULT_LAYOUT_CONFIG, (node) => this.layoutHeight(node));
+        ? layoutColumn(this.roots(), width, this.bodyHeight(), this.layoutConfig(), COLUMN_GAP * this.textScale)
+        : layoutForest(
+          this.roots(),
+          this.layoutConfig(),
+          this.bodyHeight(),
+          NODE_ROW_CLEARANCE * this.textScale,
+        );
       this.lastTopologySignature = signature;
     } else {
       this.repointLayout(this.layout);
@@ -622,21 +679,8 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     return column ? width !== this.columnWidth : this.columnWidth !== 0;
   }
 
-  private layoutSignature(column: boolean, width: number): string {
-    const heights: string[] = [];
-    const visit = (node: MwsNode): void => {
-      heights.push(`${node.id}:${column ? this.bodyHeight(node) : this.layoutHeight(node)}`);
-
-      for (const child of node.children) {
-        visit(child.node);
-      }
-    };
-
-    for (const root of this.roots()) {
-      visit(root);
-    }
-
-    return `${topologySignature(this.roots())}\n#${heights.sort().join(',')}\n#${width}`;
+  private layoutSignature(width: number): string {
+    return `${topologySignature(this.roots())}\n#${this.bodyHeight()}\n#${width}`;
   }
 
   private repointLayout(layout: GraphLayout): void {
@@ -691,7 +735,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       .data([...lastChildEdges.values()], (edge) => edge.source.node.id)
       .join((enter) => enter.insert('path', ':first-child'))
       .attr('class', 'trunk')
-      .attr('d', (edge) => columnTrunkPath(edge, this.sourceOffset(edge.source.node)));
+      .attr('d', (edge) => columnTrunkPath(edge, this.sourceOffset(), this.layoutConfig().nodeWidth));
 
     group.selectAll<SVGPathElement, PositionedEdge>('path.edge')
       .data(edges, (edge) => `${edge.source.node.id}->${edge.target.node.id}`)
@@ -736,8 +780,8 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       .attr('class', 'edge-label')
       .attr('aria-hidden', 'true')
       .attr('data-target-id', (edge) => edge.target.node.id)
-      .attr('x', (edge) => edgeLabelPosition(this.positionOf(edge.target)).x)
-      .attr('y', (edge) => edgeLabelPosition(this.positionOf(edge.target)).y)
+      .attr('x', (edge) => edgeLabelPosition(this.positionOf(edge.target), this.layoutConfig().nodeWidth).x)
+      .attr('y', (edge) => edgeLabelPosition(this.positionOf(edge.target), this.layoutConfig().nodeWidth).y)
       .text((edge) => edgeLinkValue(this.translator, edge.target.node) ?? '');
   }
 
@@ -745,12 +789,12 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     const positions = {source: this.positionOf(edge.source), target: this.positionOf(edge.target)};
 
     if (this.column()) {
-      return columnEdgePath(positions);
+      return columnEdgePath(positions, this.layoutConfig().nodeWidth);
     }
 
     return edgePath(
       positions,
-      {source: this.sourceOffset(edge.source.node), target: DEFAULT_LAYOUT_CONFIG.nodeHeight / 2},
+      {source: this.sourceOffset(), target: DEFAULT_LAYOUT_CONFIG.nodeHeight / 2},
     );
   }
 
@@ -773,12 +817,15 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     return node.isOnline && this.showLoad();
   }
 
-  private bodyHeight(node: MwsNode): number {
-    return nodeBodyHeight(this.hasStatusPart(node), this.loadPartLineCount(node), this.nodeIcons(node).length);
+  /** The load lines the map settings ask for, whatever the node shows: every block has the same height. */
+  private loadSlots(): number {
+    const {showLoad, bandMode} = this.loadStore.settings();
+
+    return !showLoad ? 0 : bandMode === 'each' ? 2 : 1;
   }
 
-  private layoutHeight(node: MwsNode): number {
-    return nodeBodyHeight(true, this.loadPartLineCount(node), this.nodeIcons(node).length);
+  private bodyHeight(): number {
+    return nodeBodyHeight(this.loadSlots(), this.textScale);
   }
 
   private rowShift(positioned: PositionedNode): number {
@@ -791,36 +838,48 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     return positioned === undefined ? 0 : this.rowShift(positioned);
   }
 
-  private loadPartLineCount(node: MwsNode): number {
-    return this.nodeShowsLoad(node) ? 1 + this.loadLineTexts(node).length : 0;
+  private layoutConfig(): GraphLayoutConfig {
+    return layoutConfigFor(this.textScale);
   }
 
-  private loadHeadingText(): string {
-    return this.t('graph.load-heading');
+  private sourceOffset(): number {
+    return this.bodyHeight() - DEFAULT_LAYOUT_CONFIG.nodeHeight / 2;
   }
 
-  private hasStatusPart(node: MwsNode): boolean {
-    return !node.isOnline || node.clients.length > 0;
+  /** The bands that get a line of their own, or null when the map shows the busier band only. */
+  private shownBands(node: MwsNode, load: NodeLoadResult): NodeLoadBand[] | null {
+    if (this.loadStore.settings().bandMode === 'higher') {
+      return null;
+    }
+
+    const bands = this.loadBands(node, load);
+
+    return bands.length === 0 ? null : bands;
   }
 
-  private sourceOffset(node: MwsNode): number {
-    return this.bodyHeight(node) - DEFAULT_LAYOUT_CONFIG.nodeHeight / 2;
-  }
-
-  private loadLineTexts(node: MwsNode): string[] {
+  private loadLines(node: MwsNode): LoadLine[] {
     if (!this.nodeShowsLoad(node)) {
       return [];
     }
 
     const load = this.loads.forNode(node.id);
+    const bands = this.shownBands(node, load);
 
-    if (this.loadStore.settings().bandMode === 'higher') {
-      return [higherLoadLine(this.translator, load)];
+    return bands === null
+      ? [loadLine(this.translator, busierBand(load), load.worst)]
+      : bands.map(({band, result}) => loadLine(this.translator, band, result));
+  }
+
+  /** The load lines of the spoken name of a block, in the wording the map used before it wrote the band in front. */
+  private spokenLoadLines(node: MwsNode): string[] {
+    if (!this.nodeShowsLoad(node)) {
+      return [];
     }
 
-    const bands = this.loadBands(node, load);
+    const load = this.loads.forNode(node.id);
+    const bands = this.shownBands(node, load);
 
-    return bands.length === 0
+    return bands === null
       ? [higherLoadLine(this.translator, load)]
       : bands.map(({band, result}) => bandLoadLine(this.translator, band, result));
   }
@@ -862,7 +921,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     group: d3.Selection<SVGGElement, unknown, null, undefined>,
     nodes: PositionedNode[],
   ): void {
-    const {nodeWidth, nodeHeight} = DEFAULT_LAYOUT_CONFIG;
+    const {nodeWidth, nodeHeight} = this.layoutConfig();
     const selected = this.selectionState();
     const nodeGroups = group.selectAll<SVGGElement, PositionedNode>('g.node')
       .data(nodes, (positioned) => positioned.node.id)
@@ -875,12 +934,8 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
         nodeGroup.append('rect').attr('class', 'focus-ring');
         nodeGroup.append('text').attr('class', 'controller-badge mndw-badge mndw-badge--plain');
         nodeGroup.append('text').attr('class', 'name');
-        nodeGroup.append('text').attr('class', 'model');
         nodeGroup.append('text').attr('class', 'client-count status-line');
-
-        const loadGroup = nodeGroup.append('g').attr('class', 'load-lines');
-
-        loadGroup.append('text').attr('class', 'load-heading');
+        nodeGroup.append('g').attr('class', 'load-lines');
         nodeGroup.append('g').attr('class', 'node-icons');
 
         return nodeGroup;
@@ -952,7 +1007,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       .attr('x', -(nodeWidth / 2 + 5))
       .attr('y', -(nodeHeight / 2 + 5))
       .attr('width', nodeWidth + 10)
-      .attr('height', (positioned) => this.bodyHeight(positioned.node) + 10)
+      .attr('height', this.bodyHeight() + 10)
       .attr('rx', 11)
       .style('display', (positioned) => positioned.node.id === selected.selected?.id ? null : 'none');
 
@@ -960,14 +1015,14 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       .attr('x', -nodeWidth / 2)
       .attr('y', -nodeHeight / 2)
       .attr('width', nodeWidth)
-      .attr('height', (positioned) => this.bodyHeight(positioned.node))
+      .attr('height', this.bodyHeight())
       .attr('rx', 6);
 
     nodeGroups.select('rect.focus-ring')
       .attr('x', -(nodeWidth / 2 + 5))
       .attr('y', -(nodeHeight / 2 + 5))
       .attr('width', nodeWidth + 10)
-      .attr('height', (positioned) => this.bodyHeight(positioned.node) + 10)
+      .attr('height', this.bodyHeight() + 10)
       .attr('rx', 11);
 
     nodeGroups.select('title.node-name-title')
@@ -978,18 +1033,15 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       .attr('y', -(nodeHeight / 2) - 6)
       .text((positioned) => positioned.node.isController ? `(${this.t('graph.controller')})` : '');
 
-    const textStart = -nodeWidth / 2 + 12;
-    const textSelection = nodeGroups.selectAll<SVGTextElement, PositionedNode>(
-      'text.name, text.model, text.status-line',
-    );
+    const textStart = -nodeWidth / 2 + NODE_TEXT_INSET;
+    const scale = this.textScale;
 
-    textSelection
+    nodeGroups.selectAll<SVGTextElement, PositionedNode>('text.name, text.status-line')
       .attr('text-anchor', 'start')
       .attr('x', textStart);
 
-    nodeGroups.select<SVGTextElement>('text.name').attr('y', NODE_NAME_Y);
-    nodeGroups.select<SVGTextElement>('text.model').attr('y', NODE_MODEL_Y);
-    nodeGroups.select<SVGTextElement>('text.status-line').attr('y', NODE_STATUS_Y);
+    nodeGroups.select<SVGTextElement>('text.name').attr('y', NODE_CARD_TOP + nodeNameY(scale));
+    nodeGroups.select<SVGTextElement>('text.status-line').attr('y', NODE_CARD_TOP + nodeLineY(0, scale));
 
     nodeGroups.each((positioned, index, elements) => {
       const node = elements[index];
@@ -998,27 +1050,16 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
         return;
       }
 
-      const firstLoadY = firstLoadLineY(this.hasStatusPart(positioned.node));
-      const showLoad = this.nodeShowsLoad(positioned.node);
-
-      d3.select(node)
-        .select<SVGTextElement>('text.load-heading')
-        .attr('text-anchor', 'start')
-        .attr('x', textStart)
-        .attr('y', firstLoadY)
-        .style('display', showLoad ? '' : 'none')
-        .text(showLoad ? this.loadHeadingText() : '');
-
       d3.select(node)
         .select<SVGGElement>('g.load-lines')
-        .selectAll<SVGTextElement, string>('text.load-line')
-        .data(this.loadLineTexts(positioned.node))
+        .selectAll<SVGTextElement, LoadLine>('text.load-line')
+        .data(this.loadLines(positioned.node))
         .join('text')
         .attr('class', 'load-line')
         .attr('text-anchor', 'start')
         .attr('x', textStart)
-        .attr('y', (_line, lineIndex) => firstLoadY + LOAD_LINE_HEIGHT * (lineIndex + 1))
-        .text((line) => line);
+        .attr('y', (_line, lineIndex) => NODE_CARD_TOP + nodeLineY(lineIndex + 1, scale))
+        .text((line) => line.text);
     });
 
     const icons = nodeGroups.select('g.node-icons')
@@ -1034,10 +1075,10 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       })
       .attr('class', 'node-icon')
       .attr('viewBox', '0 0 24 24')
-      .attr('x', nodeWidth / 2 - 12 - 14)
-      .attr('y', (_icon, index) => -nodeHeight / 2 + 10 + index * 16)
-      .attr('width', 14)
-      .attr('height', 14)
+      .attr('x', (_icon, index) => nodeIconBox(index, nodeWidth, scale).x)
+      .attr('y', (_icon, index) => NODE_CARD_TOP + nodeIconBox(index, nodeWidth, scale).y)
+      .attr('width', nodeIconBox(0, nodeWidth, scale).size)
+      .attr('height', nodeIconBox(0, nodeWidth, scale).size)
       .attr('focusable', 'false')
       .attr('aria-hidden', 'true')
       .attr('data-icon', (icon) => icon.name)
@@ -1068,7 +1109,9 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       return;
     }
 
-    const {nodeWidth} = DEFAULT_LAYOUT_CONFIG;
+    const {nodeWidth} = this.layoutConfig();
+    const scale = this.textScale;
+    const textWidth = nodeWidth - NODE_TEXT_INSET * 2;
     let pending = false;
 
     group.selectAll<SVGGElement, PositionedNode>('g.node')
@@ -1079,50 +1122,40 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
           return;
         }
 
-        const hasIcons = this.nodeIcons(positioned.node).length > 0;
-        const maxWidth = nodeWidth - 24 - (hasIcons ? 14 + 8 : 0);
-        const loadMaxWidth = nodeWidth - 24;
+        const iconCount = this.nodeIcons(positioned.node).length;
         const name = node.querySelector<SVGTextElement>('text.name');
-        const model = node.querySelector<SVGTextElement>('text.model');
         const status = node.querySelector<SVGTextElement>('text.status-line');
-        const heading = node.querySelector<SVGTextElement>('text.load-heading');
 
         if (name !== null) {
-          const fit = truncateSvgText(name, positioned.node.name, maxWidth, NAME_AVERAGE_GLYPH_WIDTH);
+          const fit = truncateSvgText(
+            name,
+            positioned.node.name,
+            textWidth - nodeIconsWidth(iconCount, 0, scale),
+            NAME_AVERAGE_GLYPH_WIDTH * scale,
+          );
 
           name.textContent = fit.text;
           pending ||= fit.pending;
         }
 
-        if (model !== null) {
-          const fit = truncateSvgText(model, positioned.node.model ?? '', maxWidth, DETAIL_AVERAGE_GLYPH_WIDTH);
-
-          model.textContent = fit.text;
-          pending ||= fit.pending;
-        }
-
         if (status !== null) {
           const value = positioned.node.isOnline
-            ? positioned.node.clients.length > 0
-              ? this.t('status.clients', {count: positioned.node.clients.length})
-              : ''
+            ? this.t('status.clients', {count: positioned.node.clients.length})
             : this.t('graph.offline');
-          const fit = truncateSvgText(status, value, maxWidth, DETAIL_AVERAGE_GLYPH_WIDTH);
+          const fit = truncateSvgText(
+            status,
+            value,
+            textWidth - nodeIconsWidth(iconCount, 1, scale),
+            DETAIL_AVERAGE_GLYPH_WIDTH * scale,
+          );
 
           status.textContent = fit.text;
           pending ||= fit.pending;
         }
 
-        if (heading !== null) {
-          const fit = truncateSvgText(heading, heading.textContent ?? '', maxWidth, LOAD_AVERAGE_GLYPH_WIDTH);
-
-          heading.textContent = fit.text;
-          pending ||= fit.pending;
-        }
-
         node.querySelectorAll<SVGTextElement>('text.load-line').forEach((load) => {
-          const value = d3.select<SVGTextElement, string>(load).datum();
-          const fit = truncateSvgText(load, value, loadMaxWidth, LOAD_AVERAGE_GLYPH_WIDTH);
+          const line = d3.select<SVGTextElement, LoadLine>(load).datum();
+          const fit = fitSvgTextChoice(load, [line.text, line.short], textWidth, LOAD_AVERAGE_GLYPH_WIDTH * scale);
 
           load.textContent = fit.text;
           pending ||= fit.pending;
@@ -1300,6 +1333,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
         (edge) =>
           edgeLabelPosition(
             effectivePosition(edge.target, this.nodePositions(), this.dragPositions, this.rowShift(edge.target)),
+            this.layoutConfig().nodeWidth,
           ).x,
       )
       .attr(
@@ -1307,6 +1341,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
         (edge) =>
           edgeLabelPosition(
             effectivePosition(edge.target, this.nodePositions(), this.dragPositions, this.rowShift(edge.target)),
+            this.layoutConfig().nodeWidth,
           ).y,
       );
   }
@@ -1390,7 +1425,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     }
 
     const selection = this.selectionState();
-    const {nodeWidth, nodeHeight} = DEFAULT_LAYOUT_CONFIG;
+    const {nodeWidth, nodeHeight} = this.layoutConfig();
     const thresholds = this.thresholdsStore.thresholds();
 
     group.selectAll<SVGGElement, PositionedNode>('g.node')
@@ -1399,7 +1434,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       .attr('x', -(nodeWidth / 2 + 5))
       .attr('y', -(nodeHeight / 2 + 5))
       .attr('width', nodeWidth + 10)
-      .attr('height', (positioned) => this.bodyHeight(positioned.node) + 10)
+      .attr('height', this.bodyHeight() + 10)
       .attr('rx', 11)
       .style('display', (positioned) => positioned.node.id === selection.selected?.id ? null : 'none');
 
@@ -1493,7 +1528,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     const showLoad = this.nodeShowsLoad(node);
     const load = showLoad ? this.loads.forNode(node.id) : null;
     const loadText = showLoad
-      ? [this.loadHeadingText(), ...this.loadLineTexts(node)].join(', ')
+      ? [this.t('graph.load-heading'), ...this.spokenLoadLines(node)].join(', ')
       : '';
     const parts = [
       node.name,
@@ -1620,7 +1655,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       return;
     }
 
-    const {nodeWidth, nodeHeight} = DEFAULT_LAYOUT_CONFIG;
+    const {nodeWidth, nodeHeight} = this.layoutConfig();
     const positions = this.layout.nodes.map((positioned) => {
       return {
         node: positioned.node,
@@ -1630,7 +1665,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     const minX = Math.min(...positions.map(({position}) => position.x)) - nodeWidth / 2 - FIT_PADDING;
     const maxX = Math.max(...positions.map(({position}) => position.x)) + nodeWidth / 2 + FIT_PADDING;
     const minY = Math.min(...positions.map(({position}) => position.y)) - nodeHeight / 2 - FIT_PADDING;
-    const maxY = Math.max(...positions.map(({node, position}) => position.y - nodeHeight / 2 + this.bodyHeight(node)))
+    const maxY = Math.max(...positions.map(({position}) => position.y - nodeHeight / 2 + this.bodyHeight()))
       + FIT_PADDING;
     const boxWidth = maxX - minX;
     const boxHeight = maxY - minY;
@@ -1661,7 +1696,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
 
   /** The controller at the top left at scale 1; a chain too deep for the width is scaled down to fit it. */
   private columnStart(width: number): d3.ZoomTransform {
-    const layoutWidth = this.layout?.width ?? DEFAULT_LAYOUT_CONFIG.nodeWidth;
+    const layoutWidth = this.layout?.width ?? this.layoutConfig().nodeWidth;
     const scale = Math.max(0.1, Math.min(1, (width - COLUMN_MARGIN * 2) / layoutWidth));
 
     return d3.zoomIdentity.translate(COLUMN_MARGIN, this.columnTop(scale)).scale(scale);
@@ -1669,11 +1704,10 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
 
   /** Where the first block starts: under the "Settings" button when the button would be over it. */
   private columnTop(scale: number): number {
-    const blockRight = COLUMN_MARGIN + DEFAULT_LAYOUT_CONFIG.nodeWidth * scale;
+    const blockRight = COLUMN_MARGIN + this.layoutConfig().nodeWidth * scale;
+    const labelRoom = COLUMN_TOP_MIN * this.textScale;
 
-    return this.columnRoom.settingsLeft <= blockRight
-      ? this.columnRoom.settingsBottom + COLUMN_TOP_MIN
-      : COLUMN_TOP_MIN;
+    return this.columnRoom.settingsLeft <= blockRight ? this.columnRoom.settingsBottom + labelRoom : labelRoom;
   }
 
   /**
@@ -1743,7 +1777,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       return;
     }
 
-    const {nodeWidth, nodeHeight} = DEFAULT_LAYOUT_CONFIG;
+    const {nodeWidth, nodeHeight} = this.layoutConfig();
     const current = d3.zoomTransform(svgElement);
     const viewport = this.viewport();
     const left = current.applyX(positioned.x - nodeWidth / 2);
@@ -1754,7 +1788,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     const dx = shiftInto(left, left + nodeWidth * current.k, 0, viewport.width);
     const dy = shiftInto(
       top,
-      top + this.bodyHeight(positioned.node) * current.k,
+      top + this.bodyHeight() * current.k,
       clearTop,
       viewport.height - this.columnRoom.bottom,
     );

@@ -172,6 +172,8 @@
     "load-heading": "Wi-Fi load",
     "load-higher-value": "{value} ({band})",
     "load-band-value": "{band}: {value}",
+    "load-line": "{band} load: {value}",
+    "load-band-any": "Wi-Fi",
     "load-too-little": "Too little data",
     "load-tooltip": "Average share of time the Wi-Fi channel was busy over the last {minutes} min; above {threshold}% the card is highlighted.",
     "load-high": "Wi-Fi channel busy"

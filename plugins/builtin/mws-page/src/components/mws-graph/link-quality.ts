@@ -169,28 +169,67 @@ function loadValueText(translator: Pick<Translator, 't'>, result: BandLoadResult
   return `${Math.round(result.average)}%`;
 }
 
-/** The busier band's line: its value and band in the higher mode. */
-export function higherLoadLine(translator: Pick<Translator, 't'>, load: NodeLoadResult): string {
-  const value = loadValueText(translator, load.worst);
+type LoadBand = 'wifi24' | 'wifi5';
 
+/** The band with the higher load, or null when the busier side has no value to name a band for. */
+export function busierBand(load: NodeLoadResult): LoadBand | null {
   if (load.worst.kind !== 'data') {
-    return value;
+    return null;
   }
 
   const fiveGhzIsBusier = load.wifi5.kind === 'data'
     && (load.wifi24.kind !== 'data' || load.wifi5.average > load.wifi24.average);
-  const band = translator.t(fiveGhzIsBusier ? 'drawer.band-5' : 'drawer.band-24');
 
-  return translator.t('graph.load-higher-value', {band, value});
+  return fiveGhzIsBusier ? 'wifi5' : 'wifi24';
 }
 
-/** One per-band load line, labeled with the band name. */
+/** The busier band's line in the spoken name of a block: its value and band. */
+export function higherLoadLine(translator: Pick<Translator, 't'>, load: NodeLoadResult): string {
+  const value = loadValueText(translator, load.worst);
+  const band = busierBand(load);
+
+  if (band === null) {
+    return value;
+  }
+
+  return translator.t('graph.load-higher-value', {band: bandName(translator, band), value});
+}
+
+/** One per-band load line in the spoken name of a block, labeled with the band name. */
 export function bandLoadLine(
   translator: Pick<Translator, 't'>,
-  band: 'wifi24' | 'wifi5',
+  band: LoadBand,
   result: BandLoadResult | undefined,
 ): string {
-  const label = translator.t(band === 'wifi24' ? 'drawer.band-24' : 'drawer.band-5');
+  const value = loadValueText(translator, result);
 
-  return translator.t('graph.load-band-value', {band: label, value: loadValueText(translator, result)});
+  return translator.t('graph.load-band-value', {band: bandName(translator, band), value});
+}
+
+function bandName(translator: Pick<Translator, 't'>, band: LoadBand): string {
+  return translator.t(band === 'wifi24' ? 'drawer.band-24' : 'drawer.band-5');
+}
+
+/** A load line of a block: the whole wording, and the short one for a block too narrow for it. */
+export interface LoadLine {
+  text: string;
+  short: string;
+}
+
+/**
+ * The load line a block draws for one band. A band that is unknown (no value at all, or the busier band while no
+ * band has a value) is called "Wi-Fi". A value that is missing, or still too short to trust, is a dash.
+ */
+export function loadLine(
+  translator: Pick<Translator, 't'>,
+  band: LoadBand | null,
+  result: BandLoadResult | undefined,
+): LoadLine {
+  const value = result?.kind === 'data' ? `${Math.round(result.average)}%` : DASH;
+  const name = band === null ? translator.t('graph.load-band-any') : bandName(translator, band);
+
+  return {
+    text: translator.t('graph.load-line', {band: name, value}),
+    short: translator.t('graph.load-band-value', {band: name, value}),
+  };
 }

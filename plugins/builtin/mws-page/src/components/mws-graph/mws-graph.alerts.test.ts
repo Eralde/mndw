@@ -16,7 +16,7 @@ import {RssiThresholdsStore} from '../../services/rssi-thresholds.store';
 import {FakePluginStorage} from '../../test-support/plugin-storage.fake';
 import {OVERLAY, SHARED_PLUGIN_STORAGE, TRANSLATOR} from '../../tokens';
 import enCatalog from '../../../i18n/en.json';
-import {nodeBodyHeight} from './graph-rendering';
+import {nodeBodyHeight} from './node-card-geometry';
 import {MwsGraphComponent} from './mws-graph.component';
 
 const graphStyles = readFileSync('src/components/mws-graph/mws-graph.component.scss', 'utf8');
@@ -127,7 +127,7 @@ describe('MwsGraphComponent alert mark', () => {
     expect(render(fixtureRoots()).nativeElement.querySelector('svg.node-icon[data-icon="circle-alert"]')).toBeNull();
   });
 
-  it('puts the mark under the update icon and grows the card for it', () => {
+  it('puts the mark under the update icon inside the block', () => {
     const roots = fixtureRoots();
     const extender = extenderOf(roots);
 
@@ -139,10 +139,9 @@ describe('MwsGraphComponent alert mark', () => {
     const icons = [...node.querySelectorAll<SVGSVGElement>('svg.node-icon')];
 
     expect(icons.map((icon) => icon.getAttribute('data-icon'))).toEqual(['circle-arrow-up', 'circle-alert']);
-    expect(icons.map((icon) => icon.getAttribute('y'))).toEqual(['-22', '-6']);
-    expect(Number(node.querySelector('rect.node-body')?.getAttribute('height'))).toBeGreaterThanOrEqual(
-      nodeBodyHeight(false, 0, 2),
-    );
+    expect(icons.map((icon) => icon.getAttribute('y'))).toEqual(['-24', '-8']);
+    // The marks stand inside the block; they never make it higher than the other blocks.
+    expect(Number(node.querySelector('rect.node-body')?.getAttribute('height'))).toBe(nodeBodyHeight(0));
   });
 
   it('mentions the alerts in the accessible name of the node', () => {

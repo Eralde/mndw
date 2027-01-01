@@ -3,12 +3,15 @@ import {loadFixture} from '../../fixtures/load';
 import {fixtureMwsNodes, mwsNodesFromReply} from '../../test-support/mws-data-test-support';
 import {buildMap} from '../../domain/mws/map-builder';
 import type {ControllerInfo, MwsNode} from '../../domain/mws/mws.types';
-import {edgeLabelPosition, effectivePosition, nodeBodyHeight} from './graph-rendering';
+import {edgeLabelPosition, effectivePosition} from './graph-rendering';
+import {nodeBodyHeight} from './node-card-geometry';
 import {
   DEFAULT_LAYOUT_CONFIG,
   type GraphLayout,
+  NODE_ROW_CLEARANCE,
   type PositionedNode,
   layoutColumn,
+  layoutConfigFor,
   layoutForest,
   topologySignature,
 } from './graph-layout';
@@ -88,10 +91,10 @@ function cardBox(node: PositionedNode, height: number): Box {
   };
 }
 
-function labelBox(position: {x: number; y: number}): Box {
+function labelBox(position: {x: number; y: number}, labelHeight: number): Box {
   const label = edgeLabelPosition(position);
 
-  return {left: label.x, top: label.y - 16, right: label.x + 120, bottom: label.y};
+  return {left: label.x, top: label.y - labelHeight, right: label.x + 120, bottom: label.y};
 }
 
 function intersects(a: Box, b: Box): boolean {
@@ -100,19 +103,20 @@ function intersects(a: Box, b: Box): boolean {
 
 function assertNoOverlaps(
   layout: GraphLayout,
-  heightOf: (node: MwsNode) => number,
+  blockHeight: number,
   manual: ReadonlyMap<string, {x: number; y: number}> = new Map(),
+  labelHeight = 16,
 ): void {
   const positionOf = (node: PositionedNode): {x: number; y: number} =>
     effectivePosition(node, manual, new Map(), layout.rowShifts.get(node.rowY) ?? 0);
   const cards = layout.nodes.map((node) => ({
     id: node.node.id,
-    box: cardBox({...node, ...positionOf(node)}, heightOf(node.node)),
+    box: cardBox({...node, ...positionOf(node)}, blockHeight),
   }));
   const labels = layout.edges.map((edge) => ({
     left: edge.source.node.id,
     target: edge.target.node.id,
-    box: labelBox(positionOf(edge.target)),
+    box: labelBox(positionOf(edge.target), labelHeight),
   }));
 
   for (let index = 0; index < cards.length; index += 1) {
@@ -178,19 +182,22 @@ describe('layoutForest', () => {
   });
 
   it.each([
-    {parts: 'all three', hasStatus: true, loadLines: 3},
-    {parts: 'name only', hasStatus: false, loadLines: 0},
-    {parts: 'name and clients', hasStatus: true, loadLines: 0},
-    {parts: 'name and load', hasStatus: false, loadLines: 2},
-  ])('keeps $parts cards clear of cards and link labels', ({hasStatus, loadLines}) => {
-    const root = chain(['root', 'one', 'two', 'three', 'four', 'five']);
-    const height = nodeBodyHeight(hasStatus, loadLines);
-    const layout = layoutForest([root], DEFAULT_LAYOUT_CONFIG, () => height);
+    {loadSlots: 0, scale: 1},
+    {loadSlots: 1, scale: 1},
+    {loadSlots: 2, scale: 1},
+    {loadSlots: 1, scale: 2},
+  ])(
+    'keeps blocks with $loadSlots load slots at text scale $scale clear of blocks and link labels',
+    ({loadSlots, scale}) => {
+      const root = chain(['root', 'one', 'two', 'three', 'four', 'five']);
+      const height = nodeBodyHeight(loadSlots, scale);
+      const layout = layoutForest([root], DEFAULT_LAYOUT_CONFIG, height, NODE_ROW_CLEARANCE * scale);
 
-    assertNoOverlaps(layout, () => height);
-  });
+      assertNoOverlaps(layout, height, new Map(), 16 * scale);
+    },
+  );
 
-  it('gives each row the height of its tallest card before shifting the next row', () => {
+  it('moves every row down by how far the block height is over the grid, and a little more', () => {
     const root = makeNode('root');
     const tall = makeNode('tall');
     const short = makeNode('short');
@@ -202,35 +209,25 @@ describe('layoutForest', () => {
     link(tall, deep);
     link(deep, deepest);
 
-    const heights = new Map([
-      ['root', nodeBodyHeight(false, 0)],
-      ['tall', nodeBodyHeight(true, 3)],
-      ['short', nodeBodyHeight(false, 0)],
-      ['deep', nodeBodyHeight(false, 2)],
-      ['deepest', nodeBodyHeight(false, 0)],
-    ]);
-    const heightOf = (node: MwsNode): number => heights.get(node.id) ?? nodeBodyHeight(false, 0);
-    const layout = layoutForest([root], DEFAULT_LAYOUT_CONFIG, heightOf);
+    const height = nodeBodyHeight(2);
+    const layout = layoutForest([root], DEFAULT_LAYOUT_CONFIG, height);
     const byId = new Map(layout.nodes.map((positioned) => [positioned.node.id, positioned]));
 
-    assertNoOverlaps(layout, heightOf);
+    assertNoOverlaps(layout, height);
 
     const rowY = (id: string): number => byId.get(id)?.y ?? Number.NaN;
 
-    expect(rowY('tall')).toBe(rowY('root') + 120);
-    expect(rowY('deep')).toBe(rowY('tall') + 176);
-    expect(rowY('deepest')).toBe(rowY('deep') + 140);
-    expect([...layout.rowShifts.values()]).toEqual([0, 8, 72, 100]);
-    expect(layout.height).toBe(Math.max(
-      ...layout.nodes.map((positioned) =>
-        positioned.y - DEFAULT_LAYOUT_CONFIG.nodeHeight / 2 + heightOf(positioned.node)
-      ),
-    ));
+    // The grid pitch is 112 px; an 80 px block is 16 px over the grid height, and 8 px are kept for the link label.
+    expect(rowY('tall')).toBe(rowY('root') + 112 + 24);
+    expect(rowY('deep')).toBe(rowY('tall') + 112 + 24);
+    expect(rowY('deepest')).toBe(rowY('deep') + 112 + 24);
+    expect([...layout.rowShifts.values()]).toEqual([0, 24, 48, 72]);
+    expect(layout.height).toBe(rowY('deepest') - DEFAULT_LAYOUT_CONFIG.nodeHeight / 2 + height);
   });
 
-  it('keeps a saved sideways position on its row while taller rows grow', () => {
+  it('keeps a saved sideways position on its row while the blocks grow', () => {
     const root = chain(['root', 'one', 'two', 'three']);
-    const before = layoutForest([root], DEFAULT_LAYOUT_CONFIG, () => nodeBodyHeight(true, 0));
+    const before = layoutForest([root], DEFAULT_LAYOUT_CONFIG, nodeBodyHeight(1));
     const savedNode = before.nodes.find((positioned) => positioned.node.id === 'one');
 
     if (savedNode === undefined) {
@@ -238,11 +235,7 @@ describe('layoutForest', () => {
     }
 
     const manual = new Map([['one', {x: savedNode.x + 20, y: savedNode.rowY}]]);
-    const after = layoutForest(
-      [root],
-      DEFAULT_LAYOUT_CONFIG,
-      (node) => nodeBodyHeight(true, node.id === 'one' ? 3 : 2),
-    );
+    const after = layoutForest([root], DEFAULT_LAYOUT_CONFIG, nodeBodyHeight(2));
     const positioned = after.nodes.find((entry) => entry.node.id === 'one');
 
     if (positioned === undefined) {
@@ -253,7 +246,7 @@ describe('layoutForest', () => {
 
     expect(rendered.x).toBe(savedNode.x + 20);
     expect(rendered.y).toBe(positioned.y);
-    assertNoOverlaps(after, (node) => nodeBodyHeight(true, node.id === 'one' ? 3 : 2), manual);
+    assertNoOverlaps(after, nodeBodyHeight(2), manual);
   });
 
   it('handles an empty forest', () => {
@@ -271,8 +264,34 @@ describe('layoutForest', () => {
   });
 });
 
+describe('layoutConfigFor', () => {
+  it('is the grid of the saved arrangements at the normal text size', () => {
+    expect(layoutConfigFor(1)).toEqual(DEFAULT_LAYOUT_CONFIG);
+  });
+
+  it('grows the block evenly with the text, to 206 px at 200 %', () => {
+    expect([1.25, 1.5, 2].map((scale) => layoutConfigFor(scale).nodeWidth)).toEqual([186.5, 193, 206]);
+  });
+
+  it('keeps neighbors of a saved arrangement apart at every text size, 16 px at least', () => {
+    const root = makeNode('root');
+
+    link(root, makeNode('left'));
+    link(root, makeNode('right'));
+
+    const [left, right] = layoutForest([root]).nodes.filter(({node}) => node.id !== 'root').map(({x}) => x).sort();
+    const pitch = (right ?? 0) - (left ?? 0);
+
+    expect(pitch).toBe(228);
+
+    for (const scale of [1, 1.25, 1.5, 2]) {
+      expect(pitch - layoutConfigFor(scale).nodeWidth, `scale ${scale}`).toBeGreaterThanOrEqual(16);
+    }
+  });
+});
+
 describe('layoutColumn', () => {
-  const height = (): number => nodeBodyHeight(true, 0);
+  const height = nodeBodyHeight(1);
   const left = (positioned: PositionedNode): number => positioned.x - DEFAULT_LAYOUT_CONFIG.nodeWidth / 2;
 
   it('puts the controller first, a child a step right of its parent, and a parentless extender last', () => {
@@ -297,22 +316,22 @@ describe('layoutColumn', () => {
       .toEqual(['controller>first', 'first>nested', 'controller>second']);
   });
 
-  it('stacks blocks by their own heights with the same gap, and reports where the last one ends', () => {
+  it('stacks blocks by their height with the same gap, and reports where the last one ends', () => {
     const controller = makeNode('controller');
-    const tall = makeNode('tall');
-    const short = makeNode('short');
+    const first = makeNode('first');
+    const second = makeNode('second');
 
     controller.isController = true;
 
-    link(controller, tall);
-    link(controller, short);
+    link(controller, first);
+    link(controller, second);
 
-    const heights: Record<string, number> = {controller: 64, tall: 100, short: 68};
-    const layout = layoutColumn([controller], 375, (node) => heights[node.id]);
+    const layout = layoutColumn([controller], 375, 68);
     const tops = layout.nodes.map(({y}) => y - DEFAULT_LAYOUT_CONFIG.nodeHeight / 2);
 
-    expect(tops).toEqual([0, 64 + 22, 64 + 22 + 100 + 22]);
-    expect(layout.height).toBe(64 + 22 + 100 + 22 + 68);
+    expect(tops).toEqual([0, 68 + 22, 2 * (68 + 22)]);
+    expect(layout.height).toBe(3 * 68 + 2 * 22);
+    expect(layoutColumn([controller], 375, 68, DEFAULT_LAYOUT_CONFIG, 44).height).toBe(3 * 68 + 2 * 44);
   });
 
   it('narrows the step of a deep chain to fit 264 px, down to 8 px', () => {

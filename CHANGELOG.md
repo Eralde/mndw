@@ -88,6 +88,11 @@ A part with nothing in it is left out.
 - On a phone, the map of the Wi-Fi system is a column with text of normal size: the controller first, and each extender
   under the node it is connected through. A swipe moves it up and down, and the button with the target goes back to the
   controller. **Rearrange** is on a wide map only; what you arranged there is kept.
+- On the map of the Wi-Fi system a node takes three lines instead of five: the name, the number of clients and the
+  Wi-Fi load with its band, for example "2.4 GHz load: 86%" ("Both" shows a line for each band). The model is in the
+  window of the node. Where there is no value yet, the map shows a dash instead of "Too little data".
+- All nodes on the map are equally high, so the map no longer jumps when a node goes offline or gets its first client.
+- With a large text size in the browser, the lines of a node on the map no longer overlap.
 - The settings of the Wi-Fi system's map fit on a phone; some fields ran past the edge of the screen.
 - In the settings of the Wi-Fi system's map, the choice of bands has a visible label, "Bands on the map", and shorter
   texts: "Busier one" and "Both". The two choices are equally wide.

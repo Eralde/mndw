@@ -172,6 +172,8 @@
     "load-heading": "Загрузка Wi-Fi",
     "load-higher-value": "{value} ({band})",
     "load-band-value": "{band}: {value}",
+    "load-line": "Загрузка {band}: {value}",
+    "load-band-any": "Wi-Fi",
     "load-too-little": "Мало данных",
     "load-tooltip": "Средняя доля времени, когда канал Wi-Fi был занят, за последние {minutes} мин; при превышении {threshold}% карточка подсвечивается.",
     "load-high": "Канал Wi-Fi загружен"

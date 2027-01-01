@@ -8,14 +8,25 @@ export interface GraphLayoutConfig {
   treeSpacing: number;
 }
 
-export type NodeHeight = (node: MwsNode) => number;
-
 export const DEFAULT_LAYOUT_CONFIG: GraphLayoutConfig = {
   nodeWidth: 180,
   nodeHeight: 64,
   nodePadding: 24,
   treeSpacing: 120,
 };
+
+/** How much wider than 180 px a block gets for each 100 % of text above the normal size. */
+const WIDTH_GROWTH = 26;
+
+/**
+ * The grid for a text size. The block is 180 px wide at the normal text size, and every saved arrangement is a
+ * position on that grid, whose pitch (228 px) leaves 48 px between two blocks. A larger text needs a wider block
+ * for a short load line: 206 px at 200 % fits it and still leaves 22 px between neighbors of the saved grid. At the
+ * normal size this is `DEFAULT_LAYOUT_CONFIG`.
+ */
+export function layoutConfigFor(textScale: number): GraphLayoutConfig {
+  return {...DEFAULT_LAYOUT_CONFIG, nodeWidth: DEFAULT_LAYOUT_CONFIG.nodeWidth + WIDTH_GROWTH * (textScale - 1)};
+}
 
 /** Extra vertical space per row so tall cards and rings clear the next row's link labels. */
 export const NODE_ROW_CLEARANCE = 8;
@@ -86,7 +97,8 @@ export function topologySignature(roots: MwsNode[]): string {
 export function layoutForest(
   roots: MwsNode[],
   config: GraphLayoutConfig = DEFAULT_LAYOUT_CONFIG,
-  nodeHeightOf: NodeHeight = () => config.nodeHeight,
+  nodeHeight = config.nodeHeight,
+  rowClearance = NODE_ROW_CLEARANCE,
 ): GraphLayout {
   if (roots.length === 0) {
     return {nodes: [], edges: [], width: 0, height: 0, rowShifts: new Map()};
@@ -150,33 +162,19 @@ export function layoutForest(
     offsetX += width + config.treeSpacing;
   }
 
-  const rowHeights = new Map<number, number>();
-
-  for (const positioned of nodes) {
-    rowHeights.set(positioned.y, Math.max(rowHeights.get(positioned.y) ?? 0, nodeHeightOf(positioned.node)));
-  }
-
-  const rows = [...rowHeights.keys()].sort((a, b) => a - b);
+  // Every block has one height, so a row moves the rows under it by how much that height is over the grid.
+  const rows = [...new Set(nodes.map((positioned) => positioned.y))].sort((a, b) => a - b);
   const rowShift = new Map<number, number>();
-  let shift = 0;
+  const step = Math.max(0, nodeHeight - config.nodeHeight) + rowClearance;
 
-  for (let index = 0; index < rows.length; index += 1) {
-    if (index > 0) {
-      const previousRow = rows[index - 1];
-      const previousHeight = rowHeights.get(previousRow) ?? config.nodeHeight;
-
-      shift += Math.max(0, previousHeight - config.nodeHeight) + NODE_ROW_CLEARANCE;
-    }
-
-    rowShift.set(rows[index], shift);
-  }
+  rows.forEach((row, index) => rowShift.set(row, index * step));
 
   for (const positioned of nodes) {
     positioned.y += rowShift.get(positioned.rowY) ?? 0;
   }
 
   const height = Math.max(
-    ...nodes.map((positioned) => positioned.y - config.nodeHeight / 2 + nodeHeightOf(positioned.node)),
+    ...nodes.map((positioned) => positioned.y - config.nodeHeight / 2 + nodeHeight),
   );
 
   const baseWidth = Math.max(0, offsetX - config.treeSpacing);
@@ -199,7 +197,8 @@ export function layoutForest(
 export const COLUMN_MAX_WIDTH = 640;
 /** Space left and right of the column, in pixels at scale 1. */
 export const COLUMN_MARGIN = 8;
-const COLUMN_GAP = 22;
+/** Room between two blocks of a column for the link speed written above the lower one. */
+export const COLUMN_GAP = 22;
 const COLUMN_STEP_MAX = 28;
 const COLUMN_STEP_MIN = 8;
 
@@ -210,8 +209,9 @@ const COLUMN_STEP_MIN = 8;
 export function layoutColumn(
   roots: MwsNode[],
   width: number,
-  nodeHeightOf: NodeHeight,
+  blockHeight: number,
   config: GraphLayoutConfig = DEFAULT_LAYOUT_CONFIG,
+  gap = COLUMN_GAP,
 ): GraphLayout {
   const {nodeWidth, nodeHeight} = config;
   const depthOf = (node: MwsNode): number => 1 + Math.max(0, ...node.children.map((child) => depthOf(child.node)));
@@ -232,7 +232,7 @@ export function layoutColumn(
       edges.push({source: parent, target: entry});
     }
 
-    top += nodeHeightOf(node) + COLUMN_GAP;
+    top += blockHeight + gap;
 
     for (const child of node.children) {
       visit(child.node, level + 1, entry);
@@ -248,7 +248,7 @@ export function layoutColumn(
     nodes,
     edges,
     width: (levels - 1) * step + nodeWidth,
-    height: Math.max(0, top - COLUMN_GAP),
+    height: Math.max(0, top - gap),
     rowShifts: new Map(),
   };
 }

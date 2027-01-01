@@ -9,11 +9,13 @@ import {
   DEFAULT_RSSI_THRESHOLDS,
   backhaulRadio,
   bandLoadLine,
+  busierBand,
   edgeLinkValue,
   edgeTooltip,
   edgeType,
   higherLoadLine,
   linkQuality,
+  loadLine,
 } from './link-quality';
 
 const en = createTestI18n(enCatalog);
@@ -140,6 +142,27 @@ describe('link quality', () => {
     expect(bandLoadLine(en, 'wifi24', noDataBand)).toBe('2.4 GHz: —');
     expect(bandLoadLine(en, 'wifi5', tooLittleBand)).toBe('5 GHz: Too little data');
     expect(bandLoadLine(ru, 'wifi24', dataBand(35))).toBe('2,4 ГГц: 35%');
+  });
+
+  it('writes the load line of a block with its band in front, and a dash for a value it cannot give', () => {
+    expect(loadLine(en, 'wifi5', dataBand(82.4))).toEqual({text: '5 GHz load: 82%', short: '5 GHz: 82%'});
+    expect(loadLine(ru, 'wifi24', dataBand(35))).toEqual({text: 'Загрузка 2,4 ГГц: 35%', short: '2,4 ГГц: 35%'});
+    expect(loadLine(en, 'wifi24', noDataBand).text).toBe('2.4 GHz load: —');
+    expect(loadLine(en, 'wifi24', undefined).text).toBe('2.4 GHz load: —');
+    // Too little data is a dash on the map; the words stay in the spoken name.
+    expect(loadLine(ru, 'wifi5', tooLittleBand)).toEqual({text: 'Загрузка 5 ГГц: —', short: '5 ГГц: —'});
+    expect(loadLine(ru, null, noDataBand)).toEqual({text: 'Загрузка Wi-Fi: —', short: 'Wi-Fi: —'});
+    expect(loadLine(en, null, noDataBand)).toEqual({text: 'Wi-Fi load: —', short: 'Wi-Fi: —'});
+  });
+
+  it('names the busier band only when there is a value to name it for', () => {
+    expect(busierBand(loadResult(dataBand(10), dataBand(72.4), dataBand(72.4)))).toBe('wifi5');
+    expect(busierBand(loadResult(dataBand(35), noDataBand, dataBand(35)))).toBe('wifi24');
+    expect(busierBand(loadResult(tooLittleBand, noDataBand, tooLittleBand))).toBeNull();
+    expect(busierBand(loadResult(noDataBand, noDataBand, noDataBand))).toBeNull();
+    // At the same load the lower band is named, and the busier-band line says so.
+    expect(busierBand(loadResult(dataBand(40), dataBand(40), dataBand(40)))).toBe('wifi24');
+    expect(higherLoadLine(en, loadResult(dataBand(40), dataBand(40), dataBand(40)))).toBe('40% (2.4 GHz)');
   });
 
   it('writes link rates and tooltip speeds in the host language', () => {

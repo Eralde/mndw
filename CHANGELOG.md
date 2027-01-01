@@ -38,6 +38,7 @@ A part with nothing in it is left out.
 - The buttons in the header of a page have borders and stand further apart, so on a phone it is clear where to press.
 - On a phone, windows and lists at the bottom of the screen show their side borders.
 - The chevron of a drop-down list points up while the list is open.
+- On a phone, the rows of a drop-down list stand as far from the right edge as from the left one.
 - In Settings, the palette is folded into one row and opens with a click. It opens by itself when the palette cannot be
   loaded, read or saved, so you see the message.
 - The rows of the plugin list in Settings are a little taller, so on a phone it is easier to press the right switch.

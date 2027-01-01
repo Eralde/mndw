@@ -455,6 +455,64 @@ test('inherits table density from ancestor roots across pointer modes', async ({
   }
 });
 
+const SELECT_SHEET_URL = '/e2e/fixtures/sheet.html?count=80';
+
+/** The gaps between the first row of an open select panel and the two edges of the panel, and the bar's width. */
+const readSelectRowGaps = async (page: Page): Promise<{left: number; right: number; bar: number}> => {
+  await page.goto(SELECT_SHEET_URL);
+  await expect(page.locator('html')).toHaveAttribute('data-ready', 'true');
+  await page.locator('mndw-select [part="trigger"]').click();
+  await expect(page.locator('mndw-select-panel [role="option"]').first()).toBeVisible();
+
+  return page.evaluate(() => {
+    const panel = document.querySelector('mndw-select-panel')?.getBoundingClientRect();
+    const row = document.querySelector('mndw-select-panel')?.shadowRoot?.querySelector('[role="option"]')
+      ?.getBoundingClientRect();
+    const probe = document.createElement('div');
+
+    probe.style.width = 'var(--mndw-scrollbar-size)';
+
+    document.body.append(probe);
+
+    const bar = probe.getBoundingClientRect().width;
+
+    probe.remove();
+
+    if (!panel || !row) {
+      throw new Error('select panel fixture missing');
+    }
+
+    return {left: row.left - panel.left, right: panel.right - row.right, bar};
+  });
+};
+
+test('keeps room for the drawn bar in a select panel and gives it back where the bar is native', async ({browser, page}) => {
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({width, height: 667});
+
+    const gaps = await readSelectRowGaps(page);
+
+    expect(gaps.right - gaps.left).toBeCloseTo(gaps.bar, 0);
+  }
+
+  const context = await browser.newContext({
+    viewport: {width: 375, height: 667},
+    isMobile: true,
+    hasTouch: true,
+  });
+
+  try {
+    const touchPage = await context.newPage();
+    const gaps = await readSelectRowGaps(touchPage);
+
+    expect(await touchPage.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+    expect(gaps.left).toBeGreaterThan(0);
+    expect(gaps.right).toBeCloseTo(gaps.left, 0);
+  } finally {
+    await context.close();
+  }
+});
+
 test('keeps overflowing tabs inside a narrow container and the selected tab visible', async ({page}) => {
   await page.setViewportSize({width: 360, height: 800});
   await page.evaluate(() => {

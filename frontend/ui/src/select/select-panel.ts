@@ -51,7 +51,7 @@ export class MndwSelectPanel extends LitElement {
 
     .listbox {
       padding: var(--mndw-space-1);
-      padding-inline-end: calc(var(--mndw-space-1) + var(--mndw-scrollbar-size));
+      padding-inline-end: calc(var(--mndw-space-1) + var(--mndw-scrollbar-gutter, 0px));
       font-family: inherit;
       font-size: inherit;
     }

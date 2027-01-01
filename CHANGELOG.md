@@ -574,7 +574,7 @@ A part with nothing in it is left out.
 - The gray dot of `.mndw-badge`, `<mndw-status-dot>` and the badge cell of `<mndw-table>` is `--mndw-text-subtle` mixed
   with `--mndw-bg` instead of `--mndw-text-muted`, and the dot of a badge stands in the middle of its text. A plugin
   needs no change.
-- `<mndw-icon>` has three more icons: `play`, `square` and `rotate-cw`.
+- `<mndw-icon>` has four more icons: `play`, `square`, `rotate-cw` and `ethernet-port` (a network socket).
 - `<mndw-switch layout="responsive">`: on a screen of 480 px or less the text stands first and the switch at the end of
   the row; on a wider screen nothing changes. It is off by default. The class `.mndw-switch-note` marks a text under such
   a row. See [Responsive rows](https://eralde.github.io/mndw/ui/switch#responsive-rows).

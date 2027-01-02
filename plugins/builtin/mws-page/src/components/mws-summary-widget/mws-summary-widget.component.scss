@@ -38,7 +38,7 @@
 
 .summary-content {
   display: grid;
-  flex: 1 1 0;
+  flex: 1 1 auto;
   grid-template-columns: minmax(0, max-content) max-content;
   gap: var(--mndw-space-2);
   align-content: start;

@@ -9,6 +9,7 @@ import {
   MWSD_STATUS_POLL_INTERVAL_MS,
   MWSD_STATUS_REQUEST_TIMEOUT_MS,
   MwsdStatusService,
+  extraFeaturesSettingsTarget,
 } from './mwsd-status.service';
 
 const EXTENDER_MAC = '02:7d:4a:91:c3:21';
@@ -400,5 +401,13 @@ describe('MwsdStatusService', () => {
     service.retainForNodes([node]);
 
     expect(service.mergeInto([node], 90_000)[0]?.mwsdStatus?.state).toBe('stale');
+  });
+});
+
+describe('extraFeaturesSettingsTarget', () => {
+  it('leads to the Plugins tab only when the capability is the one reason', () => {
+    expect(extraFeaturesSettingsTarget(['capability'])).toEqual({kind: 'settings', tab: 'plugins'});
+    expect(extraFeaturesSettingsTarget(['capability', 'controller-token'])).toEqual({kind: 'settings', tab: 'general'});
+    expect(extraFeaturesSettingsTarget([])).toEqual({kind: 'settings', tab: 'general'});
   });
 });

@@ -142,7 +142,7 @@ describe('NodeHistoryComponent', () => {
         },
         {
           provide: MwsDataService,
-          useValue: {roots: signal(roots)},
+          useValue: {roots: signal(roots), extraFeaturesSetupReasons: signal(['capability'])},
         },
         {
           provide: HOST_NAVIGATION,
@@ -227,7 +227,7 @@ describe('NodeHistoryComponent', () => {
 
       find(fixture, 'a')?.dispatchEvent(click);
 
-      expect(navigate).toHaveBeenCalledWith({kind: 'settings', tab: 'general'});
+      expect(navigate).toHaveBeenCalledWith({kind: 'settings', tab: 'plugins'});
       expect(click.defaultPrevented).toBe(true);
     });
 

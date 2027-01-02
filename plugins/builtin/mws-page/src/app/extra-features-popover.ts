@@ -1,5 +1,6 @@
 import type {HostNavigation, HostTarget, OverlayCloseEvent, OverlayService} from '@mndw/sdk';
 import type {ExtraFeaturesAvailability, ExtraFeaturesSetupReason} from '../services/mws-data.service';
+import {extraFeaturesSettingsTarget} from '../services/mwsd-status.service';
 import type {TranslatorFn} from '../status-labels';
 
 let nextPopoverId = 0;
@@ -32,7 +33,7 @@ export function openExtraFeaturesPopover(
   const title = document.createElement('h2');
   const body = document.createElement('p');
   const action = document.createElement('a');
-  const settingsTarget: HostTarget = {kind: 'settings', tab: 'general'};
+  let settingsTarget: HostTarget = extraFeaturesSettingsTarget(setupReasons);
   let cleaned = false;
 
   group.className = 'extra-features-popover';
@@ -89,6 +90,8 @@ export function openExtraFeaturesPopover(
       : `extra-features.popover.${next}.body`;
 
     body.textContent = t(bodyKey);
+
+    settingsTarget = extraFeaturesSettingsTarget(reasons);
 
     const href = navigation.href(settingsTarget);
 

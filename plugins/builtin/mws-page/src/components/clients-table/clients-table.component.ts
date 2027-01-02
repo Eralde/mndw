@@ -20,6 +20,7 @@ import {
 import {MndwCellDirective, MndwTableDirective} from '@mndw/ui-angular';
 import {connectionLabelKey, connectionSortRank} from '../../domain/mws/client-connection';
 import type {MwsNode, MwsOfflineClient} from '../../domain/mws/mws.types';
+import {formatUptime} from '../../format';
 import {ClientZonesStore} from '../../services/client-zones.store';
 import {ClientsViewStore} from '../../services/clients-view.store';
 import {TRANSLATOR} from '../../tokens';
@@ -252,6 +253,10 @@ export class MwsClientsTableComponent {
 
   protected limitTip(row: ClientRow): string | null {
     return this.limitTips().get(row.client.mac.toLowerCase()) ?? null;
+  }
+
+  protected formatUptimeValue(seconds: number): string {
+    return formatUptime(this.translator, seconds);
   }
 
   protected t(key: string, values?: Record<string, unknown>): string {

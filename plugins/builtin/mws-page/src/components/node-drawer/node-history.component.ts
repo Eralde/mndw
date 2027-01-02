@@ -20,13 +20,13 @@ import {nodeNameOrMac, nodeNamesByMac, parentHintText} from '../../domain/mws/pa
 import type {MwsNode} from '../../domain/mws/mws.types';
 import {formatRssi} from '../../format';
 import {MwsDataService} from '../../services/mws-data.service';
+import {extraFeaturesSettingsTarget} from '../../services/mwsd-status.service';
 import {ParentHistoryService} from '../../services/parent-history.service';
 import {HOST_NAVIGATION, TRANSLATOR} from '../../tokens';
 
 /** How many events the section lists before "Show all". */
 export const HISTORY_VISIBLE_EVENTS = 10;
 
-const SETTINGS_TARGET = {kind: 'settings', tab: 'general'} as const;
 const EVENT_TIME: Intl.DateTimeFormatOptions = {
   day: 'numeric',
   month: 'short',
@@ -136,7 +136,9 @@ export class NodeHistoryComponent implements OnInit, OnDestroy {
 
     return [node.connectionState ?? '', node.isOnline ? 'online' : 'offline', node.parent?.node.mac ?? ''].join('|');
   });
-  protected readonly settingsHref = computed(() => this.navigation.href(SETTINGS_TARGET));
+  protected readonly settingsHref = computed(() =>
+    this.navigation.href(extraFeaturesSettingsTarget(this.data.extraFeaturesSetupReasons()))
+  );
 
   public constructor() {
     let seenState = false;
@@ -208,7 +210,7 @@ export class NodeHistoryComponent implements OnInit, OnDestroy {
   }
 
   protected openSettings(event: Event): void {
-    if (this.navigation.navigate(SETTINGS_TARGET)) {
+    if (this.navigation.navigate(extraFeaturesSettingsTarget(this.data.extraFeaturesSetupReasons()))) {
       event.preventDefault();
     }
   }

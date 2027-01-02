@@ -23,6 +23,7 @@ import {computeParentHints} from '../domain/mws/parent-hints';
 import {NodePositionStore} from '../services/node-position.store';
 import {ExtraFeaturesBannerStore} from '../services/extra-features-banner.store';
 import {MwsDataService} from '../services/mws-data.service';
+import {extraFeaturesSettingsTarget} from '../services/mwsd-status.service';
 import {ParentHistoryService} from '../services/parent-history.service';
 import {WlanConfigStore} from '../services/wlan-config.store';
 import {HOST_NAVIGATION, MWS_MOCK_OPTIONS, MWS_PAGE_ROUTE, OVERLAY, TRANSLATOR} from '../tokens';
@@ -207,11 +208,11 @@ export class AppComponent implements OnDestroy, OnInit {
   }
 
   protected hostSettingsHref(): string | undefined {
-    return this.navigation.href({kind: 'settings', tab: 'general'});
+    return this.navigation.href(extraFeaturesSettingsTarget(this.data.extraFeaturesSetupReasons()));
   }
 
   protected navigateToHostSettings(event: Event): void {
-    if (this.navigation.navigate({kind: 'settings', tab: 'general'})) {
+    if (this.navigation.navigate(extraFeaturesSettingsTarget(this.data.extraFeaturesSetupReasons()))) {
       event.preventDefault();
     }
   }

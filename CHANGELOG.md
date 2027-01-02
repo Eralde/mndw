@@ -112,6 +112,9 @@ A part with nothing in it is left out.
   connection when mndw remembers it. Tap one to open its settings. A line under the search counts both groups.
 - The Clients tab of the MWS page has a switch "Show offline": turn it off to hide the clients that are not online.
   The choice is remembered.
+- The Clients tab of the MWS page shows how long a client is connected as time, such as "1h", and not in seconds.
+- On a phone, the MWS card on the dashboard shows the number of nodes and clients again, and not only its button.
+- When the MWS plugin only lacks a permission, "Open settings" on its page leads to the Plugins tab, where you grant it.
 - On a phone the Nodes and Clients tabs of the MWS page show each node and each client as a card instead of a table row.
   A card says in words what it stands for: "5 clients", "Via Living room · Cable 100 Mb/s", "Update available",
   "Internet via modem", "Offline", and for a client limited to some nodes, which ones. Nothing is cut off, and a whole

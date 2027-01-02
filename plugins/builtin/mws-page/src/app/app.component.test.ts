@@ -914,8 +914,8 @@ describe('AppComponent', () => {
 
   it('shows and dismisses the unavailable setup banner after storage load', async () => {
     const data = fakeData('ready', fixtureRoots());
-    const target = {kind: 'settings', tab: 'general'} as const;
-    const href = vi.fn(() => '/host/settings/general');
+    const target = {kind: 'settings', tab: 'plugins'} as const;
+    const href = vi.fn(() => '/host/settings/plugins');
     const navigate = vi.fn(() => true);
     const navigation: HostNavigation = {
       href,
@@ -923,6 +923,7 @@ describe('AppComponent', () => {
     };
 
     data.statusService.extraFeaturesPresentation.set('unavailable');
+    data.statusService.extraFeaturesSetupReasons.set(['capability']);
 
     const fixture = render(data, undefined, vi.fn(), navigation);
 
@@ -937,7 +938,7 @@ describe('AppComponent', () => {
     const link = banner?.querySelector<HTMLAnchorElement>('a');
 
     expect(href).toHaveBeenCalledWith(target);
-    expect(link?.getAttribute('href')).toBe('/host/settings/general');
+    expect(link?.getAttribute('href')).toBe('/host/settings/plugins');
 
     const click = new MouseEvent('click', {bubbles: true, cancelable: true});
 

@@ -1,5 +1,5 @@
 import {DestroyRef, Injectable, type Signal, type WritableSignal, inject, signal} from '@angular/core';
-import {type BackendBlocker, type BackendClient, type BackendStatus} from '@mndw/sdk';
+import {type BackendBlocker, type BackendClient, type BackendStatus, type HostTarget} from '@mndw/sdk';
 import {
   type Observable,
   Subject,
@@ -43,6 +43,11 @@ export type ExtraFeaturesAvailability =
 export type ExtraFeaturesPresentation = ExtraFeaturesAvailability | 'taking-longer';
 
 export type ExtraFeaturesSetupReason = 'capability' | 'controller-token' | 'extender-session' | 'generic';
+
+/** The Grant button is on the Plugins tab; every other reason is settled on General. */
+export function extraFeaturesSettingsTarget(reasons: readonly ExtraFeaturesSetupReason[]): HostTarget {
+  return {kind: 'settings', tab: reasons.length === 1 && reasons[0] === 'capability' ? 'plugins' : 'general'};
+}
 
 type MwsdPollOutcome =
   | {kind: 'snapshot'; snapshot: PersistentSessionSnapshot}

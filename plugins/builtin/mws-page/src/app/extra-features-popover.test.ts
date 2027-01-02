@@ -148,6 +148,18 @@ describe('openExtraFeaturesPopover', () => {
     expect(preventDefault).toHaveBeenCalledOnce();
   });
 
+  it('follows the reasons to the tab that fixes them while it is open', () => {
+    const {overlay, anchor} = createOverlay();
+    const navigation = {href: vi.fn(() => '/host/settings'), navigate: vi.fn()};
+    const controller = openPopover(overlay, anchor, 'blocked', (key) => key, navigation, ['capability']);
+
+    expect(navigation.href).toHaveBeenLastCalledWith({kind: 'settings', tab: 'plugins'});
+
+    controller.update('blocked', ['controller-token']);
+
+    expect(navigation.href).toHaveBeenLastCalledWith({kind: 'settings', tab: 'general'});
+  });
+
   it('styles the Settings link with the shared theme link class', () => {
     const popover = createOverlay();
     const navigation: HostNavigation = {

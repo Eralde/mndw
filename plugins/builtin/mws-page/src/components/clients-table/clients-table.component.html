@@ -138,5 +138,10 @@
         </span>
       }
     </ng-template>
+    <ng-template mndwCell="uptime" [mndwCellRows]="rows" let-row>
+      @if (row.client.uptime !== null) {
+        <span data-testid="uptime-cell">{{ formatUptimeValue(row.client.uptime) }}</span>
+      }
+    </ng-template>
   </mndw-table>
 }

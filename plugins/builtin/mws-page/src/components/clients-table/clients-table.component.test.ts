@@ -156,6 +156,10 @@ describe('MwsClientsTableComponent', () => {
     expect(table.shadowRoot.querySelector('th[aria-sort="ascending"] button[data-sort-column="name"]')).not.toBeNull();
     expect(table.querySelector('.name-text')?.textContent).toContain('Alpha');
     expect(table.textContent).toContain('Node A');
+    expect([...table.querySelectorAll('[data-testid="uptime-cell"]')].map((cell) => cell.textContent)).toEqual([
+      '20s',
+      '30s',
+    ]);
     expect(table.shadowRoot.querySelector('caption')).toBeNull();
     expect(table.shadowRoot.querySelector('table')?.getAttribute('aria-label')).toBe('Clients');
     expect(table.getAttribute('aria-label')).toBeNull();

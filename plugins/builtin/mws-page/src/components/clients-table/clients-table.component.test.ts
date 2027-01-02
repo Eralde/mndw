@@ -8,6 +8,8 @@ import {MwsClientsTableComponent} from './clients-table.component';
 import tableStyles from './clients-table.component.scss?raw';
 import tableTemplate from './clients-table.component.html?raw';
 import {type ClientZones, ClientZonesStore} from '../../services/client-zones.store';
+import {ClientsViewStore} from '../../services/clients-view.store';
+import {fakeClientsView} from '../../test-support/clients-view.fake';
 import {TRANSLATOR} from '../../tokens';
 import enCatalog from '../../../i18n/en.json';
 import ruCatalog from '../../../i18n/ru.json';
@@ -108,12 +110,14 @@ describe('MwsClientsTableComponent', () => {
   let testI18n: TestI18n;
   let zones: ReturnType<typeof signal<ClientZones>>;
   let refreshZones: ReturnType<typeof vi.fn>;
+  let view: ReturnType<typeof fakeClientsView>;
 
   beforeEach(async () => {
     TestBed.resetTestingModule();
 
     zones = signal<ClientZones>({entries: new Map(), controllerCid: null});
     refreshZones = vi.fn();
+    view = fakeClientsView();
     testI18n = createTestI18n(enCatalog);
 
     await resolveComponentResources((url: string) => {
@@ -132,6 +136,7 @@ describe('MwsClientsTableComponent', () => {
       providers: [
         {provide: TRANSLATOR, useValue: testI18n},
         {provide: ClientZonesStore, useValue: {zones, refresh: refreshZones}},
+        {provide: ClientsViewStore, useValue: view},
       ],
     }).compileComponents();
   });
@@ -336,6 +341,31 @@ describe('MwsClientsTableComponent', () => {
       expect(table.querySelectorAll('.status-dot')).toHaveLength(5);
     });
 
+    it('leave the table while the switch is off, and are not drawn before the saved choice is read', async () => {
+      view.ready.set(false);
+
+      const fixture = render(fixtureRoots(), offline());
+      const table = tableOf(fixture);
+
+      await settle(table);
+
+      expect(names(table)).toEqual(['Alpha', 'Beta', 'Gamma']);
+
+      view.ready.set(true);
+      view.showOffline.set(false);
+      fixture.detectChanges();
+      await settle(table);
+
+      expect(names(table)).toEqual(['Alpha', 'Beta', 'Gamma']);
+      expect(fixture.nativeElement.querySelector('.entries-count').textContent.trim()).toBe('Online: 3 · Offline: 2');
+
+      view.showOffline.set(true);
+      fixture.detectChanges();
+      await settle(table);
+
+      expect(names(table)).toHaveLength(5);
+    });
+
     it('tell the last connection in a tooltip on "Offline", only when the host remembers it', async () => {
       const home = fixtureRoots().map((root, index) => ({...root, isController: index === 0}));
       const table = tableOf(render(home, offline()));
@@ -430,6 +460,7 @@ describe('MwsClientsTableComponent', () => {
           providers: [
             {provide: TRANSLATOR, useValue: testI18n},
             {provide: ClientZonesStore, useValue: {zones, refresh: refreshZones}},
+            {provide: ClientsViewStore, useValue: view},
           ],
         }).compileComponents();
       }

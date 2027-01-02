@@ -19,11 +19,21 @@
   }
 </div>
 
-@if (allRows().length > 0) {
-  <p class="entries-count" [attr.role]="search().trim() === '' ? null : 'status'">{{ countText() }}</p>
-}
+<div class="entries-meta">
+  @if (allRows().length > 0) {
+    <p class="entries-count" [attr.role]="search().trim() === '' ? null : 'status'">{{ countText() }}</p>
+  }
+  <mndw-switch
+    class="show-offline"
+    size="sm"
+    [class.pending]="!view.ready()"
+    [attr.aria-label]="t('clients.show-offline')"
+    [checked]="view.showOffline()"
+    (change)="onShowOfflineChange($event)"
+  >{{ t('clients.show-offline') }}</mndw-switch>
+</div>
 
-@if (allRows().length === 0) {
+@if (listed().length === 0) {
   <p class="status" role="status">{{ t('clients.no-connected') }}</p>
 } @else if (rows().length === 0) {
   <p class="status" role="status">{{ t('clients.no-match') }}</p>

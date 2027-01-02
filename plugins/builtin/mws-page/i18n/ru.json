@@ -211,6 +211,7 @@
     "last-wifi-node": "Последний раз: по Wi-Fi, узел «{node}», {ago}",
     "count-online": "В сети: {count}",
     "count-both": "В сети: {online} · Не в сети: {offline}",
+    "show-offline": "Показывать отключённых",
     "showing": "Показано {shown} из {total}"
   },
   "nodes": {

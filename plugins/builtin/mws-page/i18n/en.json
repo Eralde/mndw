@@ -211,6 +211,7 @@
     "last-wifi-node": "Last time: Wi-Fi, node “{node}”, {ago}",
     "count-online": "Online: {count}",
     "count-both": "Online: {online} · Offline: {offline}",
+    "show-offline": "Show offline",
     "showing": "Showing {shown} of {total}"
   },
   "nodes": {

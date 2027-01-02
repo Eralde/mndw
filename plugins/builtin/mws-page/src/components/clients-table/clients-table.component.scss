@@ -74,15 +74,43 @@
   outline-offset: 0.125rem;
 }
 
-.entries-count {
+// The count and the switch share a line, the switch at its end. Where both do not fit (large text, a long language),
+// the switch goes to a line of its own.
+.entries-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--mndw-space-2);
+  align-items: center;
   margin: 0 0 var(--mndw-space-2);
+}
+
+// The tab panel pads its content by one space-3; the line starts at the left edge of the title and the cards.
+:host(.narrow) .entries-meta {
+  margin: calc(-1 * var(--mndw-space-1)) calc(-1 * var(--mndw-space-3)) var(--mndw-space-2);
+}
+
+.entries-count {
+  margin: 0;
   color: var(--mndw-text-subtle);
   font: var(--mndw-type-caption);
 }
 
-// The tab panel pads its content by one space-3; the count starts at the left edge of the title and the cards.
-:host(.narrow) .entries-count {
-  margin: calc(-1 * var(--mndw-space-1)) calc(-1 * var(--mndw-space-3)) var(--mndw-space-3);
+// The text first, then the track, as the count is text too.
+// As high as a tap area, so that the area of the switch stays in its line and covers neither the count nor a card.
+.show-offline {
+  max-width: 100%;
+  min-height: var(--mndw-target-min);
+  margin-inline-start: auto;
+  font: var(--mndw-type-caption);
+}
+
+.show-offline::part(track) {
+  order: 1;
+}
+
+// Until the saved choice is read, so that the switch does not jump from one state to the other.
+.show-offline.pending {
+  visibility: hidden;
 }
 
 // Only in the narrow view, so it has the same left edge as the count and the cards.

@@ -9,11 +9,19 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import {type Column, type MndwInput, type MndwSortChangeDetail, type SortState, column} from '@mndw/ui';
+import {
+  type Column,
+  type MndwInput,
+  type MndwSortChangeDetail,
+  type MndwSwitch,
+  type SortState,
+  column,
+} from '@mndw/ui';
 import {MndwCellDirective, MndwTableDirective} from '@mndw/ui-angular';
 import {connectionLabelKey, connectionSortRank} from '../../domain/mws/client-connection';
 import type {MwsNode, MwsOfflineClient} from '../../domain/mws/mws.types';
 import {ClientZonesStore} from '../../services/client-zones.store';
+import {ClientsViewStore} from '../../services/clients-view.store';
 import {TRANSLATOR} from '../../tokens';
 import {keepEntryFocus} from '../keep-entry-focus';
 import {narrowView} from '../narrow-view';
@@ -43,6 +51,7 @@ import {rememberedNodeNames, rememberedText} from '../remembered-link';
 export class MwsClientsTableComponent {
   private readonly translator = inject(TRANSLATOR);
   private readonly clientZones = inject(ClientZonesStore);
+  protected readonly view = inject(ClientsViewStore);
 
   public readonly roots = input.required<MwsNode[]>();
   /** Clients the device knows that are not online. They come after the online ones in both views. */
@@ -112,7 +121,13 @@ export class MwsClientsTableComponent {
   protected readonly allRows = computed<ClientRow[]>(() =>
     buildClientRows(this.roots(), this.offline(), this.translator.locale)
   );
-  protected readonly rows = computed<ClientRow[]>(() => filterRows(this.allRows(), this.search()));
+  /** What the tab lists: the clients that are not online only when the switch is on, and not before it is known. */
+  protected readonly listed = computed<ClientRow[]>(() => {
+    return this.view.ready() && this.view.showOffline()
+      ? this.allRows()
+      : this.allRows().filter((row) => row.node !== null);
+  });
+  protected readonly rows = computed<ClientRow[]>(() => filterRows(this.listed(), this.search()));
   /** The table sorts nothing itself (`sort-mode="manual"`): the clients that are not online stay last in every sort. */
   protected readonly tableRows = computed<ClientRow[]>(() =>
     sortRows(this.rows(), this.sortKey(), this.sortDir(), this.translator.locale)
@@ -121,8 +136,9 @@ export class MwsClientsTableComponent {
     const all = this.allRows();
     const online = all.filter((row) => row.node !== null).length;
 
+    // The count tells that clients are hidden; a search goes through the ones that are shown.
     if (this.search().trim() !== '') {
-      return this.t('clients.showing', {shown: this.rows().length, total: all.length});
+      return this.t('clients.showing', {shown: this.rows().length, total: this.listed().length});
     }
 
     return all.length === online
@@ -188,6 +204,7 @@ export class MwsClientsTableComponent {
     });
 
     keepEntryFocus(cardOrder);
+    void this.view.load();
 
     effect(() => {
       if (this.active()) {
@@ -202,6 +219,10 @@ export class MwsClientsTableComponent {
 
   protected onOrderChange(event: Event): void {
     this.order.set((event.currentTarget as unknown as {value: ClientOrder}).value);
+  }
+
+  protected onShowOfflineChange(event: Event): void {
+    this.view.setShowOffline((event.currentTarget as MndwSwitch).checked);
   }
 
   protected onSortChange(event: Event): void {

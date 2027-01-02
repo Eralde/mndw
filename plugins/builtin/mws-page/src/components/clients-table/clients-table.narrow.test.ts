@@ -4,6 +4,8 @@ import {type TestI18n, createTestI18n} from '@mndw/sdk/testing';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import type {MwsNode, MwsOfflineClient} from '../../domain/mws/mws.types';
 import {type ClientZones, ClientZonesStore} from '../../services/client-zones.store';
+import {ClientsViewStore} from '../../services/clients-view.store';
+import {fakeClientsView} from '../../test-support/clients-view.fake';
 import {dropFocusOnMove, testClient, testNode} from '../../test-support/entry-card-test-support';
 import {TRANSLATOR} from '../../tokens';
 import enCatalog from '../../../i18n/en.json';
@@ -38,18 +40,21 @@ function away(mac: string, name: string, remembered: MwsOfflineClient['remembere
 describe('MwsClientsTableComponent on a narrow screen', () => {
   let i18n: TestI18n;
   let zones: ReturnType<typeof signal<ClientZones>>;
+  let view: ReturnType<typeof fakeClientsView>;
 
   beforeEach(async () => {
     TestBed.resetTestingModule();
 
     i18n = createTestI18n(enCatalog);
     zones = signal<ClientZones>({entries: new Map(), controllerCid: null});
+    view = fakeClientsView();
 
     await TestBed.configureTestingModule({
       imports: [MwsClientsTableComponent],
       providers: [
         {provide: TRANSLATOR, useValue: i18n},
         {provide: ClientZonesStore, useValue: {zones, refresh: vi.fn()}},
+        {provide: ClientsViewStore, useValue: view},
       ],
     }).compileComponents();
   });
@@ -300,6 +305,85 @@ describe('MwsClientsTableComponent on a narrow screen', () => {
       choose(fixture, 'ip');
 
       expect(names(fixture)).toEqual(['Beta', 'Gamma', 'Alpha', 'Echo', 'Zulu']);
+    });
+
+    const toggle = (fixture: Fixture): HTMLElement & {checked: boolean} => {
+      return fixture.nativeElement.querySelector('mndw-switch.show-offline');
+    };
+
+    it('leave the list while the switch is off, and the count still says that they are there', () => {
+      view.showOffline.set(false);
+
+      const fixture = render(roots(), offline());
+
+      expect(names(fixture)).toEqual(['Alpha', 'Beta', 'Gamma']);
+      expect(fixture.nativeElement.querySelectorAll('.entries-heading')).toHaveLength(0);
+      expect(count(fixture)).toBe('Online: 3 · Offline: 2');
+    });
+
+    it('are left out of the search while the switch is off: it counts what is shown', () => {
+      view.showOffline.set(false);
+
+      const fixture = render(roots(), offline());
+
+      type(fixture, 'alp');
+
+      expect(count(fixture)).toBe('Showing 1 of 3');
+
+      type(fixture, 'zul');
+
+      expect(names(fixture)).toEqual([]);
+      expect(fixture.nativeElement.querySelector('.status')?.textContent).toContain('No clients match');
+    });
+
+    it('are not drawn before the saved choice is read, and the switch shows no state before then', () => {
+      view.ready.set(false);
+
+      const fixture = render(roots(), offline());
+
+      expect(names(fixture)).toEqual(['Alpha', 'Beta', 'Gamma']);
+      expect(toggle(fixture).classList.contains('pending')).toBe(true);
+
+      view.ready.set(true);
+      fixture.detectChanges();
+
+      expect(names(fixture)).toEqual(['Alpha', 'Beta', 'Gamma', 'Echo', 'Zulu']);
+      expect(toggle(fixture).classList.contains('pending')).toBe(false);
+    });
+
+    it('have their switch even when nobody is offline, and the switch hands its move to the store', () => {
+      const fixture = render();
+      const control = toggle(fixture);
+
+      expect(control.getAttribute('aria-label')).toBe('Show offline');
+
+      control.checked = false;
+
+      control.dispatchEvent(new Event('change'));
+
+      expect(view.setShowOffline).toHaveBeenCalledWith(false);
+    });
+
+    it('keep the focus on the switch while it takes them away and brings them back', () => {
+      const fixture = render(roots(), offline());
+      const control = toggle(fixture);
+
+      control.tabIndex = 0;
+
+      control.focus();
+      view.showOffline.set(false);
+      fixture.detectChanges();
+      TestBed.inject(ApplicationRef).tick();
+
+      expect(names(fixture)).toEqual(['Alpha', 'Beta', 'Gamma']);
+      expect(document.activeElement).toBe(control);
+
+      view.showOffline.set(true);
+      fixture.detectChanges();
+      TestBed.inject(ApplicationRef).tick();
+
+      expect(names(fixture)).toHaveLength(5);
+      expect(document.activeElement).toBe(control);
     });
 
     it('move to the other group with the focus when a client goes offline, and back when it returns', () => {

@@ -29,6 +29,7 @@ import {MwsdStatusService} from '../services/mwsd-status.service';
 import type {WlanSecurity} from '../domain/mws/node-alerts';
 import {FakePluginStorage} from '../test-support/plugin-storage.fake';
 import {HOST, fixtureMwsNodes} from '../test-support/mws-data-test-support';
+import {ClientsViewStore} from '../services/clients-view.store';
 import {NodeTableColumnsStore} from '../services/node-table-columns.store';
 import {RssiThresholdsStore} from '../services/rssi-thresholds.store';
 import {LoadThresholdsStore} from '../services/load-thresholds.store';
@@ -310,6 +311,7 @@ describe('AppComponent', () => {
         },
         NodePositionStore,
         NodeTableColumnsStore,
+        ClientsViewStore,
         RssiThresholdsStore,
         LoadThresholdsStore,
         {
@@ -696,6 +698,11 @@ describe('AppComponent', () => {
     }]);
 
     const fixture = render(data);
+
+    // They are drawn once the saved choice of the switch is read.
+    await fixture.whenStable();
+    fixture.detectChanges();
+
     const table = fixture.nativeElement.querySelector<HTMLElement & {updateComplete: Promise<unknown>}>(
       'mws-clients-table mndw-table',
     );

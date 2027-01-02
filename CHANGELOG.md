@@ -34,7 +34,7 @@ A part with nothing in it is left out.
   speed limit. Access and the speed limit can follow a schedule, and download and upload can have different limits. The
   dialog asks before it removes a name, and says when the device refused the change, did not save it or did not answer.
 - The Clients card shows how an offline client was connected the last time: a pale cable or Wi-Fi icon, with a tooltip
-  such as "Last time: Wi-Fi, node "Kitchen", 3 days ago". The window of the client shows the same line, so a phone has
+  such as “Last time: Wi-Fi, node “Kitchen”, 3 days ago”. The window of the client shows the same line, so a phone has
   it too. This needs Background device access.
 - With Background device access on, mndw remembers for 90 days how each client was connected. **Forget remembered
   connections**, at the end of that block in Settings, deletes this memory.
@@ -110,6 +110,8 @@ A part with nothing in it is left out.
   how many entries match.
 - The Clients tab of the MWS page also lists the clients that are not online, below the online ones, with their last
   connection when mndw remembers it. Tap one to open its settings. A line under the search counts both groups.
+- The Clients tab of the MWS page has a switch "Show offline": turn it off to hide the clients that are not online.
+  The choice is remembered.
 - On a phone the Nodes and Clients tabs of the MWS page show each node and each client as a card instead of a table row.
   A card says in words what it stands for: "5 clients", "Via Living room · Cable 100 Mb/s", "Update available",
   "Internet via modem", "Offline", and for a client limited to some nodes, which ones. Nothing is cut off, and a whole

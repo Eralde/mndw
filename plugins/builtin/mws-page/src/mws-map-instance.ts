@@ -15,6 +15,7 @@ import {MwsWriteService} from './services/mws-write.service';
 import {ClientZonesStore} from './services/client-zones.store';
 import {ExtraFeaturesBannerStore} from './services/extra-features-banner.store';
 import {NodePositionStore} from './services/node-position.store';
+import {ClientsViewStore} from './services/clients-view.store';
 import {NodeTableColumnsStore} from './services/node-table-columns.store';
 import {NodeLoadService} from './services/node-load.service';
 import {ParentHistoryService} from './services/parent-history.service';
@@ -113,6 +114,7 @@ export function createMwsMapInstance(
         ExtraFeaturesBannerStore,
         NodePositionStore,
         NodeTableColumnsStore,
+        ClientsViewStore,
         RssiThresholdsStore,
         LoadThresholdsStore,
         options.wlanConfigStore === undefined

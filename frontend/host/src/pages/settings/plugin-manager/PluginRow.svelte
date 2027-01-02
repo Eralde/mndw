@@ -267,7 +267,7 @@ const grantTarget = $derived.by(() => {
   const blocker = model.blockers.find((entry) => entry.reason === 'not-granted');
 
   // Grant leads to a switch the daemon will not turn on without a usable token: link to the token instead.
-  return capabilityVisible && capabilityAvailable && blocker !== undefined
+  return capabilityVisible && capabilityAvailable && blocker !== undefined && model.statusKind !== 'unavailable'
       && isPersistentRciCapability(blocker.capability)
       && item.capabilities?.includes(blocker.capability)
     ? blocker.capability
@@ -1066,10 +1066,12 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
         {#if capabilityNeedsToken}
           <p class="mndw-installed__capability-note">
             {hostT('settings.plugin-manager.capability-needs-token')}
-            <a
-              class="mndw-link"
-              href={HOST_PATHS.settingsTab.general}
-            >{hostT('settings.plugin-manager.open-general-settings')}</a>
+            {#if model.statusKind !== 'unavailable'}
+              <a
+                class="mndw-link"
+                href={HOST_PATHS.settingsTab.general}
+              >{hostT('settings.plugin-manager.open-general-settings')}</a>
+            {/if}
           </p>
         {/if}
       {/if}

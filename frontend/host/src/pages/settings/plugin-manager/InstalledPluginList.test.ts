@@ -2591,8 +2591,10 @@ describe('InstalledPluginList', () => {
       } as const;
       const noComponent = {...routerMode, prerequisite: 'mws-component'} as const;
       const {component, target} = mountInstalledPluginList({
+        capabilityVisible: true,
+        capabilityAvailable: true,
         items: [
-          plugin({name: 'mws', label: 'MWS', ...service, runtime: runtimeOf('blocked'),
+          plugin({name: 'mws', label: 'MWS', ...service, ...declares, runtime: runtimeOf('blocked'),
             activationBlockers: [routerMode, noComponent, notGranted]}),
           plugin({name: 'mws-off', label: 'MWS off', ...service, enabled: false, runtime: runtimeOf('disabled'),
             activationBlockers: [routerMode]}),
@@ -2611,6 +2613,7 @@ describe('InstalledPluginList', () => {
       expect(statusOf('mws-off')).toBe('Not available: this device is not in router mode');
       expect(statusOf('unknown')).toBe('Not available: device mode not known yet');
       expect(rowFor(target, 'mws')?.querySelector('.mndw-installed__status a')).toBeNull();
+      expect(rowFor(target, 'mws')?.querySelector('.mndw-installed__grant')).toBeNull();
       expect(rowFor(target, 'mws')?.querySelector('.mndw-installed__status--warning')).toBeNull();
       // Turning it off stays possible; turning it on is refused by the daemon, so the switch is locked.
       expect(switchOf('mws')?.disabled).toBe(false);

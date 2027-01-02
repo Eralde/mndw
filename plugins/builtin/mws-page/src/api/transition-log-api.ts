@@ -9,14 +9,11 @@ export interface TransitionLogStream {
   readonly data$: Observable<TransitionLogEntry[]>;
 }
 
-export function createTransitionLogStream(
-  rci: PluginRciManager,
-  names: Readonly<Record<string, string>> = {},
-): TransitionLogStream {
+export function createTransitionLogStream(rci: PluginRciManager): TransitionLogStream {
   const process = rci.queueBackgroundProcess({path: 'show.mws.log'});
 
   return {
     process,
-    data$: process.data$.pipe(map((frame) => normalizeTransitionLogFrame(frame, names))),
+    data$: process.data$.pipe(map((frame) => normalizeTransitionLogFrame(frame))),
   };
 }

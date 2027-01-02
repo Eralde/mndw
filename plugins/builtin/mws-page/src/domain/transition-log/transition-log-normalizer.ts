@@ -21,14 +21,8 @@ const MONTHS = new Map([
   ['dec', 11],
 ]);
 
-function display(value: string | number | undefined, names: Readonly<Record<string, string>>): string | null {
-  if (value === undefined || String(value).trim() === '') {
-    return null;
-  }
-
-  const stringValue = String(value);
-
-  return names[stringValue] ?? stringValue;
+function display(value: string | number | undefined): string | null {
+  return value === undefined || String(value).trim() === '' ? null : String(value);
 }
 
 function endpointAp(value: string | RawTransitionLogEndpoint | undefined): string | undefined {
@@ -96,7 +90,6 @@ function eventType(event: RawTransitionLogEvent): TransitionEventType | null {
 
 export function normalizeTransitionLogFrame(
   frame: RawTransitionLogFrame | unknown,
-  names: Readonly<Record<string, string>> = {},
   now = Date.now(),
 ): TransitionLogEntry[] {
   if (typeof frame !== 'object' || frame === null || Array.isArray(frame)) {
@@ -120,11 +113,11 @@ export function normalizeTransitionLogFrame(
 
       return {
         timestamp,
-        client: display(event.mac, names) ?? event.mac,
-        from: display(endpointAp(event.left), names),
-        to: display(event.ap, names),
-        band: display(event.band ?? endpointBand(event.left), names),
-        segment: display(event.segment, names),
+        client: display(event.mac) ?? event.mac,
+        from: display(endpointAp(event.left)),
+        to: display(event.ap),
+        band: display(event.band ?? endpointBand(event.left)),
+        segment: display(event.segment),
         eventType: type,
         id: String(event.id ?? key),
       } satisfies TransitionLogEntry;

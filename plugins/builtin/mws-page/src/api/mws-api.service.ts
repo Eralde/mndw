@@ -125,8 +125,8 @@ export class MwsApiService implements MwsRenameApi {
   private readonly rci = inject(RCI_MANAGER);
   private readonly clients = inject(DEVICE_CLIENTS);
 
-  public startTransitionLogStream(names: Readonly<Record<string, string>> = {}): TransitionLogStream {
-    return createTransitionLogStream(this.rci, names);
+  public startTransitionLogStream(): TransitionLogStream {
+    return createTransitionLogStream(this.rci);
   }
 
   public showDeviceList(): DeviceHostRecord[] {

@@ -13,7 +13,6 @@ describe('normalizeTransitionLogFrame', () => {
         cache: {timestamp: 'Sep  5 10:01:10', mac: 'client', left: 'ap-a', ap: 'ap-b', roam: 'pmk'},
         transition: {timestamp: 'Sep  5 10:00:10', mac: 'client', left: 'ap-a', ap: 'ap-b', segment: 'Bridge1'},
       }},
-      {'client': 'Laptop', 'ap-a': 'Living room'},
       NOW,
     );
 
@@ -24,13 +23,13 @@ describe('normalizeTransitionLogFrame', () => {
       'pmk-cache',
       'transition',
     ]);
-    expect(entries[0]).toMatchObject({client: 'Laptop', from: null, to: 'Living room', id: 'connected'});
+    expect(entries[0]).toMatchObject({client: 'client', from: null, to: 'ap-a', id: 'connected'});
     expect(entries[2]).toMatchObject({band: '5'});
   });
 
   it('treats continued empty frames and invalid events as empty', () => {
-    expect(normalizeTransitionLogFrame({continued: true}, {}, NOW)).toEqual([]);
-    expect(normalizeTransitionLogFrame({log: {bad: {timestamp: 'invalid', mac: 'client', ap: 'ap'}}}, {}, NOW)).toEqual(
+    expect(normalizeTransitionLogFrame({continued: true}, NOW)).toEqual([]);
+    expect(normalizeTransitionLogFrame({log: {bad: {timestamp: 'invalid', mac: 'client', ap: 'ap'}}}, NOW)).toEqual(
       [],
     );
   });
@@ -56,7 +55,6 @@ describe('normalizeTransitionLogFrame', () => {
           id: 221,
         },
       }},
-      {},
       NOW,
     );
 

@@ -123,6 +123,8 @@ A part with nothing in it is left out.
   types are buttons with a check mark; with all of them off the list is empty, where it showed every event. The log
   starts with the newest event, and sorting by a column works. A phone shows 200 events and adds more with **Show more**;
   the count and the CSV file always include all of them.
+- The Transition log of the MWS page shows the controller by its name on both bands and in the guest network, and
+  clients that are not online by their names. They used to show as MAC addresses.
 - The Ports card no longer lists a device cabled to an extender under the device's own port with the same number. Two
   devices with the same name on one port are now both listed.
 - A state such as "Connected" is now a colored dot with plain words, without a box around it, so it no longer looks like a

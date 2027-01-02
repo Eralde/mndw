@@ -5,13 +5,21 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {TransitionLogStream} from '../../api/transition-log-api';
 import {MwsApiService} from '../../api/mws-api.service';
 import type {TransitionLogEntry} from '../../domain/transition-log/transition-log.types';
-import {OVERLAY, TRANSLATOR} from '../../tokens';
+import {DEVICE_INTERFACES, OVERLAY, TRANSLATOR} from '../../tokens';
+import {MwsDataService} from '../../services/mws-data.service';
+import type {MwsClient, MwsNode} from '../../domain/mws/mws.types';
+import {testClient, testNode} from '../../test-support/entry-card-test-support';
 import enCatalog from '../../../i18n/en.json';
 import ruCatalog from '../../../i18n/ru.json';
 import tabTemplate from './transition-log-tab.component.html?raw';
 import tabStyles from './transition-log-tab.component.scss?raw';
 import {PHONE_ENTRY_STEP, TransitionLogTabComponent} from './transition-log-tab.component';
-import {ApplicationRef, ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
+import {
+  ApplicationRef,
+  type Provider,
+  signal,
+  ɵresolveComponentResources as resolveComponentResources,
+} from '@angular/core';
 
 type Fixture = ReturnType<typeof TestBed.createComponent<TransitionLogTabComponent>>;
 
@@ -66,7 +74,7 @@ describe('TransitionLogTabComponent', () => {
   let catalog: typeof enCatalog = enCatalog;
   let overlay: ReturnType<typeof fakeOverlay>;
 
-  async function configure(): Promise<void> {
+  async function configure(extraProviders: Provider[] = []): Promise<void> {
     TestBed.resetTestingModule();
 
     data$ = new Subject<unknown>();
@@ -93,6 +101,7 @@ describe('TransitionLogTabComponent', () => {
         {provide: MwsApiService, useValue: {startTransitionLogStream}},
         {provide: TRANSLATOR, useValue: createTestI18n(catalog)},
         {provide: OVERLAY, useValue: overlay},
+        ...extraProviders,
       ],
     }).compileComponents();
   }
@@ -741,5 +750,125 @@ describe('TransitionLogTabComponent', () => {
       new CustomEvent('mndwsortchange', {detail: {sort: {columnId: 'client', direction: 'asc'}}}),
     );
     expect(list.scrollTop).toBe(0);
+  });
+
+  describe('names', () => {
+    const CONTROLLER_MAC = 'aa:00:00:00:00:01';
+    const EXTENDER_MAC = 'aa:00:00:00:00:02';
+    const CLIENT_MAC = 'cc:00:00:00:00:01';
+    const BAND_5_AP = 'aa:00:00:00:01:05';
+    const GUEST_AP = 'aa:00:00:00:01:06';
+
+    const tree = (controllerName = 'Main', clientName = 'Laptop'): MwsNode[] => [{
+      ...testNode(CONTROLLER_MAC, controllerName, {isController: true, clients: [testClient(CLIENT_MAC, clientName)]}),
+      children: [{type: 'wireless', node: testNode(EXTENDER_MAC, 'Hall')}],
+    }];
+    const accessPointReply = (): unknown => ({
+      show: {
+        'Bridge0': {id: 'Bridge0', mac: CONTROLLER_MAC},
+        'WifiMaster1/AccessPoint0': {id: 'WifiMaster1/AccessPoint0', mac: BAND_5_AP.toUpperCase()},
+        'WifiMaster0/AccessPoint1': {id: 'WifiMaster0/AccessPoint1', mac: GUEST_AP},
+        'WifiMaster1/WifiStation0': {id: 'WifiMaster1/WifiStation0', mac: 'aa:00:00:00:09:09'},
+      },
+    });
+    const log = [
+      entry({id: '1', client: CLIENT_MAC, from: BAND_5_AP, to: EXTENDER_MAC, timestamp: 300}),
+      entry({id: '2', client: CLIENT_MAC.toUpperCase(), from: EXTENDER_MAC, to: GUEST_AP, timestamp: 200}),
+    ];
+
+    async function openWith(
+      roots: MwsNode[] | null,
+      refresh: () => Promise<unknown>,
+    ): Promise<{
+      fixture: Fixture;
+      roots: ReturnType<typeof signal<MwsNode[]>>;
+      offline: ReturnType<typeof signal<MwsClient[]>>;
+    }> {
+      const nodes = signal(roots ?? []);
+      const offline = signal<MwsClient[]>([]);
+
+      await configure([
+        {provide: MwsDataService, useValue: {roots: nodes, offlineClients: offline}},
+        {provide: DEVICE_INTERFACES, useValue: {refresh: vi.fn(refresh)}},
+      ]);
+
+      return {fixture: renderWith(log), roots: nodes, offline};
+    }
+
+    const shown = (fixture: Fixture): string[][] =>
+      fixture.componentInstance.visibleEntries().map((row) => [row.client, row.from ?? '', row.to ?? '']);
+
+    it('names the controller by the address of each of its access points, in any case', async () => {
+      const {fixture} = await openWith(tree(), () => Promise.resolve(accessPointReply()));
+
+      await vi.waitFor(() => expect(shown(fixture)).toEqual([['Laptop', 'Main', 'Hall'], ['Laptop', 'Hall', 'Main']]));
+    });
+
+    it('names the nodes and the clients when the list of interfaces cannot be read', async () => {
+      const {fixture} = await openWith(tree(), () => Promise.reject(new Error('offline')));
+
+      await vi.waitFor(() =>
+        expect(shown(fixture)).toEqual([['Laptop', BAND_5_AP, 'Hall'], ['Laptop', 'Hall', GUEST_AP]])
+      );
+    });
+
+    it('changes the entries on the screen when the names come after them', async () => {
+      let answer: (reply: unknown) => void = () => undefined;
+      const {fixture, roots} = await openWith(
+        [],
+        () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      );
+
+      expect(shown(fixture)[0]).toEqual([CLIENT_MAC, BAND_5_AP, EXTENDER_MAC]);
+
+      roots.set(tree());
+      fixture.detectChanges();
+      expect(shown(fixture)[0]).toEqual(['Laptop', BAND_5_AP, 'Hall']);
+
+      answer(accessPointReply());
+
+      await vi.waitFor(() => expect(shown(fixture)[0]).toEqual(['Laptop', 'Main', 'Hall']));
+    });
+
+    it('follows a node or a client that is renamed while the log is open', async () => {
+      const {fixture, roots} = await openWith(tree(), () => Promise.resolve(accessPointReply()));
+
+      await vi.waitFor(() => expect(shown(fixture)[0]).toEqual(['Laptop', 'Main', 'Hall']));
+
+      roots.set(tree('Office', 'Phone'));
+      fixture.detectChanges();
+      expect(shown(fixture)[0]).toEqual(['Phone', 'Office', 'Hall']);
+    });
+
+    it('keeps the name of a client that goes offline while the log is open', async () => {
+      const {fixture, roots, offline} = await openWith(tree(), () => Promise.resolve(accessPointReply()));
+
+      await vi.waitFor(() => expect(shown(fixture)[0]).toEqual(['Laptop', 'Main', 'Hall']));
+
+      offline.set([testClient(CLIENT_MAC, 'Laptop')]);
+      roots.set([{...tree()[0], clients: []}]);
+      fixture.detectChanges();
+      expect(shown(fixture)[0]).toEqual(['Laptop', 'Main', 'Hall']);
+    });
+
+    it('filters and sorts by the names the screen shows', async () => {
+      const {fixture} = await openWith(tree(), () => Promise.resolve(accessPointReply()));
+
+      await vi.waitFor(() => expect(shown(fixture)[0]).toEqual(['Laptop', 'Main', 'Hall']));
+
+      openFilters(fixture);
+      type(fixture, 'source', 'main');
+      expect(shown(fixture)).toEqual([['Laptop', 'Main', 'Hall']]);
+
+      type(fixture, 'source', '');
+      query(fixture, 'mndw-table').dispatchEvent(
+        new CustomEvent('mndwsortchange', {detail: {sort: {columnId: 'from', direction: 'asc'}}}),
+      );
+      fixture.detectChanges();
+      expect(shown(fixture).map((row) => row[1])).toEqual(['Hall', 'Main']);
+    });
   });
 });

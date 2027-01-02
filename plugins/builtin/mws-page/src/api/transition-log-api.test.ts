@@ -10,7 +10,7 @@ describe('createTransitionLogStream', () => {
     const process = {data$: data$.asObservable(), abort} as unknown as RciBackgroundProcess;
     const queueBackgroundProcess = vi.fn(() => process);
     const rci = {queueBackgroundProcess} as unknown as PluginRciManager;
-    const stream = createTransitionLogStream(rci, {client: 'Laptop'});
+    const stream = createTransitionLogStream(rci);
     const next = vi.fn();
 
     stream.data$.subscribe(next);
@@ -20,7 +20,7 @@ describe('createTransitionLogStream', () => {
     expect(queueBackgroundProcess).toHaveBeenCalledWith({path: 'show.mws.log'});
     expect(next).toHaveBeenCalledTimes(2);
     expect(next.mock.calls[0]?.[0]).toEqual([]);
-    expect(next.mock.calls[1]?.[0][0]).toMatchObject({client: 'Laptop', eventType: 'connected'});
+    expect(next.mock.calls[1]?.[0][0]).toMatchObject({client: 'client', eventType: 'connected'});
 
     stream.process.abort();
     expect(abort).toHaveBeenCalledOnce();

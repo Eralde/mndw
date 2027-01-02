@@ -22,11 +22,17 @@ import type {Subscription} from 'rxjs';
 import {MwsApiService} from '../../api/mws-api.service';
 import {transitionLogCsv} from '../../domain/transition-log/transition-log-csv';
 import {filterTransitionLog} from '../../domain/transition-log/transition-log-filters';
+import {
+  nameTransitionLogEntry,
+  sameTransitionLogNames,
+  transitionLogNames,
+} from '../../domain/transition-log/transition-log-names';
 import {newestTransitionLogFirst, sortTransitionLog} from '../../domain/transition-log/transition-log-order';
 import type {TransitionEventType, TransitionLogEntry} from '../../domain/transition-log/transition-log.types';
+import {nodeEditInterfaceEntries} from '../../api/node-edit-state';
 import {MwsDataService} from '../../services/mws-data.service';
 import {openTransitionLogFilters} from '../../open-transition-log-filters';
-import {OVERLAY, TRANSLATOR} from '../../tokens';
+import {DEVICE_INTERFACES, OVERLAY, TRANSLATOR} from '../../tokens';
 import {narrowView} from '../narrow-view';
 import {type TransitionLogCellText, twoLineCell} from './transition-log-cells';
 import {TransitionLogFilterState} from './transition-log-filter-state';
@@ -37,6 +43,9 @@ import {captureEntryAnchor, restoreEntryAnchor} from './transition-log-scroll';
 export const PHONE_ENTRY_STEP = 200;
 
 const DASH = '—';
+
+/** How long a `show interface` read of the host stays good for the access point addresses. */
+const ACCESS_POINTS_MAX_AGE_MS = 60_000;
 
 @Component({
   selector: 'mws-transition-log-tab',
@@ -52,6 +61,7 @@ export class TransitionLogTabComponent implements OnChanges, OnDestroy {
   private readonly data = inject(MwsDataService, {optional: true});
   private readonly translator = inject(TRANSLATOR);
   private readonly overlay = inject(OVERLAY, {optional: true});
+  private readonly interfaces = inject(DEVICE_INTERFACES, {optional: true});
   private readonly appRef = inject(ApplicationRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly scroller = viewChild<ElementRef<HTMLElement>>('entries');
@@ -71,13 +81,24 @@ export class TransitionLogTabComponent implements OnChanges, OnDestroy {
   /** Said by the status region after the person changes a filter; new entries never change it. */
   protected readonly announcement = signal('');
   protected streamError = '';
+  /** The entries as the device wrote them: addresses. The names are put on when they are shown. */
   protected readonly entries = signal(new Map<string, TransitionLogEntry>());
+  /** The addresses of the controller's own access points, read when the log starts. */
+  private readonly accessPoints = signal<readonly string[]>([]);
+  /** Changes only when a name does, so a poll that brings the same names leaves the list alone. */
+  private readonly names = computed(
+    () => transitionLogNames(this.data?.roots() ?? [], this.accessPoints(), this.data?.offlineClients() ?? []),
+    {equal: sameTransitionLogNames},
+  );
 
   protected readonly activeFilterCount = this.filterState.activeCount;
   /** Every entry that matches the filters, newest first. The count and the CSV file cover all of them. */
-  private readonly matchingEntries = computed(() =>
-    newestTransitionLogFirst(filterTransitionLog([...this.entries().values()], this.filterState.filters()))
-  );
+  private readonly matchingEntries = computed(() => {
+    const names = this.names();
+    const named = [...this.entries().values()].map((entry) => nameTransitionLogEntry(entry, names));
+
+    return newestTransitionLogFirst(filterTransitionLog(named, this.filterState.filters()));
+  });
   /** The sort the person chose, unless the layout in use has no such column: then nothing shows it or clears it. */
   protected readonly activeSort = computed(() => {
     const sort = this.sort();
@@ -166,6 +187,7 @@ export class TransitionLogTabComponent implements OnChanges, OnDestroy {
 
   private streamSubscription: Subscription | null = null;
   private streamProcess: {abort: () => boolean} | null = null;
+  private accessPointsRead: AbortController | null = null;
 
   constructor() {
     // The window is for a phone only and belongs to the tab: leaving the tab or widening the screen closes it. On a
@@ -426,7 +448,9 @@ export class TransitionLogTabComponent implements OnChanges, OnDestroy {
 
     this.streamError = '';
 
-    const stream = this.api.startTransitionLogStream(this.displayNames());
+    const stream = this.api.startTransitionLogStream();
+
+    void this.readAccessPoints();
 
     this.streamProcess = stream.process;
 
@@ -458,6 +482,10 @@ export class TransitionLogTabComponent implements OnChanges, OnDestroy {
   }
 
   private stopStream(): void {
+    this.accessPointsRead?.abort();
+
+    this.accessPointsRead = null;
+
     this.streamSubscription?.unsubscribe();
 
     this.streamSubscription = null;
@@ -469,29 +497,26 @@ export class TransitionLogTabComponent implements OnChanges, OnDestroy {
     }
   }
 
-  private displayNames(): Record<string, string> {
-    const names: Record<string, string> = {};
-
-    if (this.data === null) {
-      return names;
+  /** Every access point of the controller (each band, each segment) has an address of its own, and the log uses it. */
+  private async readAccessPoints(): Promise<void> {
+    if (this.interfaces === null) {
+      return;
     }
 
-    const visit = (node: import('../../domain/mws/mws.types').MwsNode): void => {
-      names[node.mac] = node.name;
+    const read = new AbortController();
 
-      for (const client of node.clients) {
-        names[client.mac] = client.name;
-      }
+    this.accessPointsRead = read;
 
-      for (const child of node.children) {
-        visit(child.node);
-      }
-    };
+    try {
+      const replies = await this.interfaces.refresh({maxAgeMs: ACCESS_POINTS_MAX_AGE_MS, signal: read.signal});
 
-    for (const root of this.data.roots()) {
-      visit(root);
+      this.accessPoints.set(
+        nodeEditInterfaceEntries(replies.show).flatMap(({id, source}) =>
+          /\/AccessPoint\d+$/.test(id) && typeof source.mac === 'string' && source.mac !== '' ? [source.mac] : []
+        ),
+      );
+    } catch {
+      // The log then names only the nodes and clients it knows by their own address, as before.
     }
-
-    return names;
   }
 }
